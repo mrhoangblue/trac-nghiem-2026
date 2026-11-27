@@ -31,3 +31,16 @@ Khoảng không tương tác từ 5 phút được đánh dấu để giáo viê
 - Đề cũ không có `requiresPassword` được xem là không có mật khẩu.
 - Chuỗi `datetime-local` cũ được API hiểu theo múi giờ UTC+7; dữ liệu mới lưu ISO có timezone.
 - Bài nộp cũ vẫn xem được đáp án và điểm, nhưng hiển thị “Bài cũ chưa có nhật ký”.
+
+
+## Công bố đáp án và lời giải
+
+Khi tạo hoặc sửa đề, giáo viên chọn cách công bố trong **Thiết lập làm bài**:
+
+- **Ngay sau khi học sinh nộp bài:** học sinh xem đúng/sai, đáp án và lời giải sau khi nộp.
+- **Khi tất cả học sinh được giao đã nộp:** dùng với đề chỉ giao cho lớp. Máy chủ lưu danh sách học sinh lúc cấu hình chế độ và lớp nhận, tính một lần nộp hoàn tất cho mỗi học sinh, bỏ qua bài giáo viên xem thử. Giáo viên có thể công bố thủ công nếu có em vắng.
+- **Khi giáo viên bấm công bố:** sau khi lưu thiết lập, mở trang sửa đề và bấm **Công bố đáp án**. Hết giờ làm bài không tự mở đáp án trong chế độ này.
+
+Trong thời gian giữ đáp án, bài tự động chấm vẫn có tổng điểm. Điểm từng phần, kết quả từng câu, lời giải và email chi tiết được giữ theo cấu hình; đề có tự luận vẫn cần giáo viên chấm trước khi hiện kết quả đầy đủ. Đề cũ có giờ đóng giữ cách công bố theo giờ đóng, đề cũ không có giờ đóng vẫn xem được sau khi nộp.
+
+Lịch sử và trang xem lại đọc qua API. Khi triển khai, đưa mã mới lên trước rồi áp dụng `firestore.rules` để chặn đọc trực tiếp dữ liệu chi tiết của bài nộp.

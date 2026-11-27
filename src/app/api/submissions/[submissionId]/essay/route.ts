@@ -1,3 +1,4 @@
+import { answerReleaseState } from "@/lib/examAnswerRelease";
 import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     const loaded = await loadSubmissionForUser(submissionId, authUser);
     if (!loaded) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
 
-    const { data, isGrader } = loaded;
+    const { data, exam, isGrader } = loaded;
     const window = uploadWindow(data);
     const gradingStatus = data.gradingStatus === "pending" || data.gradingStatus === "graded" ? data.gradingStatus : null;
     const state: EssayUploadState = {
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest, { params }: Params) {
       finalized: window.finalized,
       gradingStatus,
     };
-    const revealGrading = isGrader || gradingStatus === "graded";
+    const revealGrading = isGrader || (gradingStatus === "graded" && (await answerReleaseState(String(data.examId), exam, data.isTeacherPreview === true)).released);
     let grading: EssayGrading | null = null;
     let annotations: EssayAnnotations | null = null;
     if (revealGrading) {
@@ -180,6 +181,8 @@ export async function POST(request: NextRequest, { params }: Params) {
         return NextResponse.json({ error: "NOT_IN_UPLOAD_STAGE" }, { status: 409 });
       }
       if (!window.finalized) await ref.update({ "essay.finalizedAt": FieldValue.serverTimestamp() });
+      await answerReleaseState(String(data.examId), loaded.exam, data.isTeacherPreview === true)
+        .catch((error) => console.error("Check answer release failed:", error));
       return NextResponse.json({ success: true });
     }
 

@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
         : folder === "course-assets"
           ? COURSE_IMAGE_EXTENSIONS
           : LEARNING_EXTENSIONS;
-    if (!folder || !fileName || !allowed.has(extension)) {
+    if (!(folder === "exam-imports" || folder === "exam-assets" || folder === "learning-materials" || folder === "course-assets") || !fileName || !allowed.has(extension)) {
       return NextResponse.json({ error: "FILE_TYPE_UNSUPPORTED" }, { status: 415 });
     }
     if (!Number.isFinite(body.size) || Number(body.size) <= 0 || Number(body.size) > maxSize) {
@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
       fileName,
       contentType: CONTENT_TYPES[extension] ?? "application/octet-stream",
       folder,
+      metadata: { uploadedBy: authUser.uid },
     });
     return NextResponse.json({ ...signed, contentType: CONTENT_TYPES[extension] ?? "application/octet-stream" });
   } catch (error) {

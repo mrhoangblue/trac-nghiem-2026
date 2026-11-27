@@ -1,12 +1,11 @@
 "use client";
 
+import { answerReleaseMessage } from "@/utils/examAnswerRelease";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { db } from "@/lib/firebase";
-import { doc, getDoc } from "firebase/firestore";
 import type { ParsedQuestion } from "@/utils/latexParser";
-import { ScoreResult, P2_TABLE, normalizeAnswer, formatDateTime } from "@/utils/examTypes";
+import { ScoreResult, P2_TABLE, normalizeAnswer } from "@/utils/examTypes";
 import ReviewMode, { type EssayReview } from "@/components/ReviewMode";
 import EssayGradedWork, { useEssayResult } from "@/components/essay/EssayGradedWork";
 import { useAuth } from "@/lib/AuthContext";
@@ -124,7 +123,7 @@ export default function ReviewPage() {
   const [p3Ans, setP3Ans] = useState<Record<number, string>>({});
   const [scoreResult, setScoreResult] = useState<ScoreResult | null>(null);
   const [gradingStatus, setGradingStatus] = useState<"pending" | "graded" | null>(null);
-  const [releaseAtMillis, setReleaseAtMillis] = useState<number | null>(null);
+  const [releaseMessage, setReleaseMessage] = useState<string | null>(null);
   const [part4TotalScore, setPart4TotalScore] = useState<number | null>(null);
   const { user } = useAuth();
   const getToken = useCallback(() => user!.getIdToken(), [user]);
@@ -145,22 +144,6 @@ export default function ReviewPage() {
 
     const load = async () => {
       try {
-        // 1. Lấy submission
-        const subSnap = await getDoc(doc(db, "submissions", id));
-        if (!subSnap.exists()) {
-          setError("Không tìm thấy bài làm này.");
-          return;
-        }
-        const sub = subSnap.data();
-
-        setExamTitle(sub.examTitle ?? "Bài thi");
-        if (sub.gradingStatus === "pending") {
-          // Đề tự luận chưa chấm: chưa công bố điểm và đáp án.
-          setGradingStatus("pending");
-          return;
-        }
-
-        // 2. Đề kèm đáp án lấy từ máy chủ (học sinh không đọc trực tiếp collection exams).
         const response = await fetch(`/api/submissions/review?submissionId=${encodeURIComponent(id)}`, {
           cache: "no-store",
           headers: { Authorization: `Bearer ${await user.getIdToken()}` },
@@ -168,15 +151,21 @@ export default function ReviewPage() {
         const reviewPayload = await response.json().catch(() => null) as {
           error?: string;
           releaseAtMillis?: number;
+          answerRelease?: unknown;
           examTitle?: string;
+          examId?: string;
+          answersJson?: string;
+          scores?: ScoreResult | null;
+          gradingStatus?: string;
           structure?: unknown;
           versioning?: unknown;
           scoringConfig?: { part4TotalScore?: unknown } | null;
           examCode?: string | null;
           questions?: ParsedQuestion[];
         } | null;
+        setExamTitle(reviewPayload?.examTitle ?? "Bài thi");
         if (response.status === 423) {
-          if (reviewPayload?.error === "ANSWERS_NOT_RELEASED") setReleaseAtMillis(reviewPayload.releaseAtMillis ?? 0);
+          if (reviewPayload?.error === "ANSWERS_NOT_RELEASED") setReleaseMessage(answerReleaseMessage(reviewPayload.answerRelease, reviewPayload.releaseAtMillis ?? null));
           else setGradingStatus("pending");
           return;
         }
@@ -184,25 +173,24 @@ export default function ReviewPage() {
           setError(response.status === 404 ? "Không tìm thấy bài làm này." : "Không tải được đáp án. Vui lòng thử lại.");
           return;
         }
-        setExamTitle(reviewPayload.examTitle ?? sub.examTitle ?? "Bài thi");
-        if (sub.gradingStatus === "graded" && hasEssayPart(reviewPayload.structure)) {
+        if (reviewPayload.gradingStatus === "graded" && hasEssayPart(reviewPayload.structure)) {
           setGradingStatus("graded");
           setPart4TotalScore(Number(reviewPayload.scoringConfig?.part4TotalScore ?? 0));
         }
 
         // 3. Đề trộn nhiều mã: hiện đúng bản đề học sinh đã làm.
-        const version = buildExamVersion(reviewPayload.questions, reviewPayload.versioning, reviewPayload.examCode ?? sub.examCode, String(sub.examId));
+        const version = buildExamVersion(reviewPayload.questions, reviewPayload.versioning, reviewPayload.examCode, reviewPayload.examId ?? "");
         const qs = version.questions;
         setQuestions(qs);
 
         // 4. Parse đáp án từ answersJson
-        const { p1Ans: a1, p2Ans: a2, p3Ans: a3 } = answersToDisplay(parseAnswers(sub.answersJson ?? "{}"), version.orders);
+        const { p1Ans: a1, p2Ans: a2, p3Ans: a3 } = answersToDisplay(parseAnswers(reviewPayload.answersJson ?? "{}"), version.orders);
         setP1Ans(a1);
         setP2Ans(a2);
         setP3Ans(a3);
 
         // 5. Tính / lấy điểm
-        const score = recalcScore(qs, a1, a2, a3, sub.scores);
+        const score = recalcScore(qs, a1, a2, a3, reviewPayload.scores ?? undefined);
         setScoreResult(score);
       } catch (err) {
         console.error(err);
@@ -232,13 +220,13 @@ export default function ReviewPage() {
     );
   }
 
-  if (releaseAtMillis !== null) {
+  if (releaseMessage !== null) {
     return (
       <div className="mx-auto max-w-lg px-4 py-20 text-center">
         <StateIcon icon="lock" tone="brand" className="mx-auto mb-4" />
         <h1 className="font-display text-xl font-extrabold text-gray-900">{examTitle}</h1>
         <p className="mt-2 text-sm leading-6 text-gray-500">
-          Đáp án và lời giải sẽ hiện sau khi đề đóng{releaseAtMillis ? ` lúc ${formatDateTime(new Date(releaseAtMillis).toISOString())}` : ""}.
+          {releaseMessage}
         </p>
         <Link href="/student/history" className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-gray-100 px-5 text-sm font-bold text-gray-800 hover:bg-gray-200">← Quay lại lịch sử</Link>
       </div>

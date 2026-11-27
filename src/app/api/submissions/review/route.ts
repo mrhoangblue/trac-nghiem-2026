@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { resolveExamQuestions } from "@/lib/examAnswerKey";
-import { parseExamDateTime } from "@/lib/examAccess";
+import { answerReleaseState } from "@/lib/examAnswerRelease";
 
 export const runtime = "nodejs";
 
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const submissionSnapshot = await adminDb.collection("submissions").doc(submissionId).get();
     const submission = submissionSnapshot.data();
     // Không phân biệt "không tồn tại" và "của người khác" để không dò được mã bài nộp.
-    if (!submission || String(submission.studentEmail ?? "").toLowerCase() !== authUser.email.toLowerCase()) {
+    if (!submission || (submission.uid && submission.uid !== authUser.uid) || String(submission.studentEmail ?? "").toLowerCase() !== authUser.email.toLowerCase()) {
       return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
     }
     if (submission.status !== "COMPLETED") {
@@ -41,13 +41,11 @@ export async function GET(request: NextRequest) {
     }
     const exam = examSnapshot.data() ?? {};
 
-    // Đề có giờ đóng: giữ đáp án đến khi đề đóng, nếu không học sinh nộp trắng rồi
-    // lấy đáp án chuyển cho bạn đang làm. Bài thử của giáo viên không bị giữ.
-    const closesAt = parseExamDateTime(exam.endTime);
-    if (closesAt && Date.now() < closesAt.getTime() && submission.isTeacherPreview !== true) {
+    const release = await answerReleaseState(examSnapshot.id, exam, submission.isTeacherPreview === true);
+    if (!release.released) {
       return NextResponse.json(
-        { error: "ANSWERS_NOT_RELEASED", examTitle: submission.examTitle ?? null, releaseAtMillis: closesAt.getTime() },
-        { status: 423 },
+        { error: "ANSWERS_NOT_RELEASED", examTitle: submission.examTitle ?? null, releaseAtMillis: release.releaseAtMillis, answerRelease: release.mode },
+        { status: 423, headers: { "Cache-Control": "private, no-store" } },
       );
     }
 
@@ -59,6 +57,8 @@ export async function GET(request: NextRequest) {
       scoringConfig: exam.scoringConfig ?? null,
       examCode: typeof submission.examCode === "string" ? submission.examCode : null,
       gradingStatus: submission.gradingStatus ?? null,
+      answersJson: typeof submission.answersJson === "string" ? submission.answersJson : "{}",
+      scores: submission.scores ?? null,
       questions: resolveExamQuestions(exam),
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

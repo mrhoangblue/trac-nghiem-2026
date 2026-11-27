@@ -1,5 +1,6 @@
 "use client";
 
+import { isAnswerReleaseMode, type AnswerReleaseMode } from "@/utils/examAnswerRelease";
 import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -172,6 +173,8 @@ export function ExamRulesFields({
   onStartTime,
   endTime,
   onEndTime,
+  answerRelease,
+  onAnswerRelease,
   scoring,
   onScoring,
   structure,
@@ -197,6 +200,8 @@ export function ExamRulesFields({
   onStartTime: (value: string) => void;
   endTime: string;
   onEndTime: (value: string) => void;
+  answerRelease: AnswerReleaseMode;
+  onAnswerRelease: (value: AnswerReleaseMode) => void;
   scoring: ScoringConfig;
   onScoring: (value: ScoringConfig) => void;
   structure: ExamStructure;
@@ -237,11 +242,31 @@ export function ExamRulesFields({
           <Field label="Mở đề lúc" htmlFor={`${idPrefix}-start`} hint="Bỏ trống để mở ngay.">
             <input id={`${idPrefix}-start`} type="datetime-local" value={startTime} onChange={(event) => onStartTime(event.target.value)} className={`${inputClass} h-11`} />
           </Field>
-          <Field label="Đóng đề lúc" htmlFor={`${idPrefix}-end`} hint="Bỏ trống nếu không giới hạn.">
+          <Field label="Đóng đề lúc" htmlFor={`${idPrefix}-end`} hint={answerRelease === "after_close" ? "Bắt buộc khi công bố đáp án sau giờ đóng đề." : "Bỏ trống nếu không giới hạn."}>
             <input id={`${idPrefix}-end`} type="datetime-local" value={endTime} onChange={(event) => onEndTime(event.target.value)} className={`${inputClass} h-11`} />
           </Field>
         </div>
       </div>
+
+      <Field
+        label="Công bố đáp án và lời giải"
+        htmlFor={`${idPrefix}-answer-release`}
+        hint={answerRelease === "all_submitted"
+          ? "Chỉ dùng với đề giao riêng cho lớp. Tính một lần nộp hoàn tất cho mỗi học sinh có tên khi lưu danh sách lớp giao đề."
+          : answerRelease === "manual" ? "Sau khi lưu đề, mở trang sửa đề và bấm Công bố đáp án khi đã sẵn sàng." : undefined}
+      >
+        <select
+          id={`${idPrefix}-answer-release`}
+          value={answerRelease}
+          onChange={(event) => { if (isAnswerReleaseMode(event.target.value)) onAnswerRelease(event.target.value); }}
+          className={`${inputClass} h-11`}
+        >
+          <option value="on_submit">Ngay sau khi học sinh nộp bài</option>
+          <option value="all_submitted">Khi tất cả học sinh được giao đã nộp</option>
+          <option value="manual">Khi giáo viên bấm công bố</option>
+          {answerRelease === "after_close" && <option value="after_close">Sau giờ đóng đề (cấu hình hiện có)</option>}
+        </select>
+      </Field>
 
       <div>
         <SubHeading>Điểm số</SubHeading>

@@ -72,6 +72,18 @@ Dự án: Trắc nghiệm = `~/Documents/WORKSPACE/1_Projects/website trac nghie
   - Dữ liệu thật: 1 bài đang chờ chấm, không bài nào còn điểm nháp kiểu cũ, nên không cần chuyển dữ liệu.
   - Kiểm tra: `tsc` sạch, eslint 0 lỗi, `npm run build` thành công. Chưa thử lưu nháp trên trình duyệt.
 
+- 2026-11-26 Rà soát LMS trước commit:
+  - Siết quyền ghi lớp và thành viên qua API. Kiểm tra chủ lớp trước khi gửi thông báo đề mới. Giới hạn endpoint Web Push và bỏ nội dung điểm khỏi thông báo trên thiết bị.
+  - Tách tệp bài tập mới vào bucket R2 riêng. Xác minh người tải, lớp, bài tập, MIME và dung lượng. Chặn dùng khóa R2 của người khác khi gắn hoặc xóa tài liệu khóa học.
+  - Nộp lại đồng thời xóa điểm và nét chấm cũ. Nét chấm đã công bố lưu riêng. Bỏ kết quả AI đến muộn sau khi đổi bài nộp, kiểm tra dung lượng trước khi tải, giữ điểm trong giới hạn. Tạo/thu hồi link phụ huynh trong giao dịch.
+  - Nâng Firebase Admin và KaTeX, bỏ react-latex-next không dùng. npm audit fix báo 0 cảnh báo. TypeScript và git diff --check đạt. ESLint 0 lỗi, 4 cảnh báo ảnh. Vitest 135 đạt, 4 bỏ qua. Firestore Emulator đạt 10/10. Build Webpack đạt. Turbopack bị môi trường chặn mở cổng nội bộ.
+  - Chưa thử R2/Gemini/email/Web Push trên môi trường thật. Bucket riêng cần cấu hình trước khi upload mới. Cần xử lý các tệp cũ có dữ liệu học sinh nếu bucket cũ đang công khai. Chưa commit, push hoặc deploy.
+
+- 2026-11-27 Công bố đáp án theo cấu hình đề:
+  - Xem lại, email và chi tiết điểm dùng cùng quy tắc công bố. Lịch sử lấy điểm đã lọc qua API; Firestore chặn đọc bài nộp trực tiếp và vẫn cho chính chủ lưu tiến độ.
+  - Chế độ tự công bố đếm người trong danh sách giao đề, bỏ qua bài thử/lượt trùng. Chỉ tác giả hoặc admin công bố thủ công.
+  - TypeScript, build Webpack và git diff --check đạt. Vitest 140 đạt, 4 bỏ qua. Firestore Emulator 11/11. ESLint 0 lỗi, 4 cảnh báo ảnh.
+
 ## Ghi chú vận hành
 - Commit chỉ khi người dùng bảo; Gia Sư: dump DB trước migration, push main sau mỗi track (Vercel tự deploy).
 - Làm từng bước, báo kết quả + bằng chứng trước khi sang bước sau.

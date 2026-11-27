@@ -1,6 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { notifyUsers } from "@/lib/notifications";
 import { verifyAuth } from "@/lib/verifyAuth";
 
 interface JoinBody {
@@ -63,6 +64,16 @@ export async function POST(request: NextRequest) {
       reviewedAt: FieldValue.delete(),
       reviewedBy: FieldValue.delete(),
     }, { merge: true });
+
+    if (typeof classData.teacherId === "string" && classData.teacherId) {
+      await notifyUsers([classData.teacherId], {
+        type: "join_request",
+        title: `Học sinh xin vào lớp ${String(classData.name ?? "")}`.trim(),
+        body: typeof profile.fullName === "string" && profile.fullName.trim() ? profile.fullName.trim() : authUser.email || "Học sinh",
+        url: `/teacher/classes/${classSnapshot.id}`,
+        classId: classSnapshot.id,
+      }).catch((error) => console.error("Notify join request failed:", error));
+    }
 
     return NextResponse.json({
       success: true,

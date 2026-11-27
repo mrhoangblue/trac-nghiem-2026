@@ -1,7 +1,9 @@
+import { answerReleaseState, configuredReleaseState } from "@/lib/examAnswerRelease";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { recordSubmission } from "@/lib/examResults";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { normalizeAnswer } from "@/utils/examTypes";
 import { ESSAY_UPLOAD_GRACE_MINUTES, hasEssayPart } from "@/utils/examStructure";
@@ -99,6 +101,23 @@ async function checkStartAllowed(params: {
     return { error: "MAX_RETRIES_REACHED", status: 403 };
   }
   return null;
+}
+
+async function submissionReceipt(id: string, exam: FirebaseFirestore.DocumentData, data: FirebaseFirestore.DocumentData) {
+  const preview = data.isTeacherPreview === true;
+  const release = await answerReleaseState(String(data.examId), exam, preview).catch((error) => {
+    console.error("Check answer release failed:", error);
+    return configuredReleaseState(exam, preview);
+  });
+  const scores = data.gradingStatus === "pending" ? null : data.scores ?? null;
+  return {
+    id,
+    scores: release.released ? scores : null,
+    totalScore: scores?.total ?? null,
+    answersReleased: release.released && scores !== null,
+    answerRelease: release.mode,
+    releaseAtMillis: release.released ? null : release.releaseAtMillis,
+  };
 }
 
 export async function GET(request: NextRequest) {
@@ -247,6 +266,7 @@ export async function POST(request: NextRequest) {
       const candidateData = candidateSnapshot.data();
       const ownedByCaller = candidateSnapshot.exists
         && String(candidateData?.studentEmail ?? "").toLowerCase() === authUser.email.toLowerCase()
+        && (!candidateData?.uid || candidateData.uid === authUser.uid)
         && candidateData?.examId === examId;
       if (ownedByCaller && candidateData?.status === "COMPLETED") {
         // Gửi lại do mạng chập chờn: trả kết quả đã chấm, không chấm/ghi đè lần hai.
@@ -255,7 +275,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ id: candidate.id, essayUpload: { uploadDeadlineMillis: savedUpload.deadline } });
         }
         // Đề tự luận chưa chấm xong thì chưa công bố điểm tạm tính.
-        return NextResponse.json({ id: candidate.id, scores: candidateData.gradingStatus === "pending" ? null : candidateData.scores ?? null });
+        return NextResponse.json(await submissionReceipt(candidate.id, exam, candidateData));
       }
       if (ownedByCaller && candidateData?.status === "IN_PROGRESS") sessionRef = candidate;
     }
@@ -329,6 +349,7 @@ export async function POST(request: NextRequest) {
       examId,
       examTitle: String(exam.title ?? "Bài thi"),
       studentName: String(body.studentName ?? "Học sinh").slice(0, 160),
+      uid: authUser.uid,
       studentEmail: authUser.email,
       studentAvatar: String(body.studentAvatar ?? "").slice(0, 1000),
       status: "COMPLETED",
@@ -353,11 +374,18 @@ export async function POST(request: NextRequest) {
     // merge giữ nguyên essay.files đã tải trong lúc làm bài.
     await submissionRef.set(payload, { merge: true });
 
+    if (!isTeacherPreview) {
+      await recordSubmission({
+        examId, uid: authUser.uid, email: authUser.email ?? "", name: payload.studentName, submissionId: submissionRef.id,
+        total: uploadDeadline ? null : scores.total,
+      }).catch((error) => console.error("Record exam result failed:", error));
+    }
+
     if (uploadDeadline) {
       // Không trả điểm: học sinh chỉ thấy kết quả khi giáo viên chấm xong.
       return NextResponse.json({ id: submissionRef.id, essayUpload: { uploadDeadlineMillis: uploadDeadline.toMillis() } });
     }
-    return NextResponse.json({ id: submissionRef.id, scores });
+    return NextResponse.json(await submissionReceipt(submissionRef.id, exam, payload));
   } catch (error) {
     console.error("POST /api/submissions failed:", error);
     return NextResponse.json({ error: "SUBMISSION_SAVE_FAILED" }, { status: 500 });

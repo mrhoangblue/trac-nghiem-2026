@@ -3,8 +3,11 @@ import { normalizeTargetType, sanitizeTargetClassIds, type ExamTargetType } from
 import { verifyAuth } from "@/lib/verifyAuth";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
+import { notifyUsers, classStudentIds } from "@/lib/notifications";
 import { getMissingShortAnswerQuestionNumbers, ParsedQuestion } from "@/utils/latexParser";
-import { hashExamPassword, validateExamPassword } from "@/lib/examAccess";
+import { isAnswerReleaseMode } from "@/utils/examAnswerRelease";
+import { answerReleaseMode, EXAM_RELEASE_ROSTERS, releaseRoster } from "@/lib/examAnswerRelease";
+import { hashExamPassword, parseExamDateTime, validateExamPassword } from "@/lib/examAccess";
 import {
   deleteExamSource,
   normalizeRawLatex,
@@ -36,6 +39,7 @@ interface UploadQuizRequest {
   duration?: number;
   startTime?: string | null;
   endTime?: string | null;
+  answerRelease?: unknown;
   rawLatex?: {
     part1?: string;
     part2?: string;
@@ -172,6 +176,21 @@ export async function POST(request: NextRequest) {
     }
 
     const body = (await request.json()) as UploadQuizRequest;
+    if (body.answerRelease !== undefined && !isAnswerReleaseMode(body.answerRelease)) {
+      return NextResponse.json({ error: "INVALID_ANSWER_RELEASE" }, { status: 400 });
+    }
+    const answerRelease = answerReleaseMode(body);
+    if (answerRelease === "after_close" && !parseExamDateTime(body.endTime)) {
+      return NextResponse.json({ error: "END_TIME_REQUIRED", message: "Hãy đặt giờ đóng đề." }, { status: 400 });
+    }
+
+
+    const targetType = normalizeTargetType(body.targetType);
+    const targetClassIds = sanitizeTargetClassIds(targetType, body.targetClassIds);
+    const roster = answerRelease === "all_submitted" ? await releaseRoster(targetType, targetClassIds, authUser) : null;
+    if (answerRelease === "all_submitted" && !roster) {
+      return NextResponse.json({ error: "INVALID_RELEASE_ROSTER", message: "Hãy chọn lớp có học sinh thuộc quyền quản lý và đặt phạm vi Chỉ lớp được giao." }, { status: 400 });
+    }
 
     if (!body.title?.trim()) {
       return NextResponse.json({ error: "Missing quiz title." }, { status: 400 });
@@ -290,6 +309,7 @@ export async function POST(request: NextRequest) {
       duration: Number(body.duration ?? 90),
       startTime: body.startTime || null,
       endTime: body.endTime || null,
+      answerRelease,
       rawLatexSource,
       tikzProcessed: failedCount === 0,
       tikzImageCount: convertedCount,
@@ -300,14 +320,15 @@ export async function POST(request: NextRequest) {
       isShared: Boolean(body.isShared),
       gradeLevel: body.gradeLevel ?? "",
       examType: body.examType ?? null,
-      targetType: normalizeTargetType(body.targetType),
-      targetClassIds: sanitizeTargetClassIds(body.targetType, body.targetClassIds),
+      targetType,
+      targetClassIds,
       requiresPassword: Boolean(password),
       importSourceObject,
       coverImageUrl,
       createdAt: FieldValue.serverTimestamp(),
     });
 
+    if (roster) batch.set(adminDb.collection(EXAM_RELEASE_ROSTERS).doc(docRef.id), { studentIds: roster });
     if (password) {
       batch.set(adminDb.collection("exam_secrets").doc(docRef.id), {
         ...hashExamPassword(password),
@@ -319,6 +340,21 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       await deleteExamSource(rawLatexSource).catch(() => undefined);
       throw error;
+    }
+
+    // Đề giao riêng cho lớp: báo cho học sinh của các lớp đó.
+    if (normalizeTargetType(body.targetType) !== "all") {
+      const classIds = sanitizeTargetClassIds(body.targetType, body.targetClassIds) ?? [];
+      await Promise.all(classIds.slice(0, 10).map(async (classId) => {
+        const ids = await classStudentIds(classId, authUser);
+        await notifyUsers(ids, {
+          type: "exam_new",
+          title: `Bài thi mới: ${String(body.title ?? "").trim()}`,
+          body: "Giáo viên vừa giao một bài thi cho lớp.",
+          url: `/student/classes/${classId}`,
+          classId,
+        });
+      })).catch((error) => console.error("Notify new exam failed:", error));
     }
 
     return NextResponse.json({

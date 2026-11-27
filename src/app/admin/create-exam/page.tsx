@@ -1,5 +1,6 @@
 "use client";
 
+import { type AnswerReleaseMode } from "@/utils/examAnswerRelease";
 import { useState, useEffect } from "react";
 import { Check, Eye, FileCode2, Loader2, PenLine, Save, SlidersHorizontal } from "lucide-react";
 import { getMissingShortAnswerQuestionNumbers, parseLatexExam, ParsedQuestion } from "@/utils/latexParser";
@@ -78,6 +79,7 @@ export default function CreateExamPage() {
   const [duration, setDuration] = useState(examDefaults.duration);
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
+  const [answerRelease, setAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
   const [examPassword, setExamPassword] = useState("");
 
   // ── New fields ─────────────────────────────────────────────────────────────
@@ -225,7 +227,7 @@ export default function CreateExamPage() {
       alert("Vui lòng chọn ít nhất một lớp được làm bài.");
       return;
     }
-    const timeError = validateTimeRange(startTime, endTime);
+    const timeError = validateTimeRange(startTime, endTime) ?? (answerRelease === "after_close" && !endTime ? "Hãy đặt giờ đóng đề để công bố đáp án sau khi kết thúc." : null);
     if (timeError) {
       alert(timeError);
       return;
@@ -256,6 +258,7 @@ export default function CreateExamPage() {
           duration: Number(duration),
           startTime: toStoredDateTime(startTime),
           endTime: toStoredDateTime(endTime),
+          answerRelease,
           password: examPassword,
           rawLatex: { part1, part2, part3, ...(hasEssayPart(structure) ? { part4 } : {}) },
           authorEmail: user?.email ?? "",
@@ -307,7 +310,7 @@ export default function CreateExamPage() {
   const scoringView: ScoringConfig = explicitPart4Total === null ? scoringConfig : { ...scoringConfig, part4TotalScore: explicitPart4Total };
 
   const missingAnswers = getMissingShortAnswerQuestionNumbers(questions);
-  const timeError = validateTimeRange(startTime, endTime);
+  const timeError = validateTimeRange(startTime, endTime) ?? (answerRelease === "after_close" && !endTime ? "Hãy đặt giờ đóng đề để công bố đáp án sau khi kết thúc." : null);
   const latexErrorNumbers = questions.flatMap((question, index) => (hasLatexErrors(lintQuestion(question)) ? [index + 1] : []));
   const checklist: ChecklistItem[] = [
     { label: questions.length ? `Đã nhận ${questions.length} câu hỏi` : "Nhập nội dung đề", ok: questions.length > 0, hint: "Dán LaTeX rồi bấm Phân tích, hoặc tải file đề." },
@@ -410,6 +413,8 @@ export default function CreateExamPage() {
                 startTime={startTime}
                 onStartTime={setStartTime}
                 endTime={endTime}
+                answerRelease={answerRelease}
+                onAnswerRelease={setAnswerRelease}
                 onEndTime={setEndTime}
                 scoring={scoringView}
                 onScoring={setScoringConfig}

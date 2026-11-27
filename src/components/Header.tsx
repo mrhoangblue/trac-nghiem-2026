@@ -7,6 +7,7 @@ import { Eye, GraduationCap, LogIn, LogOut, Menu, Presentation, X } from "lucide
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentMode, useSwitchStudentMode } from "@/lib/StudentModeContext";
 import MobileDrawer from "@/components/MobileDrawer";
+import NotificationBell from "@/components/NotificationBell";
 
 // ── StudentModeSwitch ─────────────────────────────────────────────────────────
 // Công tắc hai vị trí Giáo viên / Học sinh (chỉ cho giáo viên, admin). Khi đổi
@@ -151,6 +152,7 @@ export default function Header() {
           {/* Right: Student-mode toggle (teachers only) + Auth section */}
           <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
             {showStudentModeToggle && <StudentModeSwitch />}
+            {user && !loading && <NotificationBell />}
 
             {loading ? (
               <div className="h-10 w-32 animate-pulse rounded-full bg-gray-100" />

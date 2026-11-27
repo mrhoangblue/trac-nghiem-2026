@@ -33,6 +33,7 @@ import {
   formatDateTime,
 } from "@/utils/examTypes";
 import { saveDraft, loadDraft, clearDraft } from "@/utils/examDraft";
+import { answerReleaseMessage } from "@/utils/examAnswerRelease";
 import { useExamSession } from "@/hooks/useExamSession";
 
 // ── WakeLock type (may not be present in all TS lib configurations) ────────────
@@ -74,7 +75,7 @@ async function fetchStudentSubmissionState(
   return payload;
 }
 class ReviewUnavailableError extends Error {
-  constructor(code: string, readonly releaseAtMillis: number | null) {
+  constructor(code: string, readonly releaseAtMillis: number | null, readonly answerRelease: unknown) {
     super(code);
   }
 }
@@ -89,18 +90,18 @@ async function fetchReviewQuestions(
     cache: "no-store",
     headers: { Authorization: `Bearer ${await user.getIdToken()}` },
   });
-  const payload = await response.json().catch(() => null) as { error?: string; releaseAtMillis?: number; questions?: ParsedQuestion[]; versioning?: unknown; examCode?: string | null } | null;
+  const payload = await response.json().catch(() => null) as { error?: string; releaseAtMillis?: number; answerRelease?: unknown; questions?: ParsedQuestion[]; versioning?: unknown; examCode?: string | null } | null;
   if (!response.ok || !Array.isArray(payload?.questions)) {
-    throw new ReviewUnavailableError(payload?.error ?? "REVIEW_LOAD_FAILED", payload?.releaseAtMillis ?? null);
+    throw new ReviewUnavailableError(payload?.error ?? "REVIEW_LOAD_FAILED", payload?.releaseAtMillis ?? null, payload?.answerRelease);
   }
   return buildExamVersion(payload.questions, payload.versioning, payload.examCode, examId).questions;
 }
 
-function SubmittedSummary({ title, loading, releaseAtMillis, scoreResult, reviewHref }: {
+function SubmittedSummary({ title, loading, message, totalScore, reviewHref }: {
   title: string;
   loading: boolean;
-  releaseAtMillis: number | null;
-  scoreResult: ScoreResult | null;
+  message?: string;
+  totalScore: number | null;
   reviewHref: string;
 }) {
   return (
@@ -108,15 +109,13 @@ function SubmittedSummary({ title, loading, releaseAtMillis, scoreResult, review
       <div role="status" className="w-full max-w-md rounded-[2rem] border border-gray-200 bg-white px-8 py-10 text-center shadow-[var(--shadow-lift)]">
         <h2 className="font-display text-xl font-extrabold text-gray-900">{title}</h2>
         <p className="mt-2 text-sm text-gray-500">Bài làm đã được nộp.</p>
-        {scoreResult && (
-          <p className="mt-5 font-display text-4xl font-extrabold text-brand-700">{scoreResult.total}<span className="text-lg font-semibold text-gray-400"> điểm</span></p>
+        {totalScore !== null && (
+          <p className="mt-5 font-display text-4xl font-extrabold text-brand-700">{totalScore}<span className="text-lg font-semibold text-gray-400"> điểm</span></p>
         )}
         <p className="mt-4 text-sm text-gray-500">
           {loading
             ? "Đang tải đáp án và lời giải…"
-            : releaseAtMillis
-              ? `Đáp án và lời giải sẽ hiện sau khi đề đóng lúc ${formatDateTime(new Date(releaseAtMillis).toISOString())}. Bạn xem lại được trong lịch sử làm bài.`
-              : "Chưa tải được đáp án lúc này. Bạn có thể xem lại trong lịch sử làm bài."}
+            : message ?? "Chưa tải được đáp án lúc này. Bạn có thể xem lại trong lịch sử làm bài."}
         </p>
         {!loading && (
           <a href={reviewHref} className="edu-btn mt-6 inline-flex min-h-11 items-center justify-center rounded-2xl px-6 font-semibold text-white">Xem lại bài làm</a>
@@ -625,9 +624,10 @@ export default function QuizClient({
   }, [isStudentMode, examId, user, userProfile, startSession, enterQuestion, timing, accessPassword]);
 
   const [scoreResult, setScoreResult] = useState<ScoreResult | null>(null);
+  const [submittedTotalScore, setSubmittedTotalScore] = useState<number | null>(null);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
   const [reviewState, setReviewState] = useState<
-    { status: "idle" } | { status: "loading" } | { status: "error"; releaseAtMillis?: number | null } | { status: "ready"; questions: ParsedQuestion[] }
+    { status: "idle" } | { status: "loading" } | { status: "error"; message?: string } | { status: "ready"; questions: ParsedQuestion[] }
   >({ status: "idle" });
 
   // ── TASK 1: Wake Lock ─────────────────────────────────────────────────────
@@ -780,6 +780,7 @@ export default function QuizClient({
 
       let savedSubmissionId: string | undefined;
       let serverScores: ScoreResult | null = null;
+      let withheldMessage: string | undefined;
 
       // ── Always write to Firestore ─────────────────────────────────────────────
       // In student-preview mode (teacher testing), tag the doc with isTeacherPreview: true.
@@ -815,12 +816,16 @@ export default function QuizClient({
             isTeacherPreview: isStudentMode,
           }),
         });
-        const saved = await response.json().catch(() => null) as { id?: string; error?: string; scores?: ScoreResult | null; essayUpload?: { uploadDeadlineMillis: number | null } } | null;
+        const saved = await response.json().catch(() => null) as { id?: string; error?: string; scores?: ScoreResult | null; totalScore?: number | null; releaseAtMillis?: number | null; answersReleased?: boolean; answerRelease?: unknown; essayUpload?: { uploadDeadlineMillis: number | null } } | null;
         if (!response.ok || !saved?.id) {
           throw new Error(saved?.error ?? "Không thể lưu bài nộp.");
         }
         savedSubmissionId = saved.id;
         serverScores = saved.scores ?? null;
+        if (saved.answersReleased === false && saved.totalScore !== null) {
+          withheldMessage = answerReleaseMessage(saved.answerRelease, saved.releaseAtMillis ?? null);
+        }
+        setSubmittedTotalScore(saved.totalScore ?? serverScores?.total ?? null);
         if (saved.essayUpload) {
           // Đề có tự luận: không gửi email, không hiện điểm; còn 5 phút nộp ảnh.
           if (user?.uid) clearDraft(draftId, user.uid);
@@ -844,7 +849,7 @@ export default function QuizClient({
       // Email kết quả: bỏ qua khi giáo viên xem thử; học sinh có thể tắt ở trang Tài khoản.
       // Máy chủ tự dựng nội dung từ bài đã chấm, máy khách chỉ gửi mã bài nộp.
       const wantsResultEmail = resolveUserSettings(userProfile?.settings).resultEmail;
-      if (!isStudentMode && wantsResultEmail && user?.email && user.email !== "—" && savedSubmissionId) {
+      if (serverScores && !isStudentMode && wantsResultEmail && user?.email && user.email !== "—" && savedSubmissionId) {
         const token = await user.getIdToken();
         fetch("/api/send-result", {
           method: "POST",
@@ -866,10 +871,13 @@ export default function QuizClient({
           .then((reviewed) => setReviewState({ status: "ready", questions: reviewed }))
           .catch((err) => {
             console.error("Không tải được đáp án xem lại:", err);
-            setReviewState({ status: "error", releaseAtMillis: err instanceof ReviewUnavailableError ? err.releaseAtMillis : null });
+            const message = err instanceof ReviewUnavailableError && err.message === "ANSWERS_NOT_RELEASED"
+              ? answerReleaseMessage(err.answerRelease, err.releaseAtMillis)
+              : undefined;
+            setReviewState({ status: "error", message });
           });
       } else {
-        setReviewState({ status: "error" });
+        setReviewState({ status: "error", message: withheldMessage });
       }
       setSubmittedId(savedSubmissionId ?? null);
     },
@@ -1063,8 +1071,8 @@ export default function QuizClient({
       <SubmittedSummary
         title={title}
         loading={reviewState.status === "loading"}
-        releaseAtMillis={reviewState.status === "error" ? reviewState.releaseAtMillis ?? null : null}
-        scoreResult={scoreResult}
+        message={reviewState.status === "error" ? reviewState.message : undefined}
+        totalScore={submittedTotalScore}
         reviewHref={submittedId ? `/student/review/${submittedId}` : "/student/history"}
       />
     );

@@ -4,9 +4,7 @@
 
 import {
   collection,
-  doc,
   addDoc,
-  getDoc,
   getDocs,
   query,
   where,
@@ -14,7 +12,7 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import type { ClassDoc, ClassGroupDoc } from "@/utils/classroomTypes";
+import type { ClassGroupDoc } from "@/utils/classroomTypes";
 import type { UserProfile } from "@/lib/AuthContext";
 import { generateSearchKeywords, normalizeTeacherSearchInput } from "@/utils/searchKeywords";
 
@@ -103,11 +101,35 @@ export async function joinClass(
 
 // ── getClassById ──────────────────────────────────────────────────────────────
 
-/** Fetches a class document by its Firestore document ID. Returns null if not found. */
-export async function getClassById(classId: string): Promise<(ClassDoc & { id: string }) | null> {
-  const snap = await getDoc(doc(db, "classes", classId));
-  if (!snap.exists()) return null;
-  return { id: snap.id, ...(snap.data() as ClassDoc) };
+export interface PublicClassInfo {
+  id: string;
+  name: string;
+  teacherName: string;
+  studentCount: number;
+  isActive: boolean;
+}
+
+/** Thông tin công khai tối thiểu của lớp (qua API; luật Firestore không cho người ngoài lớp đọc tài liệu lớp). */
+export async function getClassById(classId: string, idToken: string): Promise<PublicClassInfo | null> {
+  const response = await fetch(`/api/classes/public?classId=${encodeURIComponent(classId)}`, {
+    headers: { Authorization: `Bearer ${idToken}` },
+    cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("LOAD_FAILED");
+  const payload = await response.json() as { class?: PublicClassInfo };
+  return payload.class ?? null;
+}
+
+/** Các lớp đang mở của một giáo viên (thông tin công khai tối thiểu). */
+export async function listTeacherClasses(teacherId: string, idToken: string): Promise<PublicClassInfo[]> {
+  const response = await fetch(`/api/classes/public?teacherId=${encodeURIComponent(teacherId)}`, {
+    headers: { Authorization: `Bearer ${idToken}` },
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("LOAD_FAILED");
+  const payload = await response.json() as { classes?: PublicClassInfo[] };
+  return payload.classes ?? [];
 }
 
 // ── deleteClass ───────────────────────────────────────────────────────────────

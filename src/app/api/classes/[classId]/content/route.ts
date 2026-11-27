@@ -1,11 +1,13 @@
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
-import { deleteFromR2 } from "@/lib/r2Storage";
+import { deleteFromR2, getR2ObjectMetadata } from "@/lib/r2Storage";
 import { verifyAuth, type AuthContextData } from "@/lib/verifyAuth";
 import { parseExamDateTime } from "@/lib/examAccess";
 import { normalizeResourceLink } from "@/utils/classResourceLinks";
 import { flattenCourseResources, progressDocumentId } from "@/utils/courseProgress";
+import { loadStudentResults } from "@/lib/examResults";
+import type { ExamResultSummary } from "@/utils/examResultSummary";
 import { partCountsFromDoc } from "@/utils/examStructure";
 import type {
   ClassCourseLesson,
@@ -37,6 +39,9 @@ interface RequestBody {
   fileName?: unknown;
   contentType?: unknown;
   size?: unknown;
+  examId?: unknown;
+  passScore?: unknown;
+  minSeconds?: unknown;
 }
 
 interface ClassAccess {
@@ -70,14 +75,21 @@ function optionalStorageKey(value: unknown, prefix: "learning-materials/" | "cou
   return normalized.startsWith(prefix) ? normalized : null;
 }
 
-async function deleteStoredObjects(keys: Array<string | undefined>): Promise<void> {
+async function ownsCourseUpload(key: string, uid: string): Promise<boolean> {
+  try {
+    const { metadata } = await getR2ObjectMetadata(key);
+    return metadata.uploadedby === uid && !metadata.purpose;
+  } catch {
+    return false;
+  }
+}
+
+async function deleteStoredObjects(keys: Array<string | undefined>, uid: string): Promise<void> {
   const uniqueKeys = [...new Set(keys.filter((key): key is string => Boolean(key)))];
-  const results = await Promise.allSettled(uniqueKeys.map((key) => deleteFromR2(key)));
-  results.forEach((result, index) => {
-    if (result.status === "rejected") {
-      console.warn(`Không thể xóa object R2 ${uniqueKeys[index]}:`, result.reason);
-    }
-  });
+  await Promise.allSettled(uniqueKeys.map(async (key) => {
+    if (!key.startsWith("learning-materials/") && !key.startsWith("course-assets/")) return;
+    if (await ownsCourseUpload(key, uid)) await deleteFromR2(key);
+  }));
 }
 
 function toIso(value: unknown): string | null {
@@ -210,17 +222,27 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
                 resources: lesson.resources.map((resource) => {
                   const index = flattened.findIndex((item) => item.id === resource.id);
                   const unlocked = flattened.slice(0, index).every((item) => completed.has(item.id));
-                  return unlocked ? resource : { ...resource, url: "", embedUrl: "" };
+                  return unlocked ? resource : { ...resource, url: "", embedUrl: "", storageKey: undefined, examId: undefined };
                 }),
               })),
             };
           })();
 
+      let examOptions: Array<{ id: string; title: string }> = [];
+      if (access.isTeacher) {
+        const [targeted, legacy] = await Promise.all([
+          adminDb.collection("exams").where("targetClassIds", "array-contains", classId).select("title").get(),
+          adminDb.collection("exams").where("classIds", "array-contains", classId).select("title").get(),
+        ]);
+        const unique = new Map([...targeted.docs, ...legacy.docs].map((item) => [item.id, String(item.data().title ?? "Bài kiểm tra")]));
+        examOptions = [...unique].map(([id, title]) => ({ id, title }));
+      }
       return NextResponse.json({
         class: classInfo,
         viewerRole: access.isTeacher ? "teacher" : "student",
         courses: [responseCourse],
         exams: [],
+        examOptions,
         progress,
       });
     }
@@ -268,32 +290,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       examDocuments.set(document.id, document);
     });
 
-    const submissions = new Map<string, { id: string; totalScore?: number; submittedAt: number }>();
-    if (!access.isTeacher && access.authUser.email) {
-      const submissionSnapshot = await adminDb
-        .collection("submissions")
-        .where("studentEmail", "==", access.authUser.email)
-        .get();
-      submissionSnapshot.docs.forEach((document) => {
-        const data = document.data();
-        if (data.status !== "COMPLETED" || typeof data.examId !== "string" || data.isTeacherPreview === true) return;
-        if (data.classId && data.classId !== classId) return;
-        const submittedAt = data.submittedAt instanceof Timestamp ? data.submittedAt.toMillis() : 0;
-        const previous = submissions.get(data.examId);
-        if (!previous || submittedAt >= previous.submittedAt) {
-          submissions.set(data.examId, {
-            id: document.id,
-            // Chờ chấm tự luận: chưa công bố điểm.
-            totalScore: data.gradingStatus !== "pending" && typeof data.scores?.total === "number" ? data.scores.total : undefined,
-            submittedAt,
-          });
-        }
-      });
-    }
+    // Kết quả đã tóm tắt theo đề: không phải đọc toàn bộ bài nộp của học sinh.
+    const results = !access.isTeacher
+      ? await loadStudentResults(access.authUser.uid, access.authUser.email ?? "")
+      : new Map<string, ExamResultSummary>();
 
     const exams = [...examDocuments.values()].map((document) => {
       const data = document.data();
-      const submission = submissions.get(document.id);
+      const result = results.get(document.id);
+      const submission = result ? { id: result.latestSubmissionId, totalScore: result.latestTotal ?? undefined } : undefined;
       return {
         id: document.id,
         title: String(data.title ?? "Bài kiểm tra chưa đặt tên"),
@@ -341,6 +346,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
     }
 
+    if (coverImageKey && !await ownsCourseUpload(coverImageKey, access.authUser.uid)) {
+      return NextResponse.json({ error: "INVALID_FILE" }, { status: 400 });
+    }
     const courseRef = adminDb.collection("class_courses").doc();
     await courseRef.set({
       classId,
@@ -391,6 +399,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
       }
       const previousCoverImageKey = typeof data.coverImageKey === "string" ? data.coverImageKey : undefined;
+      if (coverImageKey && coverImageKey !== previousCoverImageKey && !await ownsCourseUpload(coverImageKey, access.authUser.uid)) {
+        return NextResponse.json({ error: "INVALID_FILE" }, { status: 400 });
+      }
       await course.courseRef.update({
         title,
         description,
@@ -400,7 +411,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         updatedAt: FieldValue.serverTimestamp(),
       });
       if (previousCoverImageKey && previousCoverImageKey !== coverImageKey) {
-        await deleteStoredObjects([previousCoverImageKey]);
+        await deleteStoredObjects([previousCoverImageKey], access.authUser.uid);
       }
       return NextResponse.json({ success: true });
     }
@@ -442,7 +453,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         resources: FieldValue.delete(),
         updatedAt: FieldValue.serverTimestamp(),
       });
-      await deleteStoredObjects((deletedLesson?.resources ?? []).map((resource) => resource.storageKey));
+      await deleteStoredObjects((deletedLesson?.resources ?? []).map((resource) => resource.storageKey), access.authUser.uid);
       return NextResponse.json({ success: true });
     }
 
@@ -475,8 +486,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       if (
         !title
         || description === null
-        || !["pdf", "video", "slides"].includes(type)
-        || !["upload", "link"].includes(source)
+        || !["pdf", "video", "slides", "exam"].includes(type)
+        || (type !== "exam" && !["upload", "link"].includes(source))
         || storageKey === null
         || fileName === null
         || contentType === null
@@ -486,7 +497,28 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       ) {
         return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
       }
-      const normalized = normalizeResourceLink(typeof body.url === "string" ? body.url : "", type);
+      let examLink: { examId: string; passScore: number } | null = null;
+      if (type === "exam") {
+        const examId = textValue(body.examId, 200);
+        const passScore = Number(body.passScore);
+        if (!examId || !Number.isFinite(passScore) || passScore < 0 || passScore > 10) {
+          return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+        }
+        const examSnapshot = await adminDb.collection("exams").doc(examId).get();
+        const examData = examSnapshot.data();
+        const forClass = Array.isArray(examData?.targetClassIds) && examData.targetClassIds.includes(classId)
+          || Array.isArray(examData?.classIds) && examData.classIds.includes(classId);
+        if (!examSnapshot.exists || !forClass) return NextResponse.json({ error: "EXAM_NOT_IN_CLASS" }, { status: 400 });
+        examLink = { examId, passScore: Math.round(passScore * 100) / 100 };
+      }
+      const minSecondsRaw = body.minSeconds;
+      const minSeconds = minSecondsRaw === undefined || minSecondsRaw === null || minSecondsRaw === "" ? undefined : Number(minSecondsRaw);
+      if (minSeconds !== undefined && (!Number.isFinite(minSeconds) || minSeconds < 0 || minSeconds > 3600)) {
+        return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+      }
+      const normalized = examLink
+        ? { url: `/quiz/${examLink.examId}`, embedUrl: `/quiz/${examLink.examId}`, provider: "Bài kiểm tra" }
+        : normalizeResourceLink(typeof body.url === "string" ? body.url : "", type);
       if (!normalized) {
         return NextResponse.json({ error: type === "video" ? "VIDEO_EMBED_REQUIRED" : "INVALID_URL" }, { status: 400 });
       }
@@ -502,14 +534,19 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       if (existingIndex < 0 && resources.length >= 100) {
         return NextResponse.json({ error: "RESOURCE_LIMIT" }, { status: 400 });
       }
+      if (!examLink && source === "upload" && storageKey !== resources[existingIndex]?.storageKey
+        && !await ownsCourseUpload(storageKey, access.authUser.uid)) {
+        return NextResponse.json({ error: "INVALID_FILE" }, { status: 400 });
+      }
       const resource: ClassCourseResource = {
         id: existingIndex >= 0 ? resources[existingIndex].id : adminDb.collection("class_courses").doc().id,
         title,
         description,
         type,
-        source,
+        source: examLink ? "link" : source,
         ...normalized,
-        ...(source === "upload" && {
+        ...(examLink ? examLink : minSeconds !== undefined ? { minSeconds: Math.round(minSeconds) } : {}),
+        ...(source === "upload" && !examLink && {
           storageKey,
           fileName,
           contentType,
@@ -528,7 +565,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         updatedAt: FieldValue.serverTimestamp(),
       });
       if (previousStorageKey && previousStorageKey !== resource.storageKey) {
-        await deleteStoredObjects([previousStorageKey]);
+        await deleteStoredObjects([previousStorageKey], access.authUser.uid);
       }
       return NextResponse.json({ success: true, resource });
     }
@@ -548,7 +585,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         resources: FieldValue.delete(),
         updatedAt: FieldValue.serverTimestamp(),
       });
-      await deleteStoredObjects([deletedResource?.storageKey]);
+      await deleteStoredObjects([deletedResource?.storageKey], access.authUser.uid);
       return NextResponse.json({ success: true });
     }
 
@@ -609,7 +646,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       await batch.commit();
     }
     await course.courseRef.delete();
-    await deleteStoredObjects(storedKeys);
+    await deleteStoredObjects(storedKeys, access.authUser.uid);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("DELETE /api/classes/[classId]/content failed:", error);

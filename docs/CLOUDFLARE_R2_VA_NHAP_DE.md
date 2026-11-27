@@ -246,3 +246,18 @@ Nếu secret từng bị đưa lên Git, phải thu hồi token ngay; xóa secre
 Cấu hình hiện tại cho phép mọi người có URL đọc file. Phù hợp với ảnh trong đề, file đề công khai, học liệu miễn phí và hình minh họa khóa học.
 
 Nếu cần bảo vệ học liệu trả phí hoặc tài liệu chỉ dành cho một lớp, giữ bucket/private path không public và cấp presigned GET URL có thời hạn sau khi máy chủ kiểm tra thành viên lớp.
+
+
+## Bucket riêng tư cho bài tập lớp
+
+Đặt `R2_CLASS_ASSIGNMENTS_BUCKET_NAME` thành tên một bucket khác `R2_BUCKET_NAME`.
+Tắt URL r2.dev và mọi custom domain công khai của bucket riêng. Cấp cho thông tin
+xác thực S3 hiện có quyền đọc và ghi bucket này, và cho phép trình duyệt gửi
+`PUT` từ các origin của website trong CORS. API chỉ trả liên kết có chữ ký sau khi
+kiểm tra quyền lớp. Thiếu cấu hình thì API từ chối tải tệp bài tập mới.
+
+Tệp bài tập từng lưu ở `learning-materials/` vẫn đọc được theo đường dẫn cũ để
+giữ tương thích. Nếu bucket cũ có URL công khai, cần chuyển các tệp có dữ liệu
+học sinh sang bucket riêng và cập nhật khóa lưu trong Firestore trước khi gỡ bản
+sao công khai. Rà soát cả các tệp tự luận cũ ở `essay-submissions/`. Việc cập nhật
+mã không thay đổi chế độ công khai của bucket đã tạo.

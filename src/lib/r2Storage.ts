@@ -25,7 +25,7 @@ interface R2Config {
   publicBaseUrl?: string;
 }
 
-export type R2ObjectFolder = "exam-imports" | "exam-assets" | "exam-sources" | "learning-materials" | "course-assets" | "tikz-renders" | "avatars" | "essay-submissions";
+export type R2ObjectFolder = "exam-imports" | "exam-assets" | "exam-sources" | "learning-materials" | "course-assets" | "tikz-renders" | "avatars" | "essay-submissions" | "class-assignment-files";
 
 let cachedClient: S3Client | null = null;
 
@@ -69,6 +69,21 @@ function getConfig(): R2Config | null {
     bucket: cleanEnvValue(process.env.R2_BUCKET_NAME)!,
     publicBaseUrl: cleanBaseUrl(process.env.R2_PUBLIC_BASE_URL),
   };
+}
+
+const CLASS_ASSIGNMENT_PREFIX = "class-assignment-files/";
+
+export function classAssignmentStorageConfigured(): boolean {
+  const config = getConfig();
+  const privateBucket = cleanEnvValue(process.env.R2_CLASS_ASSIGNMENTS_BUCKET_NAME);
+  return Boolean(config && privateBucket && privateBucket !== config.bucket);
+}
+
+function objectConfig(config: R2Config, key: string): R2Config {
+  if (!key.startsWith(CLASS_ASSIGNMENT_PREFIX)) return config;
+  const bucket = cleanEnvValue(process.env.R2_CLASS_ASSIGNMENTS_BUCKET_NAME);
+  if (!bucket || bucket === config.bucket) throw new Error("R2_PRIVATE_BUCKET_NOT_CONFIGURED");
+  return { ...config, bucket, publicBaseUrl: undefined };
 }
 
 export function getR2Status(): R2Status {
@@ -135,7 +150,7 @@ export async function uploadToR2(input: {
   const key = requestedKey || createObjectKey(input.folder, input.fileName);
   await getClient(config).send(
     new PutObjectCommand({
-      Bucket: config.bucket,
+      Bucket: objectConfig(config, key).bucket,
       Key: key,
       Body: input.body,
       ContentType: input.contentType || "application/octet-stream",
@@ -145,7 +160,7 @@ export async function uploadToR2(input: {
 
   return {
     key,
-    url: publicUrl(config, key),
+    url: publicUrl(objectConfig(config, key), key),
   };
 }
 
@@ -154,27 +169,32 @@ export async function createR2UploadUrl(input: {
   fileName: string;
   folder: R2ObjectFolder;
   metadata?: Record<string, string>;
+  size?: number;
 }): Promise<{ key: string; uploadUrl: string; url: string | null }> {
   const config = getConfig();
   if (!config) throw new Error("R2_NOT_CONFIGURED");
   const key = createObjectKey(input.folder, input.fileName);
   const command = new PutObjectCommand({
-    Bucket: config.bucket,
+    Bucket: objectConfig(config, key).bucket,
     Key: key,
     ContentType: input.contentType || "application/octet-stream",
     Metadata: input.metadata,
+    ContentLength: input.size,
   });
   return {
     key,
-    uploadUrl: await getSignedUrl(getClient(config), command, { expiresIn: 10 * 60 }),
-    url: publicUrl(config, key),
+    uploadUrl: await getSignedUrl(getClient(config), command, {
+      expiresIn: 10 * 60,
+      ...(input.size !== undefined && { signableHeaders: new Set(["content-type", "content-length"]) }),
+    }),
+    url: publicUrl(objectConfig(config, key), key),
   };
 }
 
 export async function downloadFromR2(key: string): Promise<Uint8Array> {
   const config = getConfig();
   if (!config) throw new Error("R2_NOT_CONFIGURED");
-  const response = await getClient(config).send(new GetObjectCommand({ Bucket: config.bucket, Key: key }));
+  const response = await getClient(config).send(new GetObjectCommand({ Bucket: objectConfig(config, key).bucket, Key: key }));
   if (!response.Body) throw new Error("R2_OBJECT_EMPTY");
   return response.Body.transformToByteArray();
 }
@@ -183,14 +203,14 @@ export async function createR2DownloadUrl(key: string, expiresIn = 10 * 60, inli
   const config = getConfig();
   if (!config) throw new Error("R2_NOT_CONFIGURED");
   const normalizedKey = key.trim().replace(/^\/+/, "");
-  const allowed = ["learning-materials/", "course-assets/", "exam-assets/", "tikz-renders/", "essay-submissions/"]
+  const allowed = ["learning-materials/", "course-assets/", "exam-assets/", "tikz-renders/", "essay-submissions/", CLASS_ASSIGNMENT_PREFIX]
     .some((prefix) => normalizedKey.startsWith(prefix));
   if (!normalizedKey || !allowed || normalizedKey.includes("..")) {
     throw new Error("R2_OBJECT_KEY_INVALID");
   }
   return getSignedUrl(
     getClient(config),
-    new GetObjectCommand({ Bucket: config.bucket, Key: normalizedKey, ...(inlinePdf ? { ResponseContentType: "application/pdf", ResponseContentDisposition: "inline" } : {}) }),
+    new GetObjectCommand({ Bucket: objectConfig(config, normalizedKey).bucket, Key: normalizedKey, ...(inlinePdf ? { ResponseContentType: "application/pdf", ResponseContentDisposition: "inline" } : {}) }),
     { expiresIn: Math.max(60, Math.min(expiresIn, 60 * 60)) },
   );
 }
@@ -198,13 +218,15 @@ export async function createR2DownloadUrl(key: string, expiresIn = 10 * 60, inli
 export async function getR2ObjectMetadata(key: string): Promise<{
   size: number;
   contentType: string | null;
+  metadata: Record<string, string>;
 }> {
   const config = getConfig();
   if (!config) throw new Error("R2_NOT_CONFIGURED");
-  const response = await getClient(config).send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }));
+  const response = await getClient(config).send(new HeadObjectCommand({ Bucket: objectConfig(config, key).bucket, Key: key }));
   return {
     size: Number(response.ContentLength ?? 0),
     contentType: response.ContentType ?? null,
+    metadata: response.Metadata ?? {},
   };
 }
 
@@ -212,8 +234,8 @@ export async function deleteFromR2(key: string): Promise<void> {
   const config = getConfig();
   if (!config) throw new Error("R2_NOT_CONFIGURED");
   const normalizedKey = key.trim().replace(/^\/+/, "");
-  const allowedPrefix = ["exam-imports/", "exam-assets/", "exam-sources/", "learning-materials/", "course-assets/", "tikz-renders/", "avatars/", "essay-submissions/"]
+  const allowedPrefix = ["exam-imports/", "exam-assets/", "exam-sources/", "learning-materials/", "course-assets/", "tikz-renders/", "avatars/", "essay-submissions/", CLASS_ASSIGNMENT_PREFIX]
     .some((prefix) => normalizedKey.startsWith(prefix));
   if (!normalizedKey || !allowedPrefix) throw new Error("R2_OBJECT_KEY_INVALID");
-  await getClient(config).send(new DeleteObjectCommand({ Bucket: config.bucket, Key: normalizedKey }));
+  await getClient(config).send(new DeleteObjectCommand({ Bucket: objectConfig(config, normalizedKey).bucket, Key: normalizedKey }));
 }

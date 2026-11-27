@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
-import { createR2UploadUrl, getR2Status, uploadToR2 } from "@/lib/r2Storage";
+import { createR2UploadUrl, classAssignmentStorageConfigured, uploadToR2 } from "@/lib/r2Storage";
 import { verifyAuth } from "@/lib/verifyAuth";
 
 export const runtime = "nodejs";
@@ -56,17 +56,17 @@ export async function POST(
     } else {
       body = await request.json() as typeof body;
     }
-    const fileName = body.fileName?.trim() ?? "";
+    const fileName = typeof body?.fileName === "string" ? body.fileName.trim() : "";
     const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
     const size = Number(body.size ?? 0);
-    if (!fileName || !Number.isFinite(size) || size <= 0 || size > MAX_FILE_SIZE) {
+    if (!fileName || !Number.isSafeInteger(size) || size <= 0 || size > MAX_FILE_SIZE) {
       return NextResponse.json({ error: "FILE_SIZE_INVALID" }, { status: 413 });
     }
     if (body.purpose === "assignment") {
       if (!isTeacher) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
       if (extension !== "pdf") return NextResponse.json({ error: "PDF_REQUIRED" }, { status: 415 });
     } else if (body.purpose === "submission") {
-      if (!isStudent || !body.assignmentId) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+      if (!isStudent || typeof body.assignmentId !== "string" || !/^[^/]{1,200}$/.test(body.assignmentId)) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
       if (!["pdf", "png", "jpg", "jpeg", "webp"].includes(extension)) {
         return NextResponse.json({ error: "FILE_TYPE_UNSUPPORTED" }, { status: 415 });
       }
@@ -83,13 +83,13 @@ export async function POST(
       return NextResponse.json({ error: "INVALID_PURPOSE" }, { status: 400 });
     }
 
-    const r2 = getR2Status();
-    if (!r2.configured) return NextResponse.json({ error: "R2_NOT_READY" }, { status: 503 });
+    if (!classAssignmentStorageConfigured()) return NextResponse.json({ error: "R2_NOT_READY" }, { status: 503 });
     const contentType = CONTENT_TYPES[extension] ?? "application/octet-stream";
     const metadata = {
       classId,
       uploadedBy: authUser.uid,
       purpose: body.purpose,
+      ...(body.purpose === "submission" && body.assignmentId ? { assignmentId: body.assignmentId } : {}),
     };
 
     if (uploadedFile) {
@@ -101,7 +101,7 @@ export async function POST(
         body: new Uint8Array(await uploadedFile.arrayBuffer()),
         contentType,
         fileName,
-        folder: "learning-materials",
+        folder: "class-assignment-files",
         metadata: { ...metadata, uploadMode: "server-fallback" },
       });
       return NextResponse.json({
@@ -115,8 +115,9 @@ export async function POST(
     const signed = await createR2UploadUrl({
       fileName,
       contentType,
-      folder: "learning-materials",
+      folder: "class-assignment-files",
       metadata,
+      size,
     });
     return NextResponse.json({
       key: signed.key,

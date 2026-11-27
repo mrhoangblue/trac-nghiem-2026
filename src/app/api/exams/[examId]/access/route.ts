@@ -129,6 +129,9 @@ export async function PATCH(
       "startTime" in body ? body.startTime : exam.startTime
     );
     const nextEnd = parseExamDateTime("endTime" in body ? body.endTime : exam.endTime);
+    if (exam.answerRelease === "after_close" && !nextEnd) {
+      return NextResponse.json({ error: "END_TIME_REQUIRED", message: "Hãy đặt giờ đóng đề." }, { status: 400 });
+    }
     if (nextStart && nextEnd && nextEnd <= nextStart) {
       return NextResponse.json({ error: "INVALID_TIME_RANGE" }, { status: 400 });
     }

@@ -3,6 +3,7 @@ import { verifyAuth } from "@/lib/verifyAuth";
 import nodemailer from "nodemailer";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { answerReleaseState } from "@/lib/examAnswerRelease";
 import { buildEmailResultRows, resolveExamQuestions } from "@/lib/examAnswerKey";
 
 export const runtime = "nodejs";
@@ -326,7 +327,7 @@ export async function POST(req: NextRequest) {
     const submissionRef = adminDb.collection("submissions").doc(submissionId);
     const submissionSnapshot = await submissionRef.get();
     const submission = submissionSnapshot.data();
-    if (!submission || String(submission.studentEmail ?? "").toLowerCase() !== authUser.email.toLowerCase()) {
+    if (!submission || (submission.uid && submission.uid !== authUser.uid) || String(submission.studentEmail ?? "").toLowerCase() !== authUser.email.toLowerCase()) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     // Chỉ gửi cho bài đã nộp, đã có điểm chính thức (đề tự luận phải chờ chấm), không phải bài thử của giáo viên.
@@ -341,6 +342,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Bài này chưa có điểm." }, { status: 409 });
     }
 
+    const examSnapshot = await adminDb.collection("exams").doc(String(submission.examId ?? "")).get();
+    const exam = examSnapshot.data();
+    if (!exam || !(await answerReleaseState(examSnapshot.id, exam, false)).released) {
+      return NextResponse.json({ error: "ANSWERS_NOT_RELEASED" }, { status: 423 });
+    }
+
     if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
       console.warn("EMAIL_USER / EMAIL_PASS chưa được cấu hình trong .env.local");
       return NextResponse.json(
@@ -349,16 +356,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const examSnapshot = await adminDb.collection("exams").doc(String(submission.examId ?? "")).get();
+
     let answers: { p1Ans?: Record<string, unknown>; p2Ans?: Record<string, unknown>; p3Ans?: Record<string, unknown> } = {};
     try {
       answers = JSON.parse(String(submission.answersJson ?? "{}")) as typeof answers;
     } catch {
       answers = {};
     }
-    const detailedResults = examSnapshot.exists
-      ? buildEmailResultRows(resolveExamQuestions(examSnapshot.data() ?? {}), answers, submission)
-      : [];
+    const detailedResults = buildEmailResultRows(resolveExamQuestions(exam), answers, submission);
     const examName = String(submission.examTitle ?? "Bài thi");
     const payload: SendResultPayload = {
       studentEmail: authUser.email,

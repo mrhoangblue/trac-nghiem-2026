@@ -46,6 +46,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .claude
+firestore-debug.log
 
 # Bản chép câu hỏi tạm của npm run audit:latex
 .latex-audit-dump.json

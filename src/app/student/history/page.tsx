@@ -2,15 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { db, auth } from "@/lib/firebase";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  QueryDocumentSnapshot,
-  DocumentData,
-} from "firebase/firestore";
+import { auth } from "@/lib/firebase";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { formatDateTime } from "@/utils/examTypes";
 import StateIcon from "@/components/StateIcon";
@@ -20,12 +12,12 @@ interface Submission {
   id: string;
   examId: string;
   examTitle: string;
-  submittedAt: unknown; // Firestore Timestamp
+  submittedAt: string | null;
   scores: {
     total: number;
-    p1: number;
-    p2: number;
-    p3: number;
+    p1: number | null;
+    p2: number | null;
+    p3: number | null;
     /** Phần IV tự luận; null khi chưa chấm. */
     p4?: number | null;
   };
@@ -85,33 +77,13 @@ export default function StudentHistoryPage() {
     const fetchSubmissions = async () => {
       setLoading(true);
       try {
-        const q = query(
-          collection(db, "submissions"),
-          where("studentEmail", "==", user.email)
-        );
-        const snap = await getDocs(q);
-        const data = snap.docs
-          .map((doc: QueryDocumentSnapshot<DocumentData>) => {
-            const d = doc.data();
-            return {
-              id: doc.id,
-              examId: d.examId ?? "",
-              examTitle: d.examTitle ?? "Bài thi không có tên",
-              submittedAt: d.submittedAt,
-              scores: d.scores ?? { total: 0, p1: 0, p2: 0, p3: 0 },
-              isTeacherPreview: d.isTeacherPreview === true,
-              gradingStatus: d.gradingStatus === "pending" || d.gradingStatus === "graded" ? d.gradingStatus : null,
-            } as Submission;
-          })
-          // Sort client-side: mới nhất trước (tránh cần composite index)
-          .sort((a, b) => {
-            const ts = (v: unknown) =>
-              typeof (v as { toMillis?: unknown } | null)?.toMillis === "function"
-                ? (v as { toMillis: () => number }).toMillis()
-                : 0;
-            return ts(b.submittedAt) - ts(a.submittedAt);
-          });
-        setSubmissions(data);
+        const response = await fetch("/api/submissions/history", {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+        });
+        if (!response.ok) throw new Error("HISTORY_LOAD_FAILED");
+        const { submissions: items } = await response.json() as { submissions: Submission[] };
+        setSubmissions(items);
       } catch (err) {
         console.error(err);
         setError("Không thể tải lịch sử. Vui lòng thử lại sau.");

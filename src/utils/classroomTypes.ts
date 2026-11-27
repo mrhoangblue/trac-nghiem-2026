@@ -46,7 +46,7 @@ export interface ClassMemberDoc {
   status: "pending" | "active" | "suspended" | "rejected";
 }
 
-export type ClassResourceType = "pdf" | "video" | "slides";
+export type ClassResourceType = "pdf" | "video" | "slides" | "exam";
 export type ClassResourceSource = "upload" | "link";
 
 export interface ClassCourseResource {
@@ -62,6 +62,11 @@ export interface ClassCourseResource {
   fileName?: string;
   contentType?: string;
   size?: number;
+  /** Thời gian xem tối thiểu (giây) trước khi được đánh dấu hoàn thành; 0 là không yêu cầu. */
+  minSeconds?: number;
+  /** Chỉ với type "exam": đề bài và điểm sàn (thang 10) để mở nội dung tiếp theo. */
+  examId?: string;
+  passScore?: number;
   createdAt: string;
 }
 
@@ -153,6 +158,12 @@ export interface AssignmentSubmissionView {
   files: AssignmentFileView[];
   note: string;
   submittedAt: string | null;
+  /** Giáo viên đã công bố điểm. */
+  graded?: boolean;
+  score?: number;
+  comment?: string;
+  /** Chỉ giáo viên: AI đã chấm nháp bài này. */
+  hasAiDraft?: boolean;
 }
 
 export interface ClassAssignmentView {
@@ -162,6 +173,9 @@ export interface ClassAssignmentView {
   dueAt: string | null;
   acceptingSubmissions: boolean;
   status: "open" | "closed";
+  maxScore?: number;
+  gradingGuide?: string;
+  gradedCount?: number;
   attachment?: AssignmentFileView;
   createdAt: string | null;
   submittedCount?: number;

@@ -1,5 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
+import { isAnswerReleaseMode } from "@/utils/examAnswerRelease";
+import { answerReleaseMode, EXAM_RELEASE_ROSTERS, releaseRoster } from "@/lib/examAnswerRelease";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { hashExamPassword, parseExamDateTime, validateExamPassword } from "@/lib/examAccess";
 import {
@@ -28,6 +30,7 @@ interface UpdateExamBody {
   duration?: unknown;
   startTime?: unknown;
   endTime?: unknown;
+  answerRelease?: unknown;
   rawLatex?: unknown;
   tikzProcessed?: unknown;
   tikzImageCount?: unknown;
@@ -129,11 +132,25 @@ export async function PATCH(
     if (!examSnapshot.exists) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
     const current = examSnapshot.data() ?? {};
     const currentAuthor = typeof current.authorEmail === "string" ? current.authorEmail.toLowerCase() : "";
-    if (authUser.role !== "admin" && currentAuthor && currentAuthor !== authUser.email.toLowerCase()) {
+    if (authUser.role !== "admin" && currentAuthor !== authUser.email.toLowerCase()) {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     }
 
     const body = await request.json() as UpdateExamBody;
+    if (body.mode === "publish_answers") {
+      const result = await adminDb.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(examRef);
+        const exam = snapshot.data();
+        if (!exam) return "NOT_FOUND";
+        if (authUser.role !== "admin" && String(exam.authorEmail ?? "").toLowerCase() !== authUser.email.toLowerCase()) return "FORBIDDEN";
+        const mode = answerReleaseMode(exam);
+        if (mode !== "manual" && mode !== "all_submitted") return "INVALID_MODE";
+        if (!exam.answersPublishedAt) transaction.update(examRef, { answersPublishedAt: FieldValue.serverTimestamp() });
+        return "PUBLISHED";
+      });
+      if (result === "PUBLISHED") return NextResponse.json({ success: true });
+      return NextResponse.json({ error: result }, { status: result === "NOT_FOUND" ? 404 : result === "FORBIDDEN" ? 403 : 409 });
+    }
     const mode = body.mode === "content" || body.mode === "settings"
       ? body.mode
       : Array.isArray(body.questions) ? "content" : "settings";
@@ -194,6 +211,12 @@ export async function PATCH(
       if (startTime === undefined || endTime === undefined) {
         return NextResponse.json({ error: "INVALID_TIME" }, { status: 400 });
       }
+      if (body.answerRelease !== undefined && !isAnswerReleaseMode(body.answerRelease)) {
+        return NextResponse.json({ error: "INVALID_ANSWER_RELEASE" }, { status: 400 });
+      }
+      if (answerReleaseMode({ answerRelease: body.answerRelease ?? current.answerRelease, endTime }) === "after_close" && !endTime) {
+        return NextResponse.json({ error: "END_TIME_REQUIRED", message: "Hãy đặt giờ đóng đề." }, { status: 400 });
+      }
       const startsAt = parseExamDateTime(startTime);
       const endsAt = parseExamDateTime(endTime);
       if (startsAt && endsAt && endsAt <= startsAt) {
@@ -214,9 +237,23 @@ export async function PATCH(
       updatedAt: FieldValue.serverTimestamp(),
     };
 
+    let rosterToSave: string[] | null = null;
     if (mode === "settings") {
       const targetType = normalizeTargetType(body.targetType);
       const targetClassIds = sanitizeTargetClassIds(targetType, body.targetClassIds);
+      const releaseMode = answerReleaseMode({ answerRelease: body.answerRelease ?? current.answerRelease, endTime });
+      if (releaseMode === "all_submitted") {
+        const previousIds = sanitizeTargetClassIds(current.targetType, current.targetClassIds);
+        const rosterUnchanged = answerReleaseMode(current) === "all_submitted" && targetType === "classes"
+          && [...new Set(previousIds)].sort().join(",") === [...new Set(targetClassIds)].sort().join(",");
+        if (!rosterUnchanged) {
+          rosterToSave = await releaseRoster(targetType, targetClassIds, authUser);
+          if (!rosterToSave) {
+            return NextResponse.json({ error: "INVALID_RELEASE_ROSTER", message: "Hãy chọn lớp có học sinh thuộc quyền quản lý và đặt phạm vi Chỉ lớp được giao." }, { status: 400 });
+          }
+        }
+      }
+
       Object.assign(updates, {
         title,
         description,
@@ -224,6 +261,7 @@ export async function PATCH(
         duration: Math.max(1, Math.min(600, Number(body.duration ?? 90))),
         startTime,
         endTime,
+        answerRelease: releaseMode,
         maxRetries: Math.max(0, Math.min(100, Number(body.maxRetries ?? 1))),
         versioning: normalizeVersioning(body.versioning),
         gradeLevel: typeof body.gradeLevel === "string" ? body.gradeLevel.slice(0, 80) : "",
@@ -278,6 +316,7 @@ export async function PATCH(
       updates.requiresPassword = false;
     }
     batch.update(examRef, updates);
+    if (rosterToSave) batch.set(adminDb.collection(EXAM_RELEASE_ROSTERS).doc(examId), { studentIds: rosterToSave });
     try {
       await batch.commit();
     } catch (error) {
@@ -317,6 +356,7 @@ export async function DELETE(
 
     const batch = adminDb.batch();
     batch.delete(examRef);
+    batch.delete(adminDb.collection(EXAM_RELEASE_ROSTERS).doc(examId));
     batch.delete(adminDb.collection("exam_secrets").doc(examId));
     await batch.commit();
     await deleteExamSource(exam.rawLatexSource).catch((error) => {

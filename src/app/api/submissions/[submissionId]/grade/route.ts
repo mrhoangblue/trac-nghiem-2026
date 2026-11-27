@@ -2,6 +2,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { GRADING_DRAFTS_COLLECTION, loadSubmissionForUser } from "@/lib/essaySubmission";
+import { recordGrade, submissionOwnerUid } from "@/lib/examResults";
+import { notifyUsers } from "@/lib/notifications";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { essayQuestionPoints } from "@/utils/examStructure";
 import type { EssayAnnotations } from "@/utils/essayTypes";
@@ -100,6 +102,20 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       if (data.gradingStatus === "pending" && data.grading !== undefined) batch.update(ref, { grading: FieldValue.delete() });
     }
     await batch.commit();
+
+    const studentUid = await submissionOwnerUid(data);
+    if (body.final && studentUid && !data.isTeacherPreview) {
+      await recordGrade({ examId: String(data.examId), uid: studentUid, submissionId, total: round(autoTotal + p4) })
+        .catch((error) => console.error("Record graded result failed:", error));
+    }
+    if (body.final && studentUid && studentUid !== authUser.uid && !data.isTeacherPreview && data.gradingStatus !== "graded") {
+      await notifyUsers([studentUid], {
+        type: "exam_graded",
+        title: `Đã chấm phần tự luận: ${String(exam.title ?? "Bài thi")}`,
+        body: `Tổng điểm: ${String(round(autoTotal + p4)).replace(".", ",")}`,
+        url: "/student/history",
+      }).catch((error) => console.error("Notify essay graded failed:", error));
+    }
 
     return NextResponse.json({ success: true, p4, total: round(autoTotal + p4), gradingStatus: body.final ? "graded" : data.gradingStatus });
   } catch (error) {

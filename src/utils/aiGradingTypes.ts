@@ -29,3 +29,16 @@ export interface AiGradingResult {
   gradedAtMillis: number;
   usage: { inputTokens: number; outputTokens: number } | null;
 }
+
+/** Kết quả AI chấm nháp một bài tập lớp (một điểm tổng, kèm từng ý). */
+export interface AiAssignmentResult {
+  score: number;
+  maxScore: number;
+  confidence: AiConfidence;
+  unreadable: boolean;
+  comment: string;
+  items: Array<{ label: string; max: number; awarded: number; evidence: string }>;
+  model: string;
+  gradedAtMillis: number;
+  usage: { inputTokens: number; outputTokens: number } | null;
+}

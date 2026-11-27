@@ -6,7 +6,8 @@ import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs, limit } from "firebase/firestore";
 import type { UserProfile } from "@/lib/AuthContext";
 import { normalizeTeacherSearchInput } from "@/utils/searchKeywords";
-import type { ClassDoc } from "@/utils/classroomTypes";
+import { useAuth } from "@/lib/AuthContext";
+import { listTeacherClasses } from "@/lib/classroomService";
 import { AlertTriangle, UserSearch, Users } from "lucide-react";
 import StateIcon from "@/components/StateIcon";
 
@@ -50,6 +51,7 @@ function initials(name: string): string {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function FindTeacherSection() {
+  const { user } = useAuth();
   const [searchInput, setSearchInput] = useState("");
   const [teachers, setTeachers] = useState<TeacherRow[]>([]);
   const [searching, setSearching] = useState(false);
@@ -130,21 +132,10 @@ export default function FindTeacherSection() {
     );
 
     try {
-      const snap = await getDocs(
-        query(
-          collection(db, "classes"),
-          where("teacherId", "==", teacher.uid),
-          where("isActive", "==", true)
-        )
-      );
-      const classes: ClassSummary[] = snap.docs.map((d) => {
-        const data = d.data() as ClassDoc;
-        return {
-          id: d.id,
-          name: data.name,
-          studentCount: data.studentIds.length,
-        };
-      });
+      const token = await user?.getIdToken();
+      if (!token) throw new Error("UNAUTHENTICATED");
+      const classes: ClassSummary[] = (await listTeacherClasses(teacher.uid, token))
+        .map((item) => ({ id: item.id, name: item.name, studentCount: item.studentCount }));
       setTeachers((prev) =>
         prev.map((t, i) => (i === idx ? { ...t, classes, classesLoading: false } : t))
       );

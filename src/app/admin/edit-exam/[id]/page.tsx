@@ -1,5 +1,6 @@
 "use client";
 
+import { isAnswerReleaseMode, type AnswerReleaseMode } from "@/utils/examAnswerRelease";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -104,6 +105,10 @@ export default function EditExamPage() {
   const [duration, setDuration] = useState(90);
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
+  const [answerRelease, setAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
+  const [savedAnswerRelease, setSavedAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
+  const [answersPublished, setAnswersPublished] = useState(false);
+  const [publishingAnswers, setPublishingAnswers] = useState(false);
   const [hasPassword, setHasPassword] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [removePassword, setRemovePassword] = useState(false);
@@ -140,6 +145,10 @@ export default function EditExamPage() {
         setDuration(data.duration ?? 90);
         setStartTime(toDateTimeLocal(data.startTime));
         setEndTime(toDateTimeLocal(data.endTime));
+        const releaseMode = isAnswerReleaseMode(data.answerRelease) ? data.answerRelease : data.endTime ? "after_close" : "on_submit";
+        setAnswerRelease(releaseMode);
+        setSavedAnswerRelease(releaseMode);
+        setAnswersPublished(Boolean(data.answersPublishedAt));
         setHasPassword(Boolean(data.requiresPassword));
         setMaxRetries(data.maxRetries ?? 1);
         setVersioning(normalizeVersioning(data.versioning));
@@ -278,7 +287,7 @@ export default function EditExamPage() {
       alert("Vui lòng nhập tên bài thi.");
       return;
     }
-    const timeError = validateTimeRange(startTime, endTime);
+    const timeError = validateTimeRange(startTime, endTime) ?? (answerRelease === "after_close" && !endTime ? "Hãy đặt giờ đóng đề để công bố đáp án sau khi kết thúc." : null);
     if (timeError) {
       alert(timeError);
       return;
@@ -312,6 +321,7 @@ export default function EditExamPage() {
           duration: Number(duration),
           startTime: toStoredDateTime(startTime),
           endTime: toStoredDateTime(endTime),
+          answerRelease,
           maxRetries: Number(maxRetries),
           versioning: normalizeVersioning(versioning),
           gradeLevel,
@@ -325,6 +335,7 @@ export default function EditExamPage() {
       });
       const payload = await response.json().catch(() => null) as { error?: string; message?: string } | null;
       if (!response.ok) throw new Error(payload?.message ?? payload?.error ?? "Không thể lưu cấu hình.");
+      setSavedAnswerRelease(answerRelease);
       if (passwordAction === "set") setHasPassword(true);
       if (passwordAction === "remove") setHasPassword(false);
       setNewPassword("");
@@ -335,6 +346,26 @@ export default function EditExamPage() {
       alert(`❌ ${error instanceof Error ? error.message : "Không thể lưu cấu hình."}`);
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const publishAnswers = async () => {
+    if (publishingAnswers || !window.confirm("Công bố đáp án và lời giải ngay cho học sinh đã nộp? Sau khi công bố, học sinh có thể đã xem hoặc lưu đáp án.")) return;
+    setPublishingAnswers(true);
+    try {
+      const token = await user?.getIdToken();
+      if (!token) throw new Error("Phiên đăng nhập đã hết hạn.");
+      const response = await fetch(`/api/exams/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ mode: "publish_answers" }),
+      });
+      if (!response.ok) throw new Error("Không thể công bố đáp án. Hãy kiểm tra chế độ đã lưu rồi thử lại.");
+      setAnswersPublished(true);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Không thể công bố đáp án.");
+    } finally {
+      setPublishingAnswers(false);
     }
   };
 
@@ -363,7 +394,7 @@ export default function EditExamPage() {
     // Determine if this is someone else's exam (clone operation)
     const isOwnExam = !originalAuthorEmail || originalAuthorEmail === user?.email;
     if (!isOwnExam) {
-      const timeError = validateTimeRange(startTime, endTime);
+      const timeError = validateTimeRange(startTime, endTime) ?? (answerRelease === "after_close" && !endTime ? "Hãy đặt giờ đóng đề để công bố đáp án sau khi kết thúc." : null);
       if (timeError) {
         alert(timeError);
         return;
@@ -423,6 +454,7 @@ export default function EditExamPage() {
         duration: Number(duration),
         startTime: toStoredDateTime(startTime),
         endTime: toStoredDateTime(endTime),
+        answerRelease,
         rawLatex: { part1, part2, part3, ...(hasEssayPart(structure) ? { part4 } : {}) },
         tikzProcessed: processed.tikzProcessed,
         tikzImageCount: processed.convertedCount,
@@ -603,6 +635,8 @@ export default function EditExamPage() {
                 startTime={startTime}
                 onStartTime={setStartTime}
                 endTime={endTime}
+                answerRelease={answerRelease}
+                onAnswerRelease={setAnswerRelease}
                 onEndTime={setEndTime}
                 scoring={scoringView}
                 onScoring={setScoringConfig}
@@ -627,6 +661,17 @@ export default function EditExamPage() {
                 classes={myClasses}
                 classesLoading={classesLoading}
               />
+              {isOwnExam && (savedAnswerRelease === "manual" || savedAnswerRelease === "all_submitted") && (
+                <div className="mt-5">
+                  {answersPublished ? (
+                    <p role="status" className="text-sm font-semibold text-success-700">Đã công bố đáp án và lời giải.</p>
+                  ) : (
+                    <button type="button" disabled={publishingAnswers || savingSettings || answerRelease !== savedAnswerRelease} onClick={() => void publishAnswers()} className="edu-btn min-h-11 rounded-xl px-4 text-sm font-bold text-white">
+                      {publishingAnswers ? "Đang công bố…" : "Công bố đáp án"}
+                    </button>
+                  )}
+                </div>
+              )}
             </EditorCard>
           </div>
 

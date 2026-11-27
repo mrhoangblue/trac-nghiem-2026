@@ -1,6 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { notifyUsers } from "@/lib/notifications";
 import { verifyAuth } from "@/lib/verifyAuth";
 
 async function authorizeTeacher(request: NextRequest, classId: string) {
@@ -163,6 +164,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     if (result === "NOT_PENDING") return NextResponse.json({ error: result }, { status: 409 });
     if (result === "FULL") return NextResponse.json({ error: result }, { status: 409 });
+    if (action === "approve") {
+      await notifyUsers([studentId], {
+        type: "join_approved",
+        title: `Đã được nhận vào lớp ${String(auth.classSnapshot!.data()?.name ?? "")}`.trim(),
+        body: "Em có thể vào lớp để xem khoá học, bài thi và bài tập.",
+        url: `/student/classes/${auth.classSnapshot!.id}`,
+        classId: auth.classSnapshot!.id,
+      }).catch((error) => console.error("Notify join approved failed:", error));
+    }
     return NextResponse.json({ success: true, status: action === "approve" ? "active" : "rejected" });
   } catch (error) {
     console.error("PATCH /api/classes/[classId]/members failed:", error);

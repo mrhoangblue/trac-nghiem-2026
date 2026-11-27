@@ -95,10 +95,8 @@ service cloud.firestore {
 
     // ── Bài nộp của học sinh ────────────────────────────────────────────────────
     match /submissions/{submissionId} {
-      // Chỉ chính chủ đọc trực tiếp. Giáo viên/admin xem bài qua API máy chủ
-      // (/api/exams/[id]/submissions, /api/staff/...), nơi kiểm tra tác giả đề.
-      allow read: if isSignedIn()
-        && resource.data.studentEmail == request.auth.token.email;
+      // Điểm chi tiết và đáp án chỉ được máy chủ trả sau khi kiểm tra cấu hình công bố.
+      allow read: if false;
 
       // Bài nộp chỉ do máy chủ (Admin SDK) tạo, chấm và chốt điểm qua /api/submissions.
       // Client không được tạo, sửa điểm/trạng thái hay xóa.
@@ -125,18 +123,8 @@ service cloud.firestore {
         || request.auth.uid in resource.data.studentIds
         || isAdmin()
       );
-      allow create: if isSignedIn() && isStaff();
-
-      // Thêm/xóa học sinh đi qua API máy chủ để bảo đảm quy trình chờ duyệt.
-      allow update: if isSignedIn() && (
-        resource.data.teacherId == request.auth.uid
-        || isAdmin()
-      );
-
-      allow delete: if isSignedIn() && (
-        resource.data.teacherId == request.auth.uid
-        || isAdmin()
-      );
+      // Tạo, sửa và xoá lớp qua API để kiểm soát giáo viên và thành viên.
+      allow create, update, delete: if false;
     }
 
     // ── Thành viên lớp ────────────────────────────────────────────────────────
@@ -147,20 +135,8 @@ service cloud.firestore {
         || isAdminOrMod()
       );
 
-      // Yêu cầu tham gia do API máy chủ tạo để học sinh không thể tự đặt status=active.
-      allow create: if isSignedIn() && (
-        ownsClass(request.resource.data.classId) || isAdmin()
-      );
-
-      allow update: if isSignedIn() && (
-        ownsClass(resource.data.classId)
-        || isAdmin()
-      );
-
-      allow delete: if isSignedIn() && (
-        ownsClass(resource.data.classId)
-        || isAdmin()
-      );
+      // API máy chủ xử lý yêu cầu, duyệt và thay đổi thành viên.
+      allow create, update, delete: if false;
     }
 
     // ── Nhóm lớp ───────────────────────────────────────────────────────────────

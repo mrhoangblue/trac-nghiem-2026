@@ -11,8 +11,10 @@
     "start": "next start",
     "lint": "eslint",
     "migrate:exam-sources": "node --env-file=.env.local scripts/migrate-exam-latex-to-r2.mjs",
+    "test": "vitest run",
     "check:latex": "node scripts/check-exam-latex.mjs",
-    "audit:latex": "node --env-file=.env.local scripts/dump-exams-for-latex-audit.mjs .latex-audit-dump.json && EXAM_DUMP=.latex-audit-dump.json vitest run tests/latexAudit.test.ts --reporter=verbose; rm -f .latex-audit-dump.json"
+    "audit:latex": "node --env-file=.env.local scripts/dump-exams-for-latex-audit.mjs .latex-audit-dump.json && EXAM_DUMP=.latex-audit-dump.json vitest run tests/latexAudit.test.ts --reporter=verbose; rm -f .latex-audit-dump.json",
+    "test:rules": "npx firebase-tools emulators:exec --only firestore --project rules-test \"vitest run -c vitest.rules.config.mts\""
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1140.0",
@@ -22,8 +24,8 @@
     "emf-converter": "^4.0.0",
     "fflate": "^0.8.3",
     "firebase": "^12.12.1",
-    "firebase-admin": "13.10.0",
-    "katex": "^0.16.45",
+    "firebase-admin": "14.5.1",
+    "katex": "^0.19.1",
     "lucide-react": "^1.11.0",
     "next": "^16.3.6",
     "nodemailer": "^10.0.10",
@@ -32,21 +34,24 @@
     "qrcode": "^1.5.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "react-latex-next": "^3.0.0",
     "server-only": "^0.0.1",
+    "web-push": "^3.6.7",
     "write-excel-file": "^4.1.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/web-push": "^3.6.4",
     "eslint": "^9",
     "eslint-config-next": "^16.3.6",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "@grpc/grpc-js": "^1.14.7"

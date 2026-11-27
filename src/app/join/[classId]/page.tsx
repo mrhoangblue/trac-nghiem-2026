@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
-import { getClassById, joinClassById } from "@/lib/classroomService";
-import type { ClassDoc } from "@/utils/classroomTypes";
+import { getClassById, joinClassById, type PublicClassInfo } from "@/lib/classroomService";
 import StateIcon from "@/components/StateIcon";
 import { Check, XCircle } from "lucide-react";
 
@@ -25,7 +24,7 @@ export default function JoinClassByLinkPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
 
-  const [classData, setClassData] = useState<(ClassDoc & { id: string }) | null>(null);
+  const [classData, setClassData] = useState<PublicClassInfo | null>(null);
   const [pageLoading, setPageLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
@@ -33,15 +32,20 @@ export default function JoinClassByLinkPage() {
   const [result, setResult] = useState<{ success: boolean; message: string } | null>(null);
 
   useEffect(() => {
-    if (!classId) return;
-    getClassById(classId)
+    if (!classId || authLoading) return;
+    if (!user) { queueMicrotask(() => setPageLoading(false)); return; }
+    let cancelled = false;
+    user.getIdToken()
+      .then((token) => getClassById(classId, token))
       .then((data) => {
+        if (cancelled) return;
         if (!data || !data.isActive) setNotFound(true);
         else setClassData(data);
       })
-      .catch(() => setNotFound(true))
-      .finally(() => setPageLoading(false));
-  }, [classId]);
+      .catch(() => { if (!cancelled) setNotFound(true); })
+      .finally(() => { if (!cancelled) setPageLoading(false); });
+    return () => { cancelled = true; };
+  }, [authLoading, classId, user]);
 
   const handleJoin = async () => {
     if (!user || joining) return;
@@ -124,7 +128,7 @@ export default function JoinClassByLinkPage() {
           </p>
           <h1 className="text-2xl font-extrabold text-gray-900">{classData?.name}</h1>
           <p className="text-sm text-gray-500 mt-1">
-            {classData?.studentIds.length ?? 0} học sinh đã tham gia
+            {classData?.studentCount ?? 0} học sinh đã tham gia
           </p>
         </div>
 

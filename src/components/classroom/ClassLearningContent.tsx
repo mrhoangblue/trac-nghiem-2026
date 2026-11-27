@@ -9,6 +9,7 @@ import { useStudentMode } from "@/lib/StudentModeContext";
 const LessonDiscussion = dynamic(() => import("@/components/classroom/LessonDiscussion"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 const ClassActivityHub = dynamic(() => import("@/components/classroom/ClassActivityHub"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 import ClassTabs from "@/components/classroom/ClassTabs";
+const ClassGradebook = dynamic(() => import("@/components/classroom/ClassGradebook"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 const ClassLeaderboard = dynamic(() => import("@/components/classroom/ClassLeaderboard"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 import { flattenCourseResources } from "@/utils/courseProgress";
 import type {
@@ -48,6 +49,8 @@ interface ContentResponse {
   viewerRole: "teacher" | "student";
   courses: CourseView[];
   exams: ClassExamSummary[];
+  /** Chỉ giáo viên: đề của lớp để chọn làm một bước trong khóa học. */
+  examOptions?: Array<{ id: string; title: string }>;
   progress: Record<string, string[]>;
 }
 
@@ -73,6 +76,10 @@ interface ResourceDraft {
   fileName: string;
   contentType: string;
   size: number;
+  examId: string;
+  passScore: string;
+  /** Rỗng: dùng mặc định theo loại tài nguyên. */
+  minSeconds: string;
 }
 
 interface LessonDraft {
@@ -142,6 +149,7 @@ const RESOURCE_META: Record<ClassResourceType, { label: string; icon: LucideIcon
   pdf: { label: "PDF / tài liệu", icon: FileText },
   video: { label: "Video", icon: PlayCircle },
   slides: { label: "PPTX / Slides", icon: Presentation },
+  exam: { label: "Bài kiểm tra", icon: FileQuestion },
 };
 
 function resourceExtension(resource: ClassCourseResource): string {
@@ -232,6 +240,9 @@ function resourceToDraft(
     fileName: resource?.fileName ?? "",
     contentType: resource?.contentType ?? "",
     size: resource?.size ?? 0,
+    examId: resource?.examId ?? "",
+    passScore: resource?.passScore !== undefined ? String(resource.passScore) : "5",
+    minSeconds: resource?.minSeconds !== undefined ? String(resource.minSeconds) : "",
   };
 }
 
@@ -406,7 +417,9 @@ export default function ClassLearningContent({
 
   const saveResource = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!resourceDraft?.title.trim() || !resourceDraft.url.trim()) return;
+    if (!resourceDraft?.title.trim()) return;
+    const isExamStep = resourceDraft.type === "exam";
+    if (isExamStep ? !resourceDraft.examId : !resourceDraft.url.trim()) return;
     setSaving(true);
     setError(null);
     try {
@@ -419,11 +432,14 @@ export default function ClassLearningContent({
         description: resourceDraft.description,
         type: resourceDraft.type,
         url: resourceDraft.url,
-        source: resourceDraft.source,
+        source: isExamStep ? "link" : resourceDraft.source,
         storageKey: resourceDraft.storageKey,
         fileName: resourceDraft.fileName,
         contentType: resourceDraft.contentType,
         size: resourceDraft.size,
+        ...(isExamStep
+          ? { examId: resourceDraft.examId, passScore: Number(resourceDraft.passScore.replace(",", ".")) }
+          : { minSeconds: resourceDraft.minSeconds.trim() === "" ? null : Number(resourceDraft.minSeconds) }),
       });
       setResourceDraft(null);
       await loadContent();
@@ -679,11 +695,16 @@ export default function ClassLearningContent({
         | { completedResourceIds?: string[]; error?: string }
         | null;
       if (!response.ok || !Array.isArray(payload?.completedResourceIds)) {
-        throw new Error(
-          payload?.error === "PREREQUISITE_REQUIRED"
-            ? "Bạn cần hoàn thành tài nguyên trước đó."
-            : "Không thể lưu tiến độ. Vui lòng thử lại.",
-        );
+        const detail = payload as { error?: string; best?: number; passScore?: number; watchedSeconds?: number; requiredSeconds?: number } | null;
+        const score = (value?: number) => String(value ?? 0).replace(".", ",");
+        const messages: Record<string, string> = {
+          PREREQUISITE_REQUIRED: "Bạn cần hoàn thành tài nguyên trước đó.",
+          WATCH_MORE: `Em cần xem thêm ${Math.max(1, (detail?.requiredSeconds ?? 0) - (detail?.watchedSeconds ?? 0))} giây nữa mới hoàn thành được nội dung này.`,
+          EXAM_NOT_TAKEN: "Em chưa làm bài kiểm tra này. Bấm \"Làm bài kiểm tra\", nộp bài rồi quay lại đây.",
+          EXAM_AWAITING_GRADING: "Bài của em đang chờ giáo viên chấm. Có điểm rồi em quay lại để mở bài tiếp.",
+          EXAM_BELOW_PASS: `Điểm cao nhất của em là ${score(detail?.best)}, chưa đạt điểm sàn ${score(detail?.passScore)}. Em làm lại bài kiểm tra nhé.`,
+        };
+        throw new Error(messages[detail?.error ?? ""] ?? "Không thể lưu tiến độ. Vui lòng thử lại.");
       }
 
       const resources = flattenCourseResources(course.lessons);
@@ -714,6 +735,34 @@ export default function ClassLearningContent({
     ) ?? null,
     [activeResourceId, selectedCourse],
   );
+
+  // Nhịp báo đang xem: máy chủ tự cộng thời gian thật, chỉ khi tab đang hiển thị.
+  const [watch, setWatch] = useState<{ resourceId: string; seconds: number; required: number } | null>(null);
+  const heartbeatCourseId = selectedCourse?.id;
+  const heartbeatResourceId = activeResource && activeResource.embedUrl && activeResource.type !== "exam" ? activeResource.id : null;
+  const heartbeatDone = Boolean(heartbeatCourseId && heartbeatResourceId && (data?.progress[heartbeatCourseId] ?? []).includes(heartbeatResourceId));
+  const heartbeatActive = Boolean(user && data?.viewerRole === "student" && !previewAsStudent && heartbeatCourseId && heartbeatResourceId && !heartbeatDone);
+  useEffect(() => {
+    if (!heartbeatActive || !user || !heartbeatCourseId || !heartbeatResourceId) return;
+    let cancelled = false;
+    const beat = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const response = await fetch(`/api/classes/${encodeURIComponent(classId)}/content/progress`, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${await user.getIdToken()}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ courseId: heartbeatCourseId, resourceId: heartbeatResourceId, heartbeat: true }),
+        });
+        const payload = await response.json().catch(() => null) as { watchedSeconds?: number; requiredSeconds?: number } | null;
+        if (!cancelled && response.ok && typeof payload?.watchedSeconds === "number") {
+          setWatch({ resourceId: heartbeatResourceId, seconds: payload.watchedSeconds, required: payload.requiredSeconds ?? 0 });
+        }
+      } catch { /* mất mạng: nhịp sau sẽ thử lại */ }
+    };
+    void beat();
+    const timer = window.setInterval(() => void beat(), 10_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [classId, heartbeatActive, heartbeatCourseId, heartbeatResourceId, user]);
 
   const visibleExams = useMemo(() => {
     const filtered = (data?.exams ?? []).filter((exam) => examFilter === "all" || exam.status === examFilter);
@@ -1089,7 +1138,20 @@ export default function ClassLearningContent({
                         {activeResource.description && <p className="-mt-1 shrink-0 px-4 pb-3 text-sm leading-6 text-gray-500 sm:px-5">{activeResource.description}</p>}
 
                         <div className="border-y border-gray-200 bg-gray-100 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
-                          {activeResource.embedUrl ? (
+                          {activeResource.type === "exam" ? (
+                            <div className="flex flex-col items-center justify-center gap-4 bg-white px-5 py-14 text-center">
+                              <StateIcon icon="book" size="sm" />
+                              <div>
+                                <p className="font-display text-lg font-extrabold text-gray-900">Bài kiểm tra trong khóa học</p>
+                                <p className="mt-1 text-sm leading-6 text-gray-600">Cần đạt từ <b>{String(activeResource.passScore ?? 0).replace(".", ",")}</b> điểm để mở nội dung tiếp theo.</p>
+                              </div>
+                              {activeResource.embedUrl ? (
+                                <Link href={activeResource.embedUrl} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-white">{isStudentViewer ? "Làm bài kiểm tra" : "Xem đề"}</Link>
+                              ) : (
+                                <p className="text-sm font-semibold text-gray-500">Hoàn thành nội dung trước để mở bài kiểm tra này.</p>
+                              )}
+                            </div>
+                          ) : activeResource.embedUrl ? (
                             <ResourceViewer key={activeResource.id} resource={activeResource} fillViewport={Boolean(courseId)} contained={isDesktop} />
                           ) : (
                             <div className="flex h-64 flex-col items-center justify-center gap-3 px-5 text-center text-gray-500"><StateIcon icon="lock" tone="muted" size="sm" /><p className="text-sm font-semibold">Hoàn thành nội dung trước để mở tài liệu này.</p></div>
@@ -1102,10 +1164,20 @@ export default function ClassLearningContent({
                           </button>
                           <span className="flex-1" />
                           {isStudentViewer && !activeCompleted ? (
-                            <button type="button" disabled={saving || !activeResource.embedUrl} onClick={() => void completeResource(selectedCourse, activeResource).then(revealViewer)} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60 sm:px-5">
-                              {saving ? <Loader2 size={16} aria-hidden="true" className="animate-spin" /> : <CheckCircle2 size={17} aria-hidden="true" />}
-                              <span>{saving ? "Đang lưu…" : nextResource ? "Đã học xong, học tiếp" : "Hoàn thành khóa học"}</span>
-                            </button>
+                            (() => {
+                              const isExamStep = activeResource.type === "exam";
+                              const mine = watch?.resourceId === activeResource.id ? watch : null;
+                              const remaining = !isExamStep && !previewAsStudent && mine ? Math.max(0, mine.required - mine.seconds) : 0;
+                              return (
+                                <>
+                                  {remaining > 0 && <span role="status" className="hidden text-xs font-semibold text-gray-500 sm:inline">Xem thêm {remaining} giây để hoàn thành</span>}
+                                  <button type="button" disabled={saving || !activeResource.embedUrl || remaining > 0} onClick={() => void completeResource(selectedCourse, activeResource).then(revealViewer)} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60 sm:px-5">
+                                    {saving ? <Loader2 size={16} aria-hidden="true" className="animate-spin" /> : <CheckCircle2 size={17} aria-hidden="true" />}
+                                    <span>{saving ? "Đang lưu…" : remaining > 0 ? `Còn ${remaining}s` : isExamStep ? "Kiểm tra kết quả" : nextResource ? "Đã học xong, học tiếp" : "Hoàn thành khóa học"}</span>
+                                  </button>
+                                </>
+                              );
+                            })()
                           ) : nextResource ? (
                             <button type="button" disabled={!nextUnlocked} onClick={() => selectResource(nextResource.id)} className="edu-btn inline-flex h-11 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50 sm:px-5">
                               Nội dung tiếp<ChevronRight size={18} aria-hidden="true" />
@@ -1203,6 +1275,7 @@ export default function ClassLearningContent({
                   setResourceDraft({
                     ...resourceDraft,
                     type,
+                    ...(type === "exam" ? { source: "link" as const, url: "", storageKey: "", fileName: "", contentType: "", size: 0 } : {}),
                     ...(type === "video" ? {
                       source: "link",
                       url: resourceDraft.source === "upload" ? "" : resourceDraft.url,
@@ -1216,12 +1289,31 @@ export default function ClassLearningContent({
                   <option value="pdf">PDF / tài liệu</option>
                   <option value="video">Video</option>
                   <option value="slides">PPTX / Google Slides</option>
+                  <option value="exam">Bài kiểm tra (đạt điểm sàn mới học tiếp)</option>
                 </select>
               </label>
               <label className="text-sm font-bold text-gray-700">Tên tài nguyên
                 <input value={resourceDraft.title} onChange={(event) => setResourceDraft({ ...resourceDraft, title: event.target.value })} maxLength={160} required className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500" />
               </label>
             </div>
+            {resourceDraft.type === "exam" ? (
+              <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
+                <label className="text-sm font-bold text-gray-700">Đề của lớp
+                  <select value={resourceDraft.examId} required onChange={(event) => {
+                    const exam = data?.examOptions?.find((item) => item.id === event.target.value);
+                    setResourceDraft({ ...resourceDraft, examId: event.target.value, url: event.target.value ? `/quiz/${event.target.value}` : "", title: resourceDraft.title || exam?.title || "" });
+                  }} className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500">
+                    <option value="">Chọn đề đã giao cho lớp…</option>
+                    {(data?.examOptions ?? []).map((exam) => <option key={exam.id} value={exam.id}>{exam.title}</option>)}
+                  </select>
+                  {(data?.examOptions ?? []).length === 0 && <span className="mt-1.5 block text-xs font-normal text-gray-500">Lớp chưa có đề nào. Tạo đề và giao cho lớp này trước.</span>}
+                </label>
+                <label className="text-sm font-bold text-gray-700">Điểm sàn (thang 10)
+                  <input inputMode="decimal" required value={resourceDraft.passScore} onChange={(event) => setResourceDraft({ ...resourceDraft, passScore: event.target.value })} className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500" />
+                </label>
+              </div>
+            ) : (
+            <>
             <fieldset>
               <legend className="text-sm font-bold text-gray-700">Nguồn học liệu</legend>
               <div className="mt-2 grid gap-3 sm:grid-cols-2">
@@ -1287,12 +1379,18 @@ export default function ClassLearningContent({
                 <span className="mt-1.5 block text-xs font-normal leading-5 text-gray-400">{resourceDraft.type === "video" ? "Hỗ trợ YouTube, Vimeo và Google Drive. Hệ thống tự chuyển sang URL embed." : "Liên kết phải cho phép người học xem nội dung."}</span>
               </label>
             )}
+            <label className="block text-sm font-bold text-gray-700">Thời gian xem tối thiểu (giây)
+              <input inputMode="numeric" value={resourceDraft.minSeconds} onChange={(event) => setResourceDraft({ ...resourceDraft, minSeconds: event.target.value.replace(/\D/g, "") })} placeholder={resourceDraft.type === "video" ? "Để trống: 60 giây" : "Để trống: 30 giây"} className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500" />
+              <span className="mt-1.5 block text-xs font-normal leading-5 text-gray-400">Học sinh phải mở nội dung ít nhất chừng này giây mới bấm hoàn thành được. Đặt 0 để không yêu cầu.</span>
+            </label>
+            </>
+            )}
             <label className="block text-sm font-bold text-gray-700">Mô tả
               <textarea value={resourceDraft.description} onChange={(event) => setResourceDraft({ ...resourceDraft, description: event.target.value })} maxLength={1000} rows={2} className="mt-1.5 w-full resize-none rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500" />
             </label>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setResourceDraft(null)} className="rounded-xl px-4 py-2.5 text-sm font-bold text-gray-600">Hủy</button>
-              <button disabled={saving || !resourceDraft.url.trim() || (resourceDraft.source === "upload" && !resourceDraft.storageKey)} className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Đang lưu…" : "Lưu tài nguyên"}</button>
+              <button disabled={saving || (resourceDraft.type === "exam" ? !resourceDraft.examId : !resourceDraft.url.trim() || (resourceDraft.source === "upload" && !resourceDraft.storageKey))} className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Đang lưu…" : "Lưu tài nguyên"}</button>
             </div>
           </form>
           </div>
@@ -1372,6 +1470,7 @@ export default function ClassLearningContent({
         { id: "exams", label: "Bài thi", icon: FileQuestion, badge: isStudentViewer ? pendingExams : 0, content: examPanel },
         { id: "assignments", label: "Bài tập", icon: ClipboardList, badge: isStudentViewer ? pendingAssignments : 0, content: <ClassActivityHub classId={classId} teacherMode={teacherMode} section="assignments" /> },
         { id: "rankings", label: "Xếp hạng", icon: Trophy, content: <ClassLeaderboard classId={classId} /> },
+        ...(teacherMode ? [{ id: "gradebook", label: "Sổ điểm", icon: ListChecks, content: <ClassGradebook classId={classId} /> }] : []),
         ...(management ? [{ id: "students", label: "Học sinh", icon: Users, badge: managementBadge, content: management }] : []),
       ]} />}
 
