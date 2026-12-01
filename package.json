@@ -24,7 +24,7 @@
     "emf-converter": "^4.0.0",
     "fflate": "^0.8.3",
     "firebase": "^12.12.1",
-    "firebase-admin": "14.5.1",
+    "firebase-admin": "13.10.0",
     "katex": "^0.19.1",
     "lucide-react": "^1.11.0",
     "next": "^16.3.6",
