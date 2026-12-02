@@ -11,7 +11,7 @@ import {
   uploadWindow,
   GRADING_DRAFTS_COLLECTION,
 } from "@/lib/essaySubmission";
-import { createR2UploadUrl, deleteFromR2, getR2ObjectMetadata, getR2Status } from "@/lib/r2Storage";
+import { classAssignmentStorageConfigured, createR2UploadUrl, deleteFromR2, getR2ObjectMetadata } from "@/lib/r2Storage";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { ESSAY_MAX_FILES } from "@/utils/examStructure";
 import type { EssayAnnotations, EssayFile, EssayGrading, EssayUploadState } from "@/utils/essayTypes";
@@ -112,7 +112,8 @@ export async function POST(request: NextRequest, { params }: Params) {
       const size = Number(body.size ?? 0);
       const maxBytes = type.kind === "pdf" ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
       if (!Number.isFinite(size) || size <= 0 || size > maxBytes) return NextResponse.json({ error: "FILE_SIZE_INVALID", maxBytes }, { status: 413 });
-      if (!getR2Status().configured) return NextResponse.json({ error: "R2_NOT_READY" }, { status: 503 });
+      // Ảnh bài làm nằm ở bucket riêng: thiếu cấu hình thì từ chối rõ ràng thay vì lỗi 500.
+      if (!classAssignmentStorageConfigured()) return NextResponse.json({ error: "R2_NOT_READY" }, { status: 503 });
       // submissionId nằm trong tên object để "attach" chỉ nhận đúng file của bài này.
       const signed = await createR2UploadUrl({
         fileName: `${submissionId}-page.${type.extension}`,

@@ -2,6 +2,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { GRADING_DRAFTS_COLLECTION, loadSubmissionForUser } from "@/lib/essaySubmission";
+import { resolveExamQuestions } from "@/lib/examAnswerKey";
 import { recordGrade, submissionOwnerUid } from "@/lib/examResults";
 import { notifyUsers } from "@/lib/notifications";
 import { verifyAuth } from "@/lib/verifyAuth";
@@ -37,7 +38,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     const body = await request.json().catch(() => ({})) as GradeBody;
-    const questions = Array.isArray(exam.questions) ? exam.questions as Array<{ id: number; type: string; points?: number }> : [];
+    const questions = resolveExamQuestions(exam);
     const maxPoints = essayQuestionPoints(questions, Number(exam.scoringConfig?.part4TotalScore ?? 0));
 
     const essayScores: Record<string, number> = {};

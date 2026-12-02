@@ -79,8 +79,14 @@ export function classAssignmentStorageConfigured(): boolean {
   return Boolean(config && privateBucket && privateBucket !== config.bucket);
 }
 
+/**
+ * Tệp chứa bài làm của học sinh: lưu ở bucket riêng (không bật URL công khai),
+ * chỉ cấp liên kết có chữ ký sau khi máy chủ kiểm tra quyền.
+ */
+const PRIVATE_PREFIXES = [CLASS_ASSIGNMENT_PREFIX, "essay-submissions/"];
+
 function objectConfig(config: R2Config, key: string): R2Config {
-  if (!key.startsWith(CLASS_ASSIGNMENT_PREFIX)) return config;
+  if (!PRIVATE_PREFIXES.some((prefix) => key.startsWith(prefix))) return config;
   const bucket = cleanEnvValue(process.env.R2_CLASS_ASSIGNMENTS_BUCKET_NAME);
   if (!bucket || bucket === config.bucket) throw new Error("R2_PRIVATE_BUCKET_NOT_CONFIGURED");
   return { ...config, bucket, publicBaseUrl: undefined };

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { AiGradingError, aiGradingConfigured, gradeEssayWithAI, type AiGradingQuestion } from "@/lib/aiGrading";
 import { essayFiles, loadSubmissionForUser } from "@/lib/essaySubmission";
+import { resolveExamQuestions } from "@/lib/examAnswerKey";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { essayQuestionPoints } from "@/utils/examStructure";
 import type { AiGradingResult } from "@/utils/aiGradingTypes";
@@ -58,7 +59,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const files = essayFiles(data);
     if (files.length === 0) return NextResponse.json({ error: "NO_FILES" }, { status: 409 });
 
-    const allQuestions = Array.isArray(exam.questions) ? exam.questions as ParsedQuestion[] : [];
+    // Cùng bộ câu hỏi màn làm bài dùng: đề cũ chỉ lưu LaTeX gốc vẫn tách ra được câu tự luận.
+    const allQuestions: ParsedQuestion[] = resolveExamQuestions(exam);
     const maxPoints = essayQuestionPoints(allQuestions, Number(exam.scoringConfig?.part4TotalScore ?? 0));
     const questions: AiGradingQuestion[] = allQuestions.flatMap((question, index) => question.type === "essay" ? [{
       id: question.id,
