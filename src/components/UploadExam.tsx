@@ -9,7 +9,8 @@ export default function UploadExam() {
 
   const handleParse = () => {
     try {
-      const parsed = parseLatexExam(latex);
+      // \dapso{...} đánh dấu câu tự luận, như Smart Input và upload file.
+      const parsed = parseLatexExam(latex, { essay: true });
       setResult(parsed);
     } catch (error) {
       console.error("Lỗi khi phân tích LaTeX:", error);

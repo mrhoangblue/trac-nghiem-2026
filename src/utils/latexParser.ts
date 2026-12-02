@@ -151,6 +151,29 @@ function extractShortAns(text: string, command: string) {
   return { questionText, answer };
 }
 
+/**
+ * Câu tự luận được đánh dấu bằng \dapso{...} (đáp số để giáo viên đối chiếu).
+ * Gỡ lệnh khỏi đoạn văn và trả đáp số; không có \dapso thì trả null.
+ */
+export function takeDapso(text: string): { text: string; answer: string } | null {
+  const match = /\\dapso\b/.exec(text);
+  if (!match) return null;
+  let pos = match.index + match[0].length;
+  while (pos < text.length && text[pos] <= ' ') pos++;
+  pos = skipOptionalArg(text, pos);
+  while (pos < text.length && text[pos] <= ' ') pos++;
+  let answer = '';
+  let end = pos;
+  if (text[pos] === '{') {
+    const block = extractBraceBlock(text, pos);
+    if (block) {
+      answer = block.content.trim();
+      end = block.endIndex;
+    }
+  }
+  return { text: `${text.slice(0, match.index)}${text.slice(end)}`.replace(/\n{3,}/g, '\n\n').trim(), answer };
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // TIKZ / IMMINI EXTRACTORS
 // ═══════════════════════════════════════════════════════════════════════════════

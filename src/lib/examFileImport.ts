@@ -1,7 +1,7 @@
 import { DOMParser, type Document as XmlDocument, type Element as XmlElement, type Node as XmlNode } from "@xmldom/xmldom";
 import { convertMetafileToDataUrl, convertMetafileToSvg, loadSystemFonts } from "emf-converter";
 import { unzipSync } from "fflate";
-import { parseLatexExam, type ParsedQuestion } from "@/utils/latexParser";
+import { parseLatexExam, takeDapso, type ParsedQuestion } from "@/utils/latexParser";
 
 export interface ImportedExamFile {
   title: string;
@@ -316,7 +316,14 @@ function parseQuestionBlocks(text: string, warnings: string[]): ParsedQuestion[]
     let correctAnswer: string | number | boolean[] = rawAnswer;
     let questionText = block;
 
-    if (choiceMatches.length >= 2) {
+    // \dapso{...} đánh dấu câu tự luận. Xét trước để câu tự luận có ý a), b)…
+    // không bị nhận nhầm thành câu đúng/sai.
+    const dapso = takeDapso(block);
+    if (dapso) {
+      type = "essay";
+      questionText = dapso.text;
+      correctAnswer = dapso.answer || rawAnswer;
+    } else if (choiceMatches.length >= 2) {
       type = "multiple_choice";
       options = choiceMatches.map((item) => item.value);
       questionText = block.slice(0, choiceMatches[0].index).trim();
@@ -452,7 +459,8 @@ function applyAnswerKey(questions: ParsedQuestion[], key: AnswerKey): void {
     } else if (question.type === "true_false") {
       const answer = key.trueFalse[trueFalseIndex++];
       if (answer) question.correctAnswer = answer;
-    } else {
+    } else if (question.type === "short_answer") {
+      // Câu tự luận (\dapso) không có ô trong bảng đáp án trả lời ngắn.
       const answer = key.shortAnswer[shortAnswerIndex++];
       if (answer) question.correctAnswer = answer;
     }
@@ -467,7 +475,11 @@ export function questionsToLatex(questions: ParsedQuestion[]): string {
   return questions.map((question) => {
     const images = (question.imageUrls ?? []).map((url) => `\\examimage{${url}}`).join("\n");
     let answer = `\\shortans{${String(question.correctAnswer ?? "")}}`;
-    if (question.type === "multiple_choice") {
+    if (question.type === "essay") {
+      // Giữ dấu câu tự luận để Smart Input xếp vào Phần IV khi giáo viên sửa lại nguồn.
+      const points = typeof question.points === "number" && question.points > 0 ? `\\diem{${question.points}}\n` : "";
+      answer = `${points}\\dapso{${String(question.correctAnswer ?? "")}}`;
+    } else if (question.type === "multiple_choice") {
       answer = `\\choice${(question.options ?? []).map((option, index) => `{${question.correctAnswer === index ? "\\True " : ""}${escapeLatexBlock(option)}}`).join("")}`;
     } else if (question.type === "true_false") {
       const correct = Array.isArray(question.correctAnswer) ? question.correctAnswer : [];
@@ -787,11 +799,13 @@ export async function importTex(bytes: Uint8Array, fileName: string): Promise<Im
     warnings.push("Không tìm thấy khối \\begin{ex}…\\end{ex} hoặc \\begin{bt}…\\end{bt} trong file TEX.");
   }
   const questions = extracted.latex
-    ? parseLatexExam(extracted.latex).map((question, index) => ({ ...question, id: index + 1 }))
+    ? parseLatexExam(extracted.latex, { essay: true }).map((question, index) => ({ ...question, id: index + 1 }))
     : [];
-  const unknownCount = questions.filter((question) => question.type === "essay").length;
+  // Câu tự luận đúng chuẩn có \dapso (correctAnswer là chuỗi, có thể rỗng); câu không
+  // có lệnh đáp án nào thì correctAnswer là null.
+  const unknownCount = questions.filter((question) => question.type === "essay" && question.correctAnswer === null).length;
   if (unknownCount > 0) {
-    warnings.push(`${unknownCount} câu chưa có \\choice, \\choiceTF hoặc \\shortans nên cần bổ sung loại câu hỏi.`);
+    warnings.push(`${unknownCount} câu chưa có \\choice, \\choiceTF, \\shortans hoặc \\dapso nên cần bổ sung loại câu hỏi.`);
   }
   if (source.trim() && extracted.latex.length < source.trim().length) {
     warnings.push("Hệ thống đã lược bỏ phần khai báo gói lệnh, định dạng tài liệu và nội dung ngoài các khối câu hỏi.");

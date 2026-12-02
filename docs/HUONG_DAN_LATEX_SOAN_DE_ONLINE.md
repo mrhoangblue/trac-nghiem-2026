@@ -41,6 +41,8 @@ Website không chạy LaTeX thật. Nó chỉ đọc một tập lệnh nhỏ r�
 | Trả lời ngắn | `\shortans{12,5}` | Chỉ ghi giá trị, không ghi chữ |
 | Tự luận | `\dapso{..}` (tuỳ chọn) | Điểm câu ghi bằng `\diem{1,0}` |
 
+- **Lệnh `\dapso{...}` là dấu nhận diện câu tự luận.** Khi dán vào Smart Input hoặc upload file `.tex`/Word/PDF, câu có `\dapso` tự vào Phần IV (giáo viên chấm), kể cả khi đề chưa chọn cấu trúc 4 phần. Không dùng `\dapso` cho câu trả lời ngắn; câu trả lời ngắn dùng `\shortans`.
+
 - Mỗi câu nằm trong một khối `\begin{ex}...\end{ex}` (hoặc `bt`), có đúng một `\loigiai{...}`.
 - Hình vẽ: `\begin{tikzpicture}...\end{tikzpicture}` hoặc `\immini{chữ}{tikz}`. Mỗi câu tối đa một hình ở đề và một hình ở lời giải.
 - Lời giải câu Đúng/Sai chia theo ý:
