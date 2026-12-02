@@ -1,6 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
-import { isAnswerReleaseMode } from "@/utils/examAnswerRelease";
+import { examAudienceChanged, isAnswerReleaseMode } from "@/utils/examAnswerRelease";
 import { answerReleaseMode, EXAM_RELEASE_ROSTERS, releaseRoster } from "@/lib/examAnswerRelease";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { hashExamPassword, parseExamDateTime, validateExamPassword } from "@/lib/examAccess";
@@ -271,6 +271,11 @@ export async function PATCH(
         isShared: Boolean(body.isShared),
         authorEmail: currentAuthor || authUser.email,
       });
+      // Giao đề cho nhóm học sinh khác thì dấu "đã công bố" cũ không còn đúng: xoá để
+      // học sinh mới không thấy đáp án ngay khi nộp. Giáo viên công bố lại khi sẵn sàng.
+      if (current.answersPublishedAt && examAudienceChanged(current, { targetType, targetClassIds })) {
+        updates.answersPublishedAt = FieldValue.delete();
+      }
     }
 
     if (mode === "content" && questions) {
@@ -328,7 +333,8 @@ export async function PATCH(
         console.error("Failed to delete previous exam source:", error);
       });
     }
-    return NextResponse.json({ success: true, id: examId });
+    const answersPublished = "answersPublishedAt" in updates ? false : Boolean(current.answersPublishedAt);
+    return NextResponse.json({ success: true, id: examId, answersPublished });
   } catch (error) {
     console.error("PATCH /api/exams/[examId] failed:", error);
     return NextResponse.json({ error: "UPDATE_FAILED" }, { status: 500 });

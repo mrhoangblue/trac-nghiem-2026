@@ -333,14 +333,18 @@ export default function EditExamPage() {
           ...(newPassword ? { password: newPassword } : {}),
         }),
       });
-      const payload = await response.json().catch(() => null) as { error?: string; message?: string } | null;
+      const payload = await response.json().catch(() => null) as { error?: string; message?: string; answersPublished?: boolean } | null;
       if (!response.ok) throw new Error(payload?.message ?? payload?.error ?? "Không thể lưu cấu hình.");
       setSavedAnswerRelease(answerRelease);
+      const releaseReset = answersPublished && payload?.answersPublished === false;
+      if (typeof payload?.answersPublished === "boolean") setAnswersPublished(payload.answersPublished);
       if (passwordAction === "set") setHasPassword(true);
       if (passwordAction === "remove") setHasPassword(false);
       setNewPassword("");
       setRemovePassword(false);
-      alert("✓ Đã lưu cấu hình. Nội dung LaTeX và các ảnh TikZ không bị biên dịch lại.");
+      alert(releaseReset
+        ? "✓ Đã lưu cấu hình. Vì đề được giao cho nhóm học sinh khác, đáp án đã chuyển về trạng thái CHƯA công bố. Hãy công bố lại khi sẵn sàng."
+        : "✓ Đã lưu cấu hình. Nội dung LaTeX và các ảnh TikZ không bị biên dịch lại.");
     } catch (error) {
       console.error(error);
       alert(`❌ ${error instanceof Error ? error.message : "Không thể lưu cấu hình."}`);
