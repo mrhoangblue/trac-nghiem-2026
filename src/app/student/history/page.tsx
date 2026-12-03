@@ -270,12 +270,13 @@ export default function StudentHistoryPage() {
                         </>
                       )}
                       <td className="px-4 py-4 text-right">
-                        {sub.gradingStatus !== "pending" && <Link
+                        {/* Bài chờ chấm: trang xem lại tự đưa về màn hình nộp nếu giáo viên mở lại tự luận. */}
+                        <Link
                           href={`/student/review/${sub.id}`}
                           className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-50 hover:bg-brand-100 text-brand-700 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap"
                         >
-                          Xem lại →
-                        </Link>}
+                          {sub.gradingStatus === "pending" ? "Mở bài →" : "Xem lại →"}
+                        </Link>
                       </td>
                     </tr>
                   ))}

@@ -3,6 +3,8 @@ import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { resolveExamQuestions } from "@/lib/examAnswerKey";
 import { answerReleaseState } from "@/lib/examAnswerRelease";
+import { uploadWindow } from "@/lib/essaySubmission";
+import { pendingEssayReopen } from "@/utils/essayReset";
 
 export const runtime = "nodejs";
 
@@ -32,7 +34,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "NOT_SUBMITTED" }, { status: 409 });
     }
     if (submission.gradingStatus === "pending") {
-      return NextResponse.json({ error: "GRADING_PENDING", examTitle: submission.examTitle ?? null }, { status: 423 });
+      // Giáo viên reset tự luận (hoặc còn khung nộp ảnh): chỉ học sinh về màn hình nộp bài.
+      const essayUploadOpen = uploadWindow(submission).open || pendingEssayReopen(submission, Date.now()) !== null;
+      return NextResponse.json({
+        error: "GRADING_PENDING",
+        examTitle: submission.examTitle ?? null,
+        essayUploadExamId: essayUploadOpen ? String(submission.examId ?? "") || null : null,
+      }, { status: 423 });
     }
 
     const examSnapshot = await adminDb.collection("exams").doc(String(submission.examId ?? "")).get();

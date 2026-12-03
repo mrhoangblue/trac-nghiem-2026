@@ -3,7 +3,7 @@
 import { answerReleaseMessage } from "@/utils/examAnswerRelease";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import type { ParsedQuestion } from "@/utils/latexParser";
 import { ScoreResult, P2_TABLE, normalizeAnswer } from "@/utils/examTypes";
 import ReviewMode, { type EssayReview } from "@/components/ReviewMode";
@@ -112,6 +112,7 @@ function Spinner() {
 
 export default function ReviewPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,6 +158,7 @@ export default function ReviewPage() {
           answersJson?: string;
           scores?: ScoreResult | null;
           gradingStatus?: string;
+          essayUploadExamId?: string | null;
           structure?: unknown;
           versioning?: unknown;
           scoringConfig?: { part4TotalScore?: unknown } | null;
@@ -166,7 +168,11 @@ export default function ReviewPage() {
         setExamTitle(reviewPayload?.examTitle ?? "Bài thi");
         if (response.status === 423) {
           if (reviewPayload?.error === "ANSWERS_NOT_RELEASED") setReleaseMessage(answerReleaseMessage(reviewPayload.answerRelease, reviewPayload.releaseAtMillis ?? null));
-          else setGradingStatus("pending");
+          else if (reviewPayload?.essayUploadExamId) {
+            // Giáo viên đã mở lại phần tự luận: vào thẳng màn hình nộp ảnh.
+            router.replace(`/quiz/${encodeURIComponent(reviewPayload.essayUploadExamId)}`);
+            return;
+          } else setGradingStatus("pending");
           return;
         }
         if (!response.ok || !Array.isArray(reviewPayload?.questions)) {
@@ -201,7 +207,7 @@ export default function ReviewPage() {
     };
 
     load();
-  }, [id, user]);
+  }, [id, user, router]);
 
   if (loading) return <Spinner />;
 
