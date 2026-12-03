@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
-import { verifyAuth } from "@/lib/verifyAuth";
+import { GRADING_DRAFTS_COLLECTION } from "@/lib/essaySubmission";
+import { refreshResultForSubmission } from "@/lib/examResults";
+import { deleteFromR2 } from "@/lib/r2Storage";
+import { verifyAuth, type AuthContextData } from "@/lib/verifyAuth";
+import { hasEssayPart } from "@/utils/examStructure";
+import { essayFileKeysOf, essayResetMinutes, pickEssayResetTarget } from "@/utils/essayReset";
 
 export const runtime = "nodejs";
 
@@ -175,13 +180,14 @@ export async function DELETE(
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     }
 
-    const body = await request.json().catch(() => null) as { studentEmail?: unknown } | null;
+    const body = await request.json().catch(() => null) as { studentEmail?: unknown; scope?: unknown; minutes?: unknown } | null;
     const studentEmail = typeof body?.studentEmail === "string"
       ? body.studentEmail.trim().toLowerCase()
       : "";
     if (!studentEmail || studentEmail.length > 320) {
       return NextResponse.json({ error: "STUDENT_EMAIL_REQUIRED" }, { status: 400 });
     }
+    const scope = body?.scope === "essay" ? "essay" : "all";
 
     // Query by examId only to avoid requiring a fragile composite index, then
     // enforce the selected student and exclude teacher-preview submissions.
@@ -192,32 +198,135 @@ export async function DELETE(
         && submission.isTeacherPreview !== true;
     });
 
-    // Firestore batches support at most 500 writes. Keep room for future audit
-    // additions and handle even an unexpectedly large number of attempts.
-    for (let offset = 0; offset < documents.length; offset += 450) {
+    if (scope === "essay") {
+      return await resetEssay({ examId, exam, studentEmail, documents, minutes: body?.minutes, authUser });
+    }
+
+    // Firestore batches support at most 500 writes. Mỗi lượt xoá 4 tài liệu
+    // (bài nộp + chấm nháp + ghi chú chấm + chấm AI), nên chia 100 lượt một lô.
+    for (let offset = 0; offset < documents.length; offset += 100) {
       const batch = adminDb.batch();
-      documents.slice(offset, offset + 450).forEach((document) => batch.delete(document.ref));
+      documents.slice(offset, offset + 100).forEach((document) => {
+        batch.delete(document.ref);
+        essayGradingRefs(document.id).forEach((ref) => batch.delete(ref));
+      });
       await batch.commit();
     }
 
-    await adminDb.collection("submission_reset_audits").add({
+    // Ảnh bài làm tự luận không còn bài nào dùng: xoá khỏi kho sau khi đã xoá bài.
+    const deletedFiles = await deleteEssayFiles(essayFileKeysOf(documents.map((document) => document.data())));
+    if (documents[0]) {
+      await refreshResultForSubmission(examId, documents[0].data())
+        .catch((error) => console.error("Refresh exam result after reset failed:", error));
+    }
+
+    await recordResetAudit({
       examId,
       examTitle: String(exam.title ?? "Bài thi"),
       studentEmail,
+      scope: "all",
       deletedSubmissionCount: documents.length,
       deletedSubmissionIds: documents.slice(0, 100).map((document) => document.id),
+      deletedEssayFileCount: deletedFiles,
       resetByUid: authUser.uid,
       resetByEmail: authUser.email,
-      resetAt: FieldValue.serverTimestamp(),
-    }).catch((auditError) => {
-      // The reset itself has already completed. A temporary audit-write issue
-      // must not make the UI report that the reset failed.
-      console.error("Failed to record submission reset audit:", auditError);
     });
 
-    return NextResponse.json({ success: true, deletedCount: documents.length });
+    return NextResponse.json({ success: true, deletedCount: documents.length, deletedFileCount: deletedFiles });
   } catch (error) {
     console.error("DELETE /api/exams/[examId]/submissions failed:", error);
     return NextResponse.json({ error: "SUBMISSION_RESET_FAILED" }, { status: 500 });
   }
+}
+
+type SubmissionDocument = FirebaseFirestore.QueryDocumentSnapshot;
+
+/** Dữ liệu chấm tự luận lưu ngoài bài nộp: điểm nháp, ghi chú trên ảnh, kết quả chấm AI. */
+function essayGradingRefs(submissionId: string) {
+  return [GRADING_DRAFTS_COLLECTION, "essay_annotations", "essay_ai_grading"]
+    .map((collection) => adminDb.collection(collection).doc(submissionId));
+}
+
+/** Xoá ảnh khỏi kho; một tệp lỗi không làm hỏng việc reset. Trả số tệp đã xoá. */
+async function deleteEssayFiles(keys: string[]): Promise<number> {
+  const results = await Promise.allSettled(keys.map((key) => deleteFromR2(key)));
+  results.forEach((result, index) => {
+    if (result.status === "rejected") console.error(`Delete essay file ${keys[index]} failed:`, result.reason);
+  });
+  return results.filter((result) => result.status === "fulfilled").length;
+}
+
+async function recordResetAudit(entry: Record<string, unknown>): Promise<void> {
+  await adminDb.collection("submission_reset_audits").add({ ...entry, resetAt: FieldValue.serverTimestamp() }).catch((auditError) => {
+    // The reset itself has already completed. A temporary audit-write issue
+    // must not make the UI report that the reset failed.
+    console.error("Failed to record submission reset audit:", auditError);
+  });
+}
+
+/**
+ * Reset riêng Phần IV: giữ bài trắc nghiệm, xoá ảnh và điểm tự luận, mở lại
+ * khung nộp ảnh vài phút để học sinh nộp lại từ đầu.
+ */
+async function resetEssay(input: {
+  examId: string;
+  exam: FirebaseFirestore.DocumentData;
+  studentEmail: string;
+  documents: SubmissionDocument[];
+  minutes: unknown;
+  authUser: AuthContextData;
+}) {
+  const { examId, exam, studentEmail, documents, authUser } = input;
+  if (!hasEssayPart(exam.structure)) {
+    return NextResponse.json({ error: "NO_ESSAY_PART" }, { status: 400 });
+  }
+  const target = pickEssayResetTarget(documents.map((document) => {
+    const data = document.data();
+    return { id: document.id, data, document, submittedAtMillis: data.submittedAt instanceof Timestamp ? data.submittedAt.toMillis() : 0 };
+  }));
+  if (!target) return NextResponse.json({ error: "NO_ESSAY_SUBMISSION" }, { status: 404 });
+
+  const data = target.data;
+  const minutes = essayResetMinutes(input.minutes);
+  const uploadDeadline = Timestamp.fromMillis(Date.now() + minutes * 60 * 1000);
+  const scores = (data.scores ?? {}) as Record<string, unknown>;
+  const autoTotal = Math.round((Number(scores.p1 ?? 0) + Number(scores.p2 ?? 0) + Number(scores.p3 ?? 0)) * 100) / 100;
+
+  const batch = adminDb.batch();
+  batch.update(target.document.ref, {
+    gradingStatus: "pending",
+    grading: FieldValue.delete(),
+    "scores.p4": null,
+    "scores.total": autoTotal,
+    "essay.files": [],
+    "essay.uploadDeadline": uploadDeadline,
+    "essay.finalizedAt": FieldValue.delete(),
+    "essay.uploadedAt": FieldValue.delete(),
+    "essay.reopenedAt": FieldValue.serverTimestamp(),
+  });
+  essayGradingRefs(target.id).forEach((ref) => batch.delete(ref));
+  await batch.commit();
+
+  const deletedFiles = await deleteEssayFiles(essayFileKeysOf([data]));
+  await refreshResultForSubmission(examId, data)
+    .catch((error) => console.error("Refresh exam result after essay reset failed:", error));
+
+  await recordResetAudit({
+    examId,
+    examTitle: String(exam.title ?? "Bài thi"),
+    studentEmail,
+    scope: "essay",
+    submissionId: target.id,
+    reopenMinutes: minutes,
+    deletedEssayFileCount: deletedFiles,
+    resetByUid: authUser.uid,
+    resetByEmail: authUser.email,
+  });
+
+  return NextResponse.json({
+    success: true,
+    submissionId: target.id,
+    deletedFileCount: deletedFiles,
+    uploadDeadlineMillis: uploadDeadline.toMillis(),
+  });
 }

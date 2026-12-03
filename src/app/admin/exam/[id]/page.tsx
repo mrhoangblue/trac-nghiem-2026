@@ -14,6 +14,7 @@ import {
 import { formatCountdown } from "@/utils/examTypes";
 import { essayQuestionPoints, hasEssayPart } from "@/utils/examStructure";
 import { toDateTimeLocal, toStoredDateTime } from "@/utils/examSchedule";
+import { ESSAY_RESET_MINUTES, essayResetMinutes } from "@/utils/essayReset";
 import { AlertTriangle, Mail, PenTool, RotateCcw, Shuffle, X } from "lucide-react";
 import { ClassPanels, NO_CLASS, QuestionBreakdown, ResultAnalytics, ResultFilters, SortHeader } from "@/components/exam-results/ExamResultPanels";
 import { classBreakdown, classIdsOf, matchesSearch, questionStats, scoreSummary, sortStudents, type ClassRoster, type ResultStudent, type SortKey } from "@/utils/examResultStats";
@@ -175,19 +176,50 @@ function Spinner() {
   );
 }
 
+type ResetScope = "essay" | "all";
+
 function ResetSubmissionDialog({
   student,
+  hasEssay,
   busy,
   error,
   onCancel,
   onConfirm,
 }: {
   student: StudentRow;
+  /** Đề có Phần IV: cho chọn reset riêng phần tự luận. */
+  hasEssay: boolean;
   busy: boolean;
   error: string;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (scope: ResetScope, minutes: number) => void;
 }) {
+  // Có tự luận thì mặc định chọn cách nhẹ hơn: chỉ reset phần tự luận.
+  const [scope, setScope] = useState<ResetScope>(hasEssay ? "essay" : "all");
+  const [minutes, setMinutes] = useState(ESSAY_RESET_MINUTES);
+  const essayScope = scope === "essay";
+  const scopeOption = (value: ResetScope, title: string, description: string) => (
+    <label
+      className={`flex cursor-pointer items-start gap-3 rounded-2xl border px-4 py-3 transition ${
+        scope === value ? "border-danger-400 bg-danger-50/60 ring-1 ring-danger-200" : "border-[#EAECF0] bg-white hover:border-gray-300"
+      }`}
+    >
+      <input
+        type="radio"
+        name="reset-scope"
+        value={value}
+        checked={scope === value}
+        onChange={() => setScope(value)}
+        disabled={busy}
+        className="mt-1 h-4 w-4 accent-danger-700"
+      />
+      <span>
+        <span className="block text-sm font-bold text-gray-900">{title}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-gray-500">{description}</span>
+      </span>
+    </label>
+  );
+
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0B0F2E]/60 p-4 backdrop-blur-sm"
@@ -198,7 +230,7 @@ function ResetSubmissionDialog({
         if (event.target === event.currentTarget && !busy) onCancel();
       }}
     >
-      <div className="w-full max-w-lg overflow-hidden rounded-[28px] border border-danger-200 bg-[#FFFFFF] shadow-2xl">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-[28px] border border-danger-200 bg-[#FFFFFF] shadow-2xl">
         <div className="flex items-start justify-between gap-4 border-b border-danger-100 bg-danger-50/70 px-6 py-5">
           <div className="flex items-start gap-4">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-danger-100 text-danger-700">
@@ -207,7 +239,7 @@ function ResetSubmissionDialog({
             <div>
               <p className="text-xs font-black uppercase tracking-[0.18em] text-danger-700">Hành động cần xác nhận</p>
               <h2 id="reset-submission-title" className="mt-1 text-xl font-black text-[#101828]">
-                Reset bài làm của {student.studentName}?
+                {essayScope ? "Reset phần tự luận" : "Reset bài làm"} của {student.studentName}?
               </h2>
             </div>
           </div>
@@ -229,12 +261,51 @@ function ResetSubmissionDialog({
               Đang có <strong className="text-danger-700">{student.attempts} lượt đã nộp</strong> trong đề này.
             </p>
           </div>
-          <ul className="mt-5 space-y-2 text-sm leading-6 text-gray-600">
-            <li>• Toàn bộ điểm, đáp án và nhật ký làm bài của học sinh trong đề này sẽ bị xóa.</li>
-            <li>• Phiên đang làm dở của học sinh, nếu có, cũng sẽ được reset.</li>
-            <li>• Học sinh có thể bắt đầu lại từ đầu, miễn là đề vẫn đang mở.</li>
-          </ul>
-          <p className="mt-4 text-sm font-bold text-danger-700">Không thể khôi phục bài làm sau khi xác nhận.</p>
+
+          {hasEssay && (
+            <fieldset className="mt-5 space-y-2.5" disabled={busy}>
+              <legend className="mb-2 text-sm font-bold text-gray-800">Chọn phần cần reset</legend>
+              {scopeOption("essay", "Chỉ phần tự luận (Phần IV)", "Giữ nguyên điểm Phần I–III, mở lại khung nộp ảnh cho học sinh.")}
+              {scopeOption("all", "Cả bài làm", "Xoá mọi lượt làm để học sinh làm lại từ đầu.")}
+            </fieldset>
+          )}
+
+          {essayScope ? (
+            <>
+              <ul className="mt-5 space-y-2 text-sm leading-6 text-gray-600">
+                <li>• Bài trắc nghiệm Phần I–III của lượt nộp gần nhất được giữ nguyên.</li>
+                <li>• Toàn bộ ảnh/PDF tự luận đã nộp, điểm và nhận xét tự luận (kể cả bản chấm AI) sẽ bị xóa.</li>
+                <li>• Học sinh mở lại đề (hoặc tải lại trang) là vào thẳng màn hình nộp ảnh.</li>
+              </ul>
+              <label className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-[#EAECF0] bg-gray-50/60 px-4 py-3">
+                <span className="text-sm font-bold text-gray-800">Thời gian nộp lại</span>
+                <span className="flex items-center gap-2 text-sm text-gray-600">
+                  <input
+                    type="number"
+                    min={1}
+                    max={120}
+                    step={1}
+                    value={minutes}
+                    onChange={(event) => setMinutes(Number(event.target.value))}
+                    disabled={busy}
+                    className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-right font-bold tabular-nums text-gray-900 focus:border-danger-400 focus:outline-none focus:ring-2 focus:ring-danger-100"
+                    aria-label="Số phút mở lại khung nộp ảnh"
+                  />
+                  phút
+                </span>
+              </label>
+            </>
+          ) : (
+            <ul className="mt-5 space-y-2 text-sm leading-6 text-gray-600">
+              <li>• Toàn bộ điểm, đáp án và nhật ký làm bài của học sinh trong đề này sẽ bị xóa.</li>
+              {hasEssay && <li>• Ảnh/PDF bài làm tự luận và điểm tự luận đã chấm cũng bị xóa.</li>}
+              <li>• Phiên đang làm dở của học sinh, nếu có, cũng sẽ được reset.</li>
+              <li>• Học sinh có thể bắt đầu lại từ đầu, miễn là đề vẫn đang mở.</li>
+            </ul>
+          )}
+          <p className="mt-4 text-sm font-bold text-danger-700">
+            {essayScope ? "Không thể khôi phục ảnh và điểm tự luận sau khi xác nhận." : "Không thể khôi phục bài làm sau khi xác nhận."}
+          </p>
 
           {error && (
             <p className="mt-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-semibold text-danger-700" role="alert">
@@ -253,7 +324,7 @@ function ResetSubmissionDialog({
             </button>
             <button
               type="button"
-              onClick={onConfirm}
+              onClick={() => onConfirm(scope, essayResetMinutes(minutes))}
               disabled={busy}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-danger-700 px-5 py-3 text-sm font-black text-white shadow-lg shadow-danger-900/10 hover:bg-danger-800 disabled:cursor-wait disabled:opacity-60"
             >
@@ -262,7 +333,7 @@ function ResetSubmissionDialog({
               ) : (
                 <RotateCcw size={17} />
               )}
-              {busy ? "Đang reset…" : "Xác nhận reset"}
+              {busy ? "Đang reset…" : essayScope ? "Reset phần tự luận" : "Xác nhận reset"}
             </button>
           </div>
         </div>
@@ -541,7 +612,7 @@ export default function ExamDetailPage() {
     }
   };
 
-  const handleResetSubmissions = async () => {
+  const handleResetSubmissions = async (scope: ResetScope, minutes: number) => {
     if (!studentToReset || !user) return;
     setResetting(true);
     setResetError("");
@@ -553,27 +624,47 @@ export default function ExamDetailPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ studentEmail: studentToReset.studentEmail }),
+        body: JSON.stringify({ studentEmail: studentToReset.studentEmail, scope, minutes }),
       });
       const payload = await response.json().catch(() => null) as {
         deletedCount?: number;
+        deletedFileCount?: number;
+        submissionId?: string;
         error?: string;
       } | null;
       if (!response.ok) {
-        throw new Error(payload?.error ?? "Không thể reset bài làm.");
+        throw new Error(payload?.error ?? "RESET_FAILED");
       }
 
-      const normalizedEmail = studentToReset.studentEmail.trim().toLowerCase();
-      setSubmissions((current) => current.filter(
-        (submission) => submission.studentEmail.trim().toLowerCase() !== normalizedEmail,
-      ));
-      setResetNotice(
-        `Đã reset ${payload?.deletedCount ?? studentToReset.attempts} lượt làm bài của ${studentToReset.studentName}.`,
-      );
+      const fileNote = payload?.deletedFileCount ? `, đã xoá ${payload.deletedFileCount} trang ảnh` : "";
+      if (scope === "essay") {
+        // Lượt được mở lại quay về "chờ chấm", điểm tự luận bị xoá.
+        setSubmissions((current) => current.map((submission) => (
+          submission.id === payload?.submissionId ? { ...submission, gradingStatus: "pending", p4: null } : submission
+        )));
+        setResetNotice(
+          `Đã mở lại phần tự luận của ${studentToReset.studentName} trong ${minutes} phút${fileNote}. Nhắc học sinh mở lại đề để nộp ảnh.`,
+        );
+      } else {
+        const normalizedEmail = studentToReset.studentEmail.trim().toLowerCase();
+        setSubmissions((current) => current.filter(
+          (submission) => submission.studentEmail.trim().toLowerCase() !== normalizedEmail,
+        ));
+        setResetNotice(
+          `Đã reset ${payload?.deletedCount ?? studentToReset.attempts} lượt làm bài của ${studentToReset.studentName}${fileNote}.`,
+        );
+      }
       setStudentToReset(null);
     } catch (resetFailure) {
       console.error(resetFailure);
-      setResetError("Không thể reset bài làm. Vui lòng tải lại trang và thử lại.");
+      const code = resetFailure instanceof Error ? resetFailure.message : "";
+      setResetError(
+        code === "NO_ESSAY_SUBMISSION"
+          ? "Học sinh chưa có lượt nộp nào có phần tự luận để reset."
+          : code === "NO_ESSAY_PART"
+            ? "Đề này không có phần tự luận."
+            : "Không thể reset. Vui lòng tải lại trang và thử lại.",
+      );
     } finally {
       setResetting(false);
     }
@@ -901,7 +992,7 @@ export default function ExamDetailPage() {
                           <button
                             type="button"
                             onClick={() => { setResetError(""); setStudentToReset(row); }}
-                            title="Xoá các lượt làm để học sinh làm lại"
+                            title={exam.hasEssay ? "Reset phần tự luận hoặc cả bài làm" : "Xoá các lượt làm để học sinh làm lại"}
                             aria-label={`Reset bài của ${row.studentName}`}
                             className="flex h-8 w-8 items-center justify-center rounded-lg border border-danger-200 bg-danger-50/60 text-danger-700 transition hover:border-danger-400 hover:bg-danger-50"
                           >
@@ -919,6 +1010,7 @@ export default function ExamDetailPage() {
         {studentToReset && (
           <ResetSubmissionDialog
             student={studentToReset}
+            hasEssay={exam.hasEssay}
             busy={resetting}
             error={resetError}
             onCancel={() => {

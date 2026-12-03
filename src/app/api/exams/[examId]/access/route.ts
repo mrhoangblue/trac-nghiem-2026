@@ -11,6 +11,7 @@ import {
 import { verifyAuth } from "@/lib/verifyAuth";
 import { studentExamView } from "@/lib/examAnswerKey";
 import { isClassOnly } from "@/utils/examAudience";
+import { uploadWindow } from "@/lib/essaySubmission";
 
 export const runtime = "nodejs";
 
@@ -22,6 +23,18 @@ function publicMetadata(data: FirebaseFirestore.DocumentData) {
     endTime: data.endTime ?? null,
     requiresPassword: Boolean(data.requiresPassword),
   };
+}
+
+async function hasOpenEssayUpload(examId: string, email: string | null | undefined): Promise<boolean> {
+  const normalized = String(email ?? "").trim().toLowerCase();
+  if (!normalized) return false;
+  const snapshot = await adminDb.collection("submissions").where("examId", "==", examId).get();
+  return snapshot.docs.some((document) => {
+    const data = document.data();
+    return String(data.studentEmail ?? "").trim().toLowerCase() === normalized
+      && data.status === "COMPLETED"
+      && uploadWindow(data).open;
+  });
 }
 
 export async function POST(
@@ -63,11 +76,16 @@ export async function POST(
     if (opensAt && now < opensAt) {
       return NextResponse.json({ error: "NOT_OPEN", metadata }, { status: 403 });
     }
-    if (closesAt && now >= closesAt) {
+    const closed = Boolean(closesAt && now >= closesAt);
+    // Học sinh còn khung nộp ảnh tự luận (vừa nộp, hoặc giáo viên vừa reset phần
+    // tự luận) vẫn vào được màn hình nộp ảnh dù đề đã đóng hay có mật khẩu.
+    const essayUploadOpen = !isTeacher && (closed || metadata.requiresPassword)
+      && await hasOpenEssayUpload(examId, authUser.email);
+    if (closed && !essayUploadOpen) {
       return NextResponse.json({ error: "CLOSED", metadata }, { status: 403 });
     }
 
-    if (metadata.requiresPassword) {
+    if (metadata.requiresPassword && !essayUploadOpen) {
       const body = (await request.json().catch(() => ({}))) as { password?: string };
       if (!body.password) {
         return NextResponse.json({ error: "PASSWORD_REQUIRED", metadata }, { status: 423 });

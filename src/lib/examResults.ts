@@ -56,6 +56,12 @@ export async function recordSubmission(input: {
   await refreshResult(input.examId, input.uid, input.email);
 }
 
+/** Tính lại kết quả của chủ bài nộp sau khi giáo viên reset (xoá lượt hoặc mở lại tự luận). */
+export async function refreshResultForSubmission(examId: string, data: FirebaseFirestore.DocumentData): Promise<void> {
+  const uid = await submissionOwnerUid(data);
+  if (uid) await refreshResult(examId, uid, String(data.studentEmail ?? ""));
+}
+
 export async function recordGrade(input: { examId: string; uid: string; submissionId: string; total: number }): Promise<void> {
   const submission = await adminDb.collection("submissions").doc(input.submissionId).get();
   await refreshResult(input.examId, input.uid, String(submission.data()?.studentEmail ?? ""));
