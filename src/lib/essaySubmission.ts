@@ -1,9 +1,10 @@
 import "server-only";
-import type { DocumentData, DocumentReference } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, type DocumentData, type DocumentReference } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { createR2DownloadUrl } from "@/lib/r2Storage";
 import type { AuthContextData } from "@/lib/verifyAuth";
 import type { EssayFile, EssayFileView } from "@/utils/essayTypes";
+import { pendingEssayReopen } from "@/utils/essayReset";
 
 /** Sau hạn nộp vẫn nhận "attach" thêm chừng này để ảnh đang tải dở không bị mất. */
 export const ESSAY_ATTACH_GRACE_MS = 90 * 1000;
@@ -65,4 +66,23 @@ export async function signEssayFiles(files: EssayFile[]): Promise<EssayFileView[
     ...file,
     url: await createR2DownloadUrl(file.key, 30 * 60, file.kind === "pdf"),
   })));
+}
+
+/**
+ * Giáo viên đã reset tự luận và học sinh vừa mở bài: bắt đầu tính giờ nộp từ
+ * lúc này. Chạy trong transaction để hai tab mở cùng lúc không tính giờ hai lần.
+ * Trả dữ liệu bài nộp đã có hạn nộp, hoặc null nếu không có gì để bắt đầu.
+ */
+export async function startPendingEssayReopen(ref: DocumentReference): Promise<DocumentData | null> {
+  return adminDb.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    const data = snapshot.data();
+    if (!data) return null;
+    const now = Date.now();
+    const pending = pendingEssayReopen(data, now);
+    if (!pending) return null;
+    const uploadDeadline = Timestamp.fromMillis(now + pending.minutes * 60 * 1000);
+    transaction.update(ref, { "essay.uploadDeadline": uploadDeadline, "essay.reopen.startedAt": FieldValue.serverTimestamp() });
+    return { ...data, essay: { ...(data.essay ?? {}), uploadDeadline } };
+  });
 }

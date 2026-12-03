@@ -14,7 +14,7 @@ import {
 import { formatCountdown } from "@/utils/examTypes";
 import { essayQuestionPoints, hasEssayPart } from "@/utils/examStructure";
 import { toDateTimeLocal, toStoredDateTime } from "@/utils/examSchedule";
-import { ESSAY_RESET_MINUTES, essayResetMinutes } from "@/utils/essayReset";
+import { ESSAY_OPEN_WINDOW_DEFAULT, ESSAY_RESET_MINUTES, essayOpenWindowMinutes, essayResetMinutes, type OpenWindowUnit } from "@/utils/essayReset";
 import { AlertTriangle, Mail, PenTool, RotateCcw, Shuffle, X } from "lucide-react";
 import { ClassPanels, NO_CLASS, QuestionBreakdown, ResultAnalytics, ResultFilters, SortHeader } from "@/components/exam-results/ExamResultPanels";
 import { classBreakdown, classIdsOf, matchesSearch, questionStats, scoreSummary, sortStudents, type ClassRoster, type ResultStudent, type SortKey } from "@/utils/examResultStats";
@@ -178,6 +178,22 @@ function Spinner() {
 
 type ResetScope = "essay" | "all";
 
+interface ResetOptions {
+  /** Số phút nộp ảnh, tính từ lúc học sinh mở bài. */
+  minutes: number;
+  /** Hạn để học sinh mở bài, tính từ lúc reset. */
+  openWithin: number;
+  openWithinUnit: OpenWindowUnit;
+}
+
+/** "90 phút", "24 giờ", "1 giờ 30 phút". */
+function formatDuration(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${minutes} phút`;
+  return minutes === 0 ? `${hours} giờ` : `${hours} giờ ${minutes} phút`;
+}
+
 function ResetSubmissionDialog({
   student,
   hasEssay,
@@ -192,11 +208,14 @@ function ResetSubmissionDialog({
   busy: boolean;
   error: string;
   onCancel: () => void;
-  onConfirm: (scope: ResetScope, minutes: number) => void;
+  onConfirm: (scope: ResetScope, options: ResetOptions) => void;
 }) {
   // Có tự luận thì mặc định chọn cách nhẹ hơn: chỉ reset phần tự luận.
   const [scope, setScope] = useState<ResetScope>(hasEssay ? "essay" : "all");
   const [minutes, setMinutes] = useState(ESSAY_RESET_MINUTES);
+  const [openWithin, setOpenWithin] = useState(ESSAY_OPEN_WINDOW_DEFAULT.value);
+  const [openWithinUnit, setOpenWithinUnit] = useState<OpenWindowUnit>(ESSAY_OPEN_WINDOW_DEFAULT.unit);
+  const fieldClass = "rounded-lg border border-gray-300 bg-white px-2 py-1.5 font-bold tabular-nums text-gray-900 focus:border-danger-400 focus:outline-none focus:ring-2 focus:ring-danger-100";
   const essayScope = scope === "essay";
   const scopeOption = (value: ResetScope, title: string, description: string) => (
     <label
@@ -275,25 +294,58 @@ function ResetSubmissionDialog({
               <ul className="mt-5 space-y-2 text-sm leading-6 text-gray-600">
                 <li>• Bài trắc nghiệm Phần I–III của lượt nộp gần nhất được giữ nguyên.</li>
                 <li>• Toàn bộ ảnh/PDF tự luận đã nộp, điểm và nhận xét tự luận (kể cả bản chấm AI) sẽ bị xóa.</li>
-                <li>• Học sinh mở lại đề (hoặc tải lại trang) là vào thẳng màn hình nộp ảnh.</li>
+                <li>• Học sinh mở lại đề là vào thẳng màn hình nộp ảnh; thời gian nộp bắt đầu tính từ lúc đó.</li>
               </ul>
-              <label className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-[#EAECF0] bg-gray-50/60 px-4 py-3">
-                <span className="text-sm font-bold text-gray-800">Thời gian nộp lại</span>
-                <span className="flex items-center gap-2 text-sm text-gray-600">
-                  <input
-                    type="number"
-                    min={1}
-                    max={120}
-                    step={1}
-                    value={minutes}
-                    onChange={(event) => setMinutes(Number(event.target.value))}
-                    disabled={busy}
-                    className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-right font-bold tabular-nums text-gray-900 focus:border-danger-400 focus:outline-none focus:ring-2 focus:ring-danger-100"
-                    aria-label="Số phút mở lại khung nộp ảnh"
-                  />
-                  phút
-                </span>
-              </label>
+              <div className="mt-4 divide-y divide-[#EAECF0] rounded-2xl border border-[#EAECF0] bg-gray-50/60">
+                <label className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span>
+                    <span className="block text-sm font-bold text-gray-800">Hạn mở bài</span>
+                    <span className="block text-xs text-gray-500">Tính từ bây giờ; quá hạn thì không nộp lại được.</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 text-sm">
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={openWithin}
+                      onChange={(event) => setOpenWithin(Number(event.target.value))}
+                      disabled={busy}
+                      className={`w-20 text-right ${fieldClass}`}
+                      aria-label="Hạn để học sinh mở bài"
+                    />
+                    <select
+                      value={openWithinUnit}
+                      onChange={(event) => setOpenWithinUnit(event.target.value as OpenWindowUnit)}
+                      disabled={busy}
+                      className={fieldClass}
+                      aria-label="Đơn vị hạn mở bài"
+                    >
+                      <option value="hour">giờ</option>
+                      <option value="minute">phút</option>
+                    </select>
+                  </span>
+                </label>
+                <label className="flex items-center justify-between gap-4 px-4 py-3">
+                  <span>
+                    <span className="block text-sm font-bold text-gray-800">Thời gian nộp ảnh</span>
+                    <span className="block text-xs text-gray-500">Tính từ lúc học sinh mở bài.</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 text-sm text-gray-600">
+                    <input
+                      type="number"
+                      min={1}
+                      max={120}
+                      step={1}
+                      value={minutes}
+                      onChange={(event) => setMinutes(Number(event.target.value))}
+                      disabled={busy}
+                      className={`w-20 text-right ${fieldClass}`}
+                      aria-label="Số phút nộp ảnh tính từ lúc học sinh mở bài"
+                    />
+                    phút
+                  </span>
+                </label>
+              </div>
             </>
           ) : (
             <ul className="mt-5 space-y-2 text-sm leading-6 text-gray-600">
@@ -324,7 +376,7 @@ function ResetSubmissionDialog({
             </button>
             <button
               type="button"
-              onClick={() => onConfirm(scope, essayResetMinutes(minutes))}
+              onClick={() => onConfirm(scope, { minutes: essayResetMinutes(minutes), openWithin, openWithinUnit })}
               disabled={busy}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-danger-700 px-5 py-3 text-sm font-black text-white shadow-lg shadow-danger-900/10 hover:bg-danger-800 disabled:cursor-wait disabled:opacity-60"
             >
@@ -612,7 +664,7 @@ export default function ExamDetailPage() {
     }
   };
 
-  const handleResetSubmissions = async (scope: ResetScope, minutes: number) => {
+  const handleResetSubmissions = async (scope: ResetScope, options: ResetOptions) => {
     if (!studentToReset || !user) return;
     setResetting(true);
     setResetError("");
@@ -624,12 +676,14 @@ export default function ExamDetailPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ studentEmail: studentToReset.studentEmail, scope, minutes }),
+        body: JSON.stringify({ studentEmail: studentToReset.studentEmail, scope, ...options }),
       });
       const payload = await response.json().catch(() => null) as {
         deletedCount?: number;
         deletedFileCount?: number;
         submissionId?: string;
+        minutes?: number;
+        openByMillis?: number;
         error?: string;
       } | null;
       if (!response.ok) {
@@ -643,7 +697,9 @@ export default function ExamDetailPage() {
           submission.id === payload?.submissionId ? { ...submission, gradingStatus: "pending", p4: null } : submission
         )));
         setResetNotice(
-          `Đã mở lại phần tự luận của ${studentToReset.studentName} trong ${minutes} phút${fileNote}. Nhắc học sinh mở lại đề để nộp ảnh.`,
+          `Đã reset phần tự luận của ${studentToReset.studentName}${fileNote}. Học sinh cần mở lại đề trong ${formatDuration(essayOpenWindowMinutes(options.openWithin, options.openWithinUnit))}`
+          + `${payload?.openByMillis ? ` (trước ${new Date(payload.openByMillis).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })})` : ""}`
+          + `; khi mở bài có ${payload?.minutes ?? options.minutes} phút để nộp ảnh.`,
         );
       } else {
         const normalizedEmail = studentToReset.studentEmail.trim().toLowerCase();

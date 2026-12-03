@@ -7,7 +7,8 @@ import { recordSubmission } from "@/lib/examResults";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { normalizeAnswer } from "@/utils/examTypes";
 import { ESSAY_UPLOAD_GRACE_MINUTES, hasEssayPart } from "@/utils/examStructure";
-import { uploadWindow } from "@/lib/essaySubmission";
+import { startPendingEssayReopen, uploadWindow } from "@/lib/essaySubmission";
+import { pendingEssayReopen } from "@/utils/essayReset";
 import { pickVersionCode, versionCodes } from "@/utils/examVersions";
 import { isClassOnly } from "@/utils/examAudience";
 import { parseExamDateTime, verifyExamPassword, type PasswordSecret } from "@/lib/examAccess";
@@ -153,7 +154,13 @@ export async function GET(request: NextRequest) {
         ?? 0
       ))[0];
     // Bài đã nộp Phần I–III, còn trong thời gian bổ sung ảnh tự luận: tải lại trang thì quay về bước nộp ảnh.
-    const essayStage = owned.find(({ data }) => uploadWindow(data).open && data.status === "COMPLETED");
+    let essayStage = owned.find(({ data }) => uploadWindow(data).open && data.status === "COMPLETED");
+    // Giáo viên reset tự luận: học sinh mở bài lúc này mới bắt đầu tính giờ nộp.
+    const pendingReopen = essayStage ? null : owned.find(({ data }) => pendingEssayReopen(data, Date.now()));
+    if (pendingReopen) {
+      const started = await startPendingEssayReopen(adminDb.collection("submissions").doc(pendingReopen.id));
+      if (started && uploadWindow(started).open) essayStage = { id: pendingReopen.id, data: started };
+    }
 
     return NextResponse.json({
       completedCount,

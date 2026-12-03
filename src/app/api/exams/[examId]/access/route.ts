@@ -12,6 +12,7 @@ import { verifyAuth } from "@/lib/verifyAuth";
 import { studentExamView } from "@/lib/examAnswerKey";
 import { isClassOnly } from "@/utils/examAudience";
 import { uploadWindow } from "@/lib/essaySubmission";
+import { pendingEssayReopen } from "@/utils/essayReset";
 
 export const runtime = "nodejs";
 
@@ -33,7 +34,7 @@ async function hasOpenEssayUpload(examId: string, email: string | null | undefin
     const data = document.data();
     return String(data.studentEmail ?? "").trim().toLowerCase() === normalized
       && data.status === "COMPLETED"
-      && uploadWindow(data).open;
+      && (uploadWindow(data).open || pendingEssayReopen(data, Date.now()) !== null);
   });
 }
 
@@ -77,8 +78,8 @@ export async function POST(
       return NextResponse.json({ error: "NOT_OPEN", metadata }, { status: 403 });
     }
     const closed = Boolean(closesAt && now >= closesAt);
-    // Học sinh còn khung nộp ảnh tự luận (vừa nộp, hoặc giáo viên vừa reset phần
-    // tự luận) vẫn vào được màn hình nộp ảnh dù đề đã đóng hay có mật khẩu.
+    // Học sinh còn khung nộp ảnh tự luận (vừa nộp, hoặc được giáo viên reset phần
+    // tự luận và còn hạn mở bài) vẫn vào được màn hình nộp ảnh dù đề đã đóng hay có mật khẩu.
     const essayUploadOpen = !isTeacher && (closed || metadata.requiresPassword)
       && await hasOpenEssayUpload(examId, authUser.email);
     if (closed && !essayUploadOpen) {

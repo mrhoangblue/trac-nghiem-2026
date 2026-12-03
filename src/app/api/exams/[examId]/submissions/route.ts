@@ -6,7 +6,7 @@ import { refreshResultForSubmission } from "@/lib/examResults";
 import { deleteFromR2 } from "@/lib/r2Storage";
 import { verifyAuth, type AuthContextData } from "@/lib/verifyAuth";
 import { hasEssayPart } from "@/utils/examStructure";
-import { essayFileKeysOf, essayResetMinutes, pickEssayResetTarget } from "@/utils/essayReset";
+import { essayFileKeysOf, essayOpenWindowMinutes, essayResetMinutes, pickEssayResetTarget } from "@/utils/essayReset";
 
 export const runtime = "nodejs";
 
@@ -180,7 +180,7 @@ export async function DELETE(
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     }
 
-    const body = await request.json().catch(() => null) as { studentEmail?: unknown; scope?: unknown; minutes?: unknown } | null;
+    const body = await request.json().catch(() => null) as { studentEmail?: unknown; scope?: unknown; minutes?: unknown; openWithin?: unknown; openWithinUnit?: unknown } | null;
     const studentEmail = typeof body?.studentEmail === "string"
       ? body.studentEmail.trim().toLowerCase()
       : "";
@@ -199,7 +199,7 @@ export async function DELETE(
     });
 
     if (scope === "essay") {
-      return await resetEssay({ examId, exam, studentEmail, documents, minutes: body?.minutes, authUser });
+      return await resetEssay({ examId, exam, studentEmail, documents, minutes: body?.minutes, openWithin: body?.openWithin, openWithinUnit: body?.openWithinUnit, authUser });
     }
 
     // Firestore batches support at most 500 writes. Mỗi lượt xoá 4 tài liệu
@@ -265,8 +265,8 @@ async function recordResetAudit(entry: Record<string, unknown>): Promise<void> {
 }
 
 /**
- * Reset riêng Phần IV: giữ bài trắc nghiệm, xoá ảnh và điểm tự luận, mở lại
- * khung nộp ảnh vài phút để học sinh nộp lại từ đầu.
+ * Reset riêng Phần IV: giữ bài trắc nghiệm, xoá ảnh và điểm tự luận. Chưa tính
+ * giờ ngay: học sinh có `openWithin` để mở bài, mở rồi mới tính `minutes` phút nộp.
  */
 async function resetEssay(input: {
   examId: string;
@@ -274,6 +274,8 @@ async function resetEssay(input: {
   studentEmail: string;
   documents: SubmissionDocument[];
   minutes: unknown;
+  openWithin: unknown;
+  openWithinUnit: unknown;
   authUser: AuthContextData;
 }) {
   const { examId, exam, studentEmail, documents, authUser } = input;
@@ -288,7 +290,8 @@ async function resetEssay(input: {
 
   const data = target.data;
   const minutes = essayResetMinutes(input.minutes);
-  const uploadDeadline = Timestamp.fromMillis(Date.now() + minutes * 60 * 1000);
+  const openWithinMinutes = essayOpenWindowMinutes(input.openWithin, input.openWithinUnit);
+  const openBy = Timestamp.fromMillis(Date.now() + openWithinMinutes * 60 * 1000);
   const scores = (data.scores ?? {}) as Record<string, unknown>;
   const autoTotal = Math.round((Number(scores.p1 ?? 0) + Number(scores.p2 ?? 0) + Number(scores.p3 ?? 0)) * 100) / 100;
 
@@ -299,10 +302,11 @@ async function resetEssay(input: {
     "scores.p4": null,
     "scores.total": autoTotal,
     "essay.files": [],
-    "essay.uploadDeadline": uploadDeadline,
+    // Không có hạn nộp cho tới khi học sinh mở bài (xem startPendingEssayReopen).
+    "essay.uploadDeadline": FieldValue.delete(),
     "essay.finalizedAt": FieldValue.delete(),
     "essay.uploadedAt": FieldValue.delete(),
-    "essay.reopenedAt": FieldValue.serverTimestamp(),
+    "essay.reopen": { minutes, openBy, reopenedAt: FieldValue.serverTimestamp(), reopenedBy: authUser.email },
   });
   essayGradingRefs(target.id).forEach((ref) => batch.delete(ref));
   await batch.commit();
@@ -318,6 +322,7 @@ async function resetEssay(input: {
     scope: "essay",
     submissionId: target.id,
     reopenMinutes: minutes,
+    openWithinMinutes,
     deletedEssayFileCount: deletedFiles,
     resetByUid: authUser.uid,
     resetByEmail: authUser.email,
@@ -327,6 +332,7 @@ async function resetEssay(input: {
     success: true,
     submissionId: target.id,
     deletedFileCount: deletedFiles,
-    uploadDeadlineMillis: uploadDeadline.toMillis(),
+    minutes,
+    openByMillis: openBy.toMillis(),
   });
 }
