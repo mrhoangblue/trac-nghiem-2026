@@ -41,6 +41,8 @@ export interface UserProfile {
   phoneNumber?: string;
   searchKeywords?: string[];
   class?: string;
+  /** Giáo viên tự chọn: Thầy hoặc Cô. */
+  honorific?: string;
   /** Ảnh tự tải lên ở trang Tài khoản; nếu trống dùng ảnh Google. */
   avatarUrl?: string;
   avatarKey?: string;

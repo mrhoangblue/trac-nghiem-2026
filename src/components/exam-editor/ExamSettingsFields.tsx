@@ -257,7 +257,7 @@ export function ExamRulesFields({
             onChange={onWarnEarlySubmit}
             label="Cảnh báo nộp bài sớm"
             description={warnEarlySubmit
-              ? `Học sinh bấm nộp khi còn trên ${Math.round(finalWindowSeconds(duration) / 60)} phút sẽ thấy lời nhắc mang tên thầy/cô. Các em vẫn nộp được.`
+              ? `Học sinh bấm nộp khi còn trên ${Math.round(finalWindowSeconds(duration) / 60)} phút sẽ thấy lời nhắc mang tên giáo viên ra đề. Các em vẫn nộp được.`
               : "Học sinh nộp bài lúc nào cũng được, không có lời nhắc."}
           />
         </div>

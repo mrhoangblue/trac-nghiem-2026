@@ -26,6 +26,7 @@ type ExamAccessData = {
   maxRetries?: number;
   warnEarlySubmit?: boolean;
   teacherName?: string;
+  teacherHonorific?: string;
 };
 
 function LoadingExam() {
@@ -145,6 +146,7 @@ export default function QuizPageClient({ examId }: { examId: string }) {
           maxRetries: data.maxRetries ?? 1,
           warnEarlySubmit: data.warnEarlySubmit === true,
           teacherName: data.teacherName,
+          teacherHonorific: data.teacherHonorific,
         });
         setMetadata({
           title: data.title ?? "Bài thi",

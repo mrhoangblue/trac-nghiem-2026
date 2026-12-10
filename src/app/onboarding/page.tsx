@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import { GraduationCap, School } from "lucide-react";
+import { TEACHER_HONORIFICS, type TeacherHonorific } from "@/utils/teacherHonorific";
 
 type Tab = "student" | "teacher";
 
@@ -14,6 +15,7 @@ export default function OnboardingPage() {
   const [school, setSchool] = useState("Royal School");
   const [classValue, setClassValue] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [honorific, setHonorific] = useState<TeacherHonorific | "">("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -23,6 +25,7 @@ export default function OnboardingPage() {
     setError("");
 
     if (!fullName.trim()) { setError("Vui lòng nhập họ và tên."); return; }
+    if (tab === "teacher" && !honorific) { setError("Vui lòng chọn danh xưng Thầy hoặc Cô."); return; }
     if (!school.trim()) { setError("Vui lòng nhập tên trường."); return; }
     if (tab === "student" && !classValue.trim()) { setError("Vui lòng nhập lớp."); return; }
     if (!phoneNumber.trim()) { setError("Vui lòng nhập số điện thoại."); return; }
@@ -44,6 +47,7 @@ export default function OnboardingPage() {
             school,
             className: tab === "student" ? classValue : "",
             phoneNumber,
+            ...(tab === "teacher" ? { honorific } : {}),
           }),
         });
       };
@@ -136,6 +140,22 @@ export default function OnboardingPage() {
                 className="w-full border-2 border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10 outline-none transition-all"
               />
             </div>
+
+            {tab === "teacher" && (
+              <fieldset>
+                <legend className="block text-sm font-semibold text-gray-700 mb-1.5">
+                  Học sinh gọi bạn là <span className="text-danger-500">*</span>
+                </legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {TEACHER_HONORIFICS.map((item) => (
+                    <label key={item} className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 px-4 py-2.5 text-sm font-semibold transition-all ${honorific === item ? "border-brand-400 bg-brand-50 text-brand-700" : "border-gray-200 text-gray-600"}`}>
+                      <input type="radio" name="honorific" value={item} checked={honorific === item} onChange={() => setHonorific(item)} className="accent-brand-600" />
+                      {item}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-1.5">

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { generateSearchKeywords } from "@/utils/searchKeywords";
+import { normalizeHonorific } from "@/utils/teacherHonorific";
 
 export const runtime = "nodejs";
 
@@ -36,12 +37,14 @@ export async function POST(request: NextRequest) {
       school?: unknown;
       className?: unknown;
       phoneNumber?: unknown;
+      honorific?: unknown;
     } | null;
     const role = body?.role as OnboardingRole;
     const fullName = cleanText(body?.fullName, 120);
     const school = cleanText(body?.school, 200);
     const className = cleanText(body?.className, 80);
     const phoneNumber = cleanPhone(body?.phoneNumber);
+    const honorific = normalizeHonorific(body?.honorific);
 
     if (
       !["student", "pending_teacher"].includes(role)
@@ -70,6 +73,7 @@ export async function POST(request: NextRequest) {
       role: nextRole,
       searchKeywords: generateSearchKeywords(fullName, authUser.email, phoneNumber),
       ...(nextRole === "student" ? { class: className } : { class: FieldValue.delete() }),
+      ...(nextRole !== "student" && honorific ? { honorific } : {}),
       ...(!snapshot.exists ? { createdAt: FieldValue.serverTimestamp() } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     };

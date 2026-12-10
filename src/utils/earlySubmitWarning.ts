@@ -1,4 +1,5 @@
 /** Nhắc học sinh khi nộp bài sớm (exam.warnEarlySubmit). Chỉ nhắc, không chặn nộp. */
+import { normalizeHonorific } from "@/utils/teacherHonorific";
 
 /** Khoảng cuối giờ được nộp mà không bị nhắc: 10 phút, đề dưới 50 phút thì 20% thời lượng. */
 export function finalWindowSeconds(durationMinutes: number): number {
@@ -22,7 +23,7 @@ export function remainingExamSeconds(
   return Math.max(0, Math.min(timing.duration * 60 - elapsed, closeRemaining));
 }
 
-export function earlySubmitHeadline(teacherName: string | undefined): string {
+export function earlySubmitHeadline(teacherName?: string, honorific?: string): string {
   const name = teacherName?.trim();
-  return `Thầy/Cô${name ? ` ${name}` : ""} cảnh báo: em không nên nộp bài sớm!`;
+  return `${normalizeHonorific(honorific) ?? "Thầy/Cô"}${name ? ` ${name}` : ""} cảnh báo: em không nên nộp bài sớm!`;
 }

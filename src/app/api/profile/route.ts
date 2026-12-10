@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { generateSearchKeywords } from "@/utils/searchKeywords";
+import { normalizeHonorific } from "@/utils/teacherHonorific";
 import { mergeUserSettings, resolveUserSettings } from "@/utils/userSettings";
 
 export const runtime = "nodejs";
@@ -36,6 +37,7 @@ export async function PATCH(request: NextRequest) {
       school?: unknown;
       phoneNumber?: unknown;
       className?: unknown;
+      honorific?: unknown;
       settings?: unknown;
     } | null;
     if (!body) return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
@@ -67,6 +69,12 @@ export async function PATCH(request: NextRequest) {
     if ("className" in body && !isTeacher) {
       const className = cleanText(body.className, 80);
       if (className) updates.class = className; else invalid.push("className");
+    }
+    if ("honorific" in body && isTeacher) {
+      const honorific = normalizeHonorific(body.honorific);
+      if (honorific) updates.honorific = honorific;
+      else if (body.honorific === "") updates.honorific = FieldValue.delete();
+      else invalid.push("honorific");
     }
     if (invalid.length) return NextResponse.json({ error: "INVALID_INPUT", fields: invalid }, { status: 400 });
 

@@ -264,6 +264,8 @@ export interface QuizClientProps {
   warnEarlySubmit?: boolean;
   /** Họ tên giáo viên ra đề, hiện trong lời nhắc. */
   teacherName?: string;
+  /** Thầy hoặc Cô; trống khi giáo viên chưa chọn. */
+  teacherHonorific?: string;
 }
 
 export default function QuizClient({
@@ -277,6 +279,7 @@ export default function QuizClient({
   accessPassword,
   warnEarlySubmit,
   teacherName,
+  teacherHonorific,
 }: QuizClientProps) {
   const { user, userProfile, login } = useAuth();
   const getIdToken = useCallback(async () => {
@@ -1186,7 +1189,7 @@ export default function QuizClient({
             <span className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-orange-500/30">
               <AlertTriangle size={30} aria-hidden="true" />
             </span>
-            <h2 id="early-submit-title" className="mb-3 text-balance font-display text-xl font-extrabold leading-snug text-gray-900">{earlySubmitHeadline(teacherName)}</h2>
+            <h2 id="early-submit-title" className="mb-3 text-balance font-display text-xl font-extrabold leading-snug text-gray-900">{earlySubmitHeadline(teacherName, teacherHonorific)}</h2>
             <p id="early-submit-detail" className="mb-6 text-sm leading-relaxed text-gray-600">
               Em còn <strong className="font-bold text-orange-600">{earlySubmitMinutes} phút</strong>
               {totalAnswered < totalQuestions && <> và <strong className="font-bold text-orange-600">{totalQuestions - totalAnswered} câu chưa làm</strong></>}.
@@ -1218,7 +1221,7 @@ export default function QuizClient({
             </p>
             {earlyExitMinutes !== null && (
               <p className="my-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold leading-relaxed text-amber-900">
-                {earlySubmitHeadline(teacherName)} Thoát lúc này cũng là nộp bài, em còn {earlyExitMinutes} phút.
+                {earlySubmitHeadline(teacherName, teacherHonorific)} Thoát lúc này cũng là nộp bài, em còn {earlyExitMinutes} phút.
               </p>
             )}
             <p className="mb-6 text-xs text-gray-400">

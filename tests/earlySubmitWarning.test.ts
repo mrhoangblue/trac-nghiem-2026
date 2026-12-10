@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { normalizeHonorific } from "@/utils/teacherHonorific";
 import { earlySubmitHeadline, finalWindowSeconds, isEarlySubmit, remainingExamSeconds } from "@/utils/earlySubmitWarning";
 
 const minute = 60;
@@ -30,7 +31,14 @@ describe("cảnh báo nộp bài sớm", () => {
     expect(remainingExamSeconds({ duration: 90, endTime: null }, null, start)).toBe(5400);
   });
   it("câu cảnh báo có và không có tên giáo viên", () => {
-    expect(earlySubmitHeadline(" Nguyễn Văn Hoàng ")).toBe("Thầy/Cô Nguyễn Văn Hoàng cảnh báo: em không nên nộp bài sớm!");
-    expect(earlySubmitHeadline("")).toBe("Thầy/Cô cảnh báo: em không nên nộp bài sớm!");
+    expect(earlySubmitHeadline(" Nguyễn Văn Hoàng ", "Thầy")).toBe("Thầy Nguyễn Văn Hoàng cảnh báo: em không nên nộp bài sớm!");
+    expect(earlySubmitHeadline("Trần Thị B", "Cô")).toBe("Cô Trần Thị B cảnh báo: em không nên nộp bài sớm!");
+    expect(earlySubmitHeadline("", "Cô")).toBe("Cô cảnh báo: em không nên nộp bài sớm!");
+  });
+  it("chưa chọn danh xưng hoặc giá trị lạ thì gọi Thầy/Cô", () => {
+    expect(earlySubmitHeadline("Trần B")).toBe("Thầy/Cô Trần B cảnh báo: em không nên nộp bài sớm!");
+    expect(earlySubmitHeadline("Trần B", "")).toBe("Thầy/Cô Trần B cảnh báo: em không nên nộp bài sớm!");
+    expect(normalizeHonorific("Mr")).toBeNull();
+    expect(normalizeHonorific("Cô")).toBe("Cô");
   });
 });

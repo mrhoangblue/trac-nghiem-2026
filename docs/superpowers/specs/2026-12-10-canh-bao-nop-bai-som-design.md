@@ -6,7 +6,8 @@
 - Trường `exams/{id}.warnEarlySubmit: boolean`. Đề không có trường này = tắt. Nút gạt ở trang tạo đề (bật sẵn) và sửa đề.
 - Cảnh báo khi thời gian còn lại lớn hơn khoảng cuối giờ: 10 phút; đề dưới 50 phút thì 20% thời lượng.
 - Thời gian còn lại tính như đồng hồ làm bài, gồm cả giờ đóng đề (vào trễ thì không bị nhắc oan).
-- Bảng: "Thầy/Cô {họ tên tác giả} cảnh báo: em không nên nộp bài sớm!", số phút còn, số câu chưa làm, [Làm tiếp] / [Vẫn nộp bài].
+- Bảng: "{Thầy|Cô} {họ tên tác giả} cảnh báo: em không nên nộp bài sớm!", số phút còn, số câu chưa làm, [Làm tiếp] / [Vẫn nộp bài].
+- Danh xưng lấy từ `users/{uid}.honorific` do giáo viên tự chọn ở Tài khoản hoặc khi đăng ký; chưa chọn thì ghi "Thầy/Cô". Không đoán theo tên.
 - Hết giờ vẫn tự nộp, không hỏi. Bảng thoát giữa chừng có cùng lời nhắc vì thoát cũng là nộp.
 - Tên tác giả do `/api/exams/[examId]/access` tra từ `users`; không gửi email tác giả cho học sinh. Tra lỗi thì vẫn mở đề, cảnh báo không kèm tên.
 

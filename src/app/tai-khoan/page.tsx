@@ -1,5 +1,6 @@
 "use client";
 
+import { TEACHER_HONORIFICS } from "@/utils/teacherHonorific";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import {
@@ -26,6 +27,7 @@ const SAVE_ERRORS: Record<string, string> = {
   school: "Tên trường chưa hợp lệ.",
   phoneNumber: "Số điện thoại cần 9–15 chữ số.",
   className: "Lớp chưa hợp lệ.",
+  honorific: "Danh xưng chưa hợp lệ.",
 };
 
 /** Cắt giữa và thu nhỏ ảnh về 256×256 WebP trước khi tải lên. */
@@ -98,6 +100,7 @@ export default function AccountPage() {
     school: userProfile?.school ?? "",
     phoneNumber: userProfile?.phoneNumber ?? "",
     className: userProfile?.class ?? "",
+    honorific: userProfile?.honorific ?? "",
   };
   const [profile, setProfile] = useState(initialProfile);
   const [profileSaving, setProfileSaving] = useState(false);
@@ -150,7 +153,7 @@ export default function AccountPage() {
           fullName: profile.fullName,
           school: profile.school,
           phoneNumber: profile.phoneNumber,
-          ...(isTeacher ? {} : { className: profile.className }),
+          ...(isTeacher ? { honorific: profile.honorific } : { className: profile.className }),
         }),
       });
       const payload = (await response.json().catch(() => null)) as { error?: string; fields?: string[] } | null;
@@ -314,6 +317,14 @@ export default function AccountPage() {
                   <Field label="Họ và tên" htmlFor="account-name" className="sm:col-span-2">
                     <input id="account-name" required maxLength={120} value={profile.fullName} onChange={(event) => setProfile({ ...profile, fullName: event.target.value })} className={`${inputClass} h-11`} autoComplete="name" />
                   </Field>
+                  {isTeacher && (
+                    <Field label="Học sinh gọi bạn là" htmlFor="account-honorific" hint="Dùng trong lời nhắc gửi học sinh. Chưa chọn thì ghi “Thầy/Cô”.">
+                      <select id="account-honorific" value={profile.honorific} onChange={(event) => setProfile({ ...profile, honorific: event.target.value })} className={`${inputClass} h-11`}>
+                        <option value="">Chưa chọn</option>
+                        {TEACHER_HONORIFICS.map((item) => <option key={item} value={item}>{item}</option>)}
+                      </select>
+                    </Field>
+                  )}
                   <Field label="Trường" htmlFor="account-school">
                     <input id="account-school" required maxLength={200} value={profile.school} onChange={(event) => setProfile({ ...profile, school: event.target.value })} className={`${inputClass} h-11`} autoComplete="organization" />
                   </Field>
