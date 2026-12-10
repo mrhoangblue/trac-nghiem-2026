@@ -49,6 +49,7 @@ interface UploadQuizRequest {
   authorEmail?: string;
   maxRetries?: number;
   versioning?: unknown;
+  warnEarlySubmit?: unknown;
   isShared?: boolean;
   gradeLevel?: string;
   examType?: string | null;
@@ -317,6 +318,7 @@ export async function POST(request: NextRequest) {
       authorEmail: authUser.email,
       maxRetries: Number(body.maxRetries ?? 1),
       versioning: normalizeVersioning(body.versioning),
+      warnEarlySubmit: body.warnEarlySubmit === true,
       isShared: Boolean(body.isShared),
       gradeLevel: body.gradeLevel ?? "",
       examType: body.examType ?? null,

@@ -34,6 +34,7 @@ import {
 } from "@/utils/examTypes";
 import { saveDraft, loadDraft, clearDraft } from "@/utils/examDraft";
 import { answerReleaseMessage } from "@/utils/examAnswerRelease";
+import { earlySubmitHeadline, isEarlySubmit, remainingExamSeconds } from "@/utils/earlySubmitWarning";
 import { useExamSession } from "@/hooks/useExamSession";
 
 // ── WakeLock type (may not be present in all TS lib configurations) ────────────
@@ -259,6 +260,10 @@ export interface QuizClientProps {
   versioning?: unknown;
   /** Mật khẩu đề học sinh đã nhập; máy chủ kiểm tra lại khi bắt đầu làm bài. */
   accessPassword?: string;
+  /** Nhắc học sinh khi nộp hoặc thoát lúc còn nhiều thời gian. */
+  warnEarlySubmit?: boolean;
+  /** Họ tên giáo viên ra đề, hiện trong lời nhắc. */
+  teacherName?: string;
 }
 
 export default function QuizClient({
@@ -270,6 +275,8 @@ export default function QuizClient({
   maxRetries = 1,
   versioning,
   accessPassword,
+  warnEarlySubmit,
+  teacherName,
 }: QuizClientProps) {
   const { user, userProfile, login } = useAuth();
   const getIdToken = useCallback(async () => {
@@ -698,6 +705,17 @@ export default function QuizClient({
   // confirmation modal. On confirm: save progress then navigate.
   const [exitConfirmHref, setExitConfirmHref] = useState<string | null>(null);
   const [isSavingExit, setIsSavingExit] = useState(false);
+  // Nộp sớm: số phút còn lại lúc bấm Nộp bài / lúc mở bảng thoát; null = không nhắc.
+  const [earlySubmitMinutes, setEarlySubmitMinutes] = useState<number | null>(null);
+  const [earlyExitMinutes, setEarlyExitMinutes] = useState<number | null>(null);
+  const earlyMinutesLeft = useCallback((): number | null => {
+    const remaining = remainingExamSeconds(timing, attemptStartedAtRef.current, Date.now());
+    return isEarlySubmit(warnEarlySubmit, timing.duration, remaining) ? Math.max(1, Math.floor(remaining / 60)) : null;
+  }, [timing, warnEarlySubmit]);
+  const openExitConfirm = useCallback((href: string) => {
+    setEarlyExitMinutes(earlyMinutesLeft());
+    setExitConfirmHref(href);
+  }, [earlyMinutesLeft]);
   // Ref to bypass guard during the actual save-and-navigate phase
   const isExitingRef = useRef(false);
 
@@ -714,11 +732,11 @@ export default function QuizClient({
       if (href === window.location.pathname) return;
       e.preventDefault();
       e.stopPropagation();
-      setExitConfirmHref(href);
+      openExitConfirm(href);
     };
     document.addEventListener("click", handleClick, true);
     return () => document.removeEventListener("click", handleClick, true);
-  }, [started, isSubmitted]);
+  }, [started, isSubmitted, openExitConfirm]);
 
   // 2. Intercept browser back / forward button
   useEffect(() => {
@@ -729,11 +747,11 @@ export default function QuizClient({
       if (isExitingRef.current) return;
       // Re-push to keep us on the quiz URL while showing the modal
       window.history.pushState({ examGuard: true }, "", window.location.href);
-      setExitConfirmHref("__back__");
+      openExitConfirm("__back__");
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [started, isSubmitted]);
+  }, [started, isSubmitted, openExitConfirm]);
 
   // 3. Intercept tab close / page refresh (browser native dialog)
   useEffect(() => {
@@ -766,6 +784,11 @@ export default function QuizClient({
   const handleSubmit = useCallback(
     async (force = false) => {
       if (isSubmitted || submitting) return;
+
+      // Bảng nhắc nộp sớm đã ghi số câu chưa làm nên thay luôn hộp hỏi bên dưới.
+      const minutesLeft = force ? null : earlyMinutesLeft();
+      setEarlySubmitMinutes(minutesLeft);
+      if (minutesLeft !== null) return;
 
       if (!force && totalAnswered < totalQuestions) {
         const ok = window.confirm(
@@ -882,7 +905,7 @@ export default function QuizClient({
       setSubmittedId(savedSubmissionId ?? null);
     },
     [
-      draftId, versionOrders,
+      draftId, versionOrders, earlyMinutesLeft,
       isStudentMode, isSubmitted, submitting, totalAnswered, totalQuestions,
       p1Ans, p2Ans, p3Ans, examId, user, userProfile,
       clearSession, finalizeCurrentQuestion, getActivitySummary,
@@ -1153,6 +1176,34 @@ export default function QuizClient({
     <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-3 py-3 sm:px-5 lg:py-4">
       {CheatWarningModal}
 
+      {/* ── Nhắc nộp bài sớm ──────────────────────────────────────────────────── */}
+      {earlySubmitMinutes !== null && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-indigo-950/50 p-4 backdrop-blur-md"
+          onKeyDown={(event) => { if (event.key === "Escape") setEarlySubmitMinutes(null); }}
+        >
+          <div role="alertdialog" aria-modal="true" aria-labelledby="early-submit-title" aria-describedby="early-submit-detail" className="result-pop w-full max-w-md rounded-[2rem] border border-gray-100 bg-white p-7 text-center shadow-2xl sm:p-8">
+            <span className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-orange-500/30">
+              <AlertTriangle size={30} aria-hidden="true" />
+            </span>
+            <h2 id="early-submit-title" className="mb-3 text-balance font-display text-xl font-extrabold leading-snug text-gray-900">{earlySubmitHeadline(teacherName)}</h2>
+            <p id="early-submit-detail" className="mb-6 text-sm leading-relaxed text-gray-600">
+              Em còn <strong className="font-bold text-orange-600">{earlySubmitMinutes} phút</strong>
+              {totalAnswered < totalQuestions && <> và <strong className="font-bold text-orange-600">{totalQuestions - totalAnswered} câu chưa làm</strong></>}.
+              {" "}Hãy kiểm tra lại bài trước khi nộp.
+            </p>
+            <div className="flex flex-col gap-3 sm:flex-row-reverse">
+              <button autoFocus onClick={() => setEarlySubmitMinutes(null)} className="edu-btn min-h-12 flex-1 rounded-2xl px-4 text-sm font-semibold text-white">
+                Làm tiếp
+              </button>
+              <button onClick={() => void handleSubmit(true)} className="min-h-12 flex-1 rounded-2xl border border-gray-200 px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50">
+                Vẫn nộp bài
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Exit-confirmation modal ───────────────────────────────────────────── */}
       {exitConfirmHref && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-indigo-950/50 p-4 backdrop-blur-md">
@@ -1165,6 +1216,11 @@ export default function QuizClient({
               Bài làm của bạn đến thời điểm này sẽ được{" "}
               <strong className="font-bold text-orange-600">ghi nhận và lưu lại</strong>.
             </p>
+            {earlyExitMinutes !== null && (
+              <p className="my-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold leading-relaxed text-amber-900">
+                {earlySubmitHeadline(teacherName)} Thoát lúc này cũng là nộp bài, em còn {earlyExitMinutes} phút.
+              </p>
+            )}
             <p className="mb-6 text-xs text-gray-400">
               Đã trả lời:{" "}
               <span className="font-bold text-gray-700">{totalAnswered}/{totalQuestions}</span> câu

@@ -36,6 +36,7 @@ interface UpdateExamBody {
   tikzImageCount?: unknown;
   maxRetries?: unknown;
   versioning?: unknown;
+  warnEarlySubmit?: unknown;
   gradeLevel?: unknown;
   examType?: unknown;
   targetType?: unknown;
@@ -264,6 +265,8 @@ export async function PATCH(
         answerRelease: releaseMode,
         maxRetries: Math.max(0, Math.min(100, Number(body.maxRetries ?? 1))),
         versioning: normalizeVersioning(body.versioning),
+        // Trang sửa đề mở từ bản cũ không gửi trường này: giữ nguyên giá trị đang có.
+        ...(typeof body.warnEarlySubmit === "boolean" ? { warnEarlySubmit: body.warnEarlySubmit } : {}),
         gradeLevel: typeof body.gradeLevel === "string" ? body.gradeLevel.slice(0, 80) : "",
         examType: typeof body.examType === "string" ? body.examType.slice(0, 120) : null,
         targetType,

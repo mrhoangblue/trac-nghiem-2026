@@ -1,6 +1,7 @@
 "use client";
 
 import { isAnswerReleaseMode, type AnswerReleaseMode } from "@/utils/examAnswerRelease";
+import { finalWindowSeconds } from "@/utils/earlySubmitWarning";
 import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -175,6 +176,8 @@ export function ExamRulesFields({
   onEndTime,
   answerRelease,
   onAnswerRelease,
+  warnEarlySubmit,
+  onWarnEarlySubmit,
   scoring,
   onScoring,
   structure,
@@ -202,6 +205,8 @@ export function ExamRulesFields({
   onEndTime: (value: string) => void;
   answerRelease: AnswerReleaseMode;
   onAnswerRelease: (value: AnswerReleaseMode) => void;
+  warnEarlySubmit: boolean;
+  onWarnEarlySubmit: (value: boolean) => void;
   scoring: ScoringConfig;
   onScoring: (value: ScoringConfig) => void;
   structure: ExamStructure;
@@ -245,6 +250,16 @@ export function ExamRulesFields({
           <Field label="Đóng đề lúc" htmlFor={`${idPrefix}-end`} hint={answerRelease === "after_close" ? "Bắt buộc khi công bố đáp án sau giờ đóng đề." : "Bỏ trống nếu không giới hạn."}>
             <input id={`${idPrefix}-end`} type="datetime-local" value={endTime} onChange={(event) => onEndTime(event.target.value)} className={`${inputClass} h-11`} />
           </Field>
+        </div>
+        <div className="mt-4">
+          <Toggle
+            checked={warnEarlySubmit}
+            onChange={onWarnEarlySubmit}
+            label="Cảnh báo nộp bài sớm"
+            description={warnEarlySubmit
+              ? `Học sinh bấm nộp khi còn trên ${Math.round(finalWindowSeconds(duration) / 60)} phút sẽ thấy lời nhắc mang tên thầy/cô. Các em vẫn nộp được.`
+              : "Học sinh nộp bài lúc nào cũng được, không có lời nhắc."}
+          />
         </div>
       </div>
 

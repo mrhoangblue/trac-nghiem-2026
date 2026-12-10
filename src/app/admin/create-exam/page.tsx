@@ -80,6 +80,7 @@ export default function CreateExamPage() {
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [answerRelease, setAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
+  const [warnEarlySubmit, setWarnEarlySubmit] = useState(true);
   const [examPassword, setExamPassword] = useState("");
 
   // ── New fields ─────────────────────────────────────────────────────────────
@@ -259,6 +260,7 @@ export default function CreateExamPage() {
           startTime: toStoredDateTime(startTime),
           endTime: toStoredDateTime(endTime),
           answerRelease,
+          warnEarlySubmit,
           password: examPassword,
           rawLatex: { part1, part2, part3, ...(hasEssayPart(structure) ? { part4 } : {}) },
           authorEmail: user?.email ?? "",
@@ -286,7 +288,7 @@ export default function CreateExamPage() {
       setExamTitle(""); setDescription(""); setCoverImageUrl(""); setPart1(""); setPart2(""); setPart3(""); setPart4(""); setStructure("p123");
       setSmartInput(""); setSmartResult(null); setPreviewData(null);
       setScoringConfig({ part1TotalScore: 3, part3TotalScore: 3, part4TotalScore: 3 });
-      setDuration(90); setStartTime(""); setEndTime(""); setExamPassword("");
+      setDuration(90); setStartTime(""); setEndTime(""); setExamPassword(""); setWarnEarlySubmit(true);
       setMaxRetries(1); setIsShared(false);
       setGradeLevel(GRADE_LEVELS[0]); setExamType(EXAM_TYPES[0]);
       setTargetType("all"); setTargetClassIds([]);
@@ -415,6 +417,8 @@ export default function CreateExamPage() {
                 endTime={endTime}
                 answerRelease={answerRelease}
                 onAnswerRelease={setAnswerRelease}
+                warnEarlySubmit={warnEarlySubmit}
+                onWarnEarlySubmit={setWarnEarlySubmit}
                 onEndTime={setEndTime}
                 scoring={scoringView}
                 onScoring={setScoringConfig}

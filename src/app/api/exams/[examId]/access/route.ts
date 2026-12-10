@@ -26,6 +26,19 @@ function publicMetadata(data: FirebaseFirestore.DocumentData) {
   };
 }
 
+/** Họ tên giáo viên ra đề, dùng trong lời nhắc nộp bài sớm. Lỗi tra cứu không được chặn việc mở đề. */
+async function earlySubmitTeacherName(exam: FirebaseFirestore.DocumentData): Promise<string> {
+  const email = String(exam.authorEmail ?? "").trim();
+  if (exam.warnEarlySubmit !== true || !email) return "";
+  try {
+    const snapshot = await adminDb.collection("users").where("email", "in", [...new Set([email, email.toLowerCase()])]).limit(1).get();
+    return String(snapshot.docs[0]?.data().fullName ?? "").trim();
+  } catch (error) {
+    console.error("Load exam teacher name failed:", error);
+    return "";
+  }
+}
+
 async function hasOpenEssayUpload(examId: string, email: string | null | undefined): Promise<boolean> {
   const normalized = String(email ?? "").trim().toLowerCase();
   if (!normalized) return false;
@@ -99,12 +112,13 @@ export async function POST(
       }
     }
 
+    const teacherName = await earlySubmitTeacherName(exam);
     if (!isTeacher) {
       // Học sinh chỉ nhận đề, không nhận đáp án/lời giải/mã nguồn LaTeX.
       // Điểm do /api/submissions chấm; đáp án trả lại sau khi nộp qua /api/submissions/review.
-      return NextResponse.json({ exam: studentExamView(examSnapshot.id, exam) });
+      return NextResponse.json({ exam: { ...studentExamView(examSnapshot.id, exam), teacherName } });
     }
-    return NextResponse.json({ exam: { id: examSnapshot.id, ...exam } });
+    return NextResponse.json({ exam: { id: examSnapshot.id, ...exam, teacherName } });
   } catch (error) {
     console.error("POST /api/exams/[examId]/access failed:", error);
     return NextResponse.json({ error: "ACCESS_FAILED" }, { status: 500 });

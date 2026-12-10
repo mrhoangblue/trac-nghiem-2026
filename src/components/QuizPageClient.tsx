@@ -24,6 +24,8 @@ type ExamAccessData = {
   tikzProcessed?: boolean;
   rawLatex?: { part1?: string; part2?: string; part3?: string; part4?: string };
   maxRetries?: number;
+  warnEarlySubmit?: boolean;
+  teacherName?: string;
 };
 
 function LoadingExam() {
@@ -141,6 +143,8 @@ export default function QuizPageClient({ examId }: { examId: string }) {
           versioning: data.versioning,
           timing,
           maxRetries: data.maxRetries ?? 1,
+          warnEarlySubmit: data.warnEarlySubmit === true,
+          teacherName: data.teacherName,
         });
         setMetadata({
           title: data.title ?? "Bài thi",

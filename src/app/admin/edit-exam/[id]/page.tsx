@@ -106,6 +106,7 @@ export default function EditExamPage() {
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [answerRelease, setAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
+  const [warnEarlySubmit, setWarnEarlySubmit] = useState(false);
   const [savedAnswerRelease, setSavedAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
   const [answersPublished, setAnswersPublished] = useState(false);
   const [publishingAnswers, setPublishingAnswers] = useState(false);
@@ -147,6 +148,7 @@ export default function EditExamPage() {
         setEndTime(toDateTimeLocal(data.endTime));
         const releaseMode = isAnswerReleaseMode(data.answerRelease) ? data.answerRelease : data.endTime ? "after_close" : "on_submit";
         setAnswerRelease(releaseMode);
+        setWarnEarlySubmit(data.warnEarlySubmit === true);
         setSavedAnswerRelease(releaseMode);
         setAnswersPublished(Boolean(data.answersPublishedAt));
         setHasPassword(Boolean(data.requiresPassword));
@@ -322,6 +324,7 @@ export default function EditExamPage() {
           startTime: toStoredDateTime(startTime),
           endTime: toStoredDateTime(endTime),
           answerRelease,
+          warnEarlySubmit,
           maxRetries: Number(maxRetries),
           versioning: normalizeVersioning(versioning),
           gradeLevel,
@@ -459,6 +462,7 @@ export default function EditExamPage() {
         startTime: toStoredDateTime(startTime),
         endTime: toStoredDateTime(endTime),
         answerRelease,
+        warnEarlySubmit,
         rawLatex: { part1, part2, part3, ...(hasEssayPart(structure) ? { part4 } : {}) },
         tikzProcessed: processed.tikzProcessed,
         tikzImageCount: processed.convertedCount,
@@ -641,6 +645,8 @@ export default function EditExamPage() {
                 endTime={endTime}
                 answerRelease={answerRelease}
                 onAnswerRelease={setAnswerRelease}
+                warnEarlySubmit={warnEarlySubmit}
+                onWarnEarlySubmit={setWarnEarlySubmit}
                 onEndTime={setEndTime}
                 scoring={scoringView}
                 onScoring={setScoringConfig}
