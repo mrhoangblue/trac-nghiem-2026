@@ -15,8 +15,8 @@
 - Khóa nút nộp: quá mức yêu cầu. Cài theo tài khoản: không bật/tắt được từng đề.
 
 ## Các bước
-- [ ] `src/utils/earlySubmitWarning.ts` + `tests/earlySubmitWarning.test.ts`
-- [ ] API: `upload-quiz` (tạo), `exams/[examId]` PATCH settings (thiếu trường thì giữ giá trị cũ), `access` (tên tác giả)
-- [ ] `ExamRulesFields`, trang tạo đề, trang sửa đề
-- [ ] `QuizPageClient`, `QuizClient`: bảng cảnh báo và bảng thoát
-- [ ] test, lint, tsc, build, thử trên trình duyệt; đưa lên web; bật cho 6 đề K11/K12 đang mở
+- [x] `src/utils/earlySubmitWarning.ts` + `tests/earlySubmitWarning.test.ts`
+- [x] API: `upload-quiz` (tạo), `exams/[examId]` PATCH settings (thiếu trường thì giữ giá trị cũ), `access` (tên tác giả)
+- [x] `ExamRulesFields`, trang tạo đề, trang sửa đề
+- [x] `QuizPageClient`, `QuizClient`: bảng cảnh báo và bảng thoát
+- [x] test, lint, tsc, build, thử trên trình duyệt; đưa lên web; bật cho 6 đề K11/K12 đang mở
