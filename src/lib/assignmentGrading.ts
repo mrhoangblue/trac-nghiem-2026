@@ -9,7 +9,9 @@ import { randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { AiGradingError, aiGradingConfigured, gradeAssignmentWithAI } from "@/lib/aiGrading";
+import { notifyUsers } from "@/lib/notifications";
 import type { AiAssignmentResult } from "@/utils/aiGradingTypes";
+import { decideAssignmentAutoPublish, type HoldReason } from "@/utils/autoGradeDecision";
 
 export const ASSIGNMENT_DEFAULT_MAX_SCORE = 10;
 export const ASSIGNMENT_ANNOTATIONS = "class_assignment_annotations";
@@ -99,4 +101,39 @@ export async function runAssignmentAiGrading(input: { classId: string; assignmen
     }).catch(() => undefined);
     throw error;
   }
+}
+
+/** Báo điểm bài tập cho học sinh: chuông, thông báo đẩy và email. */
+export async function announceAssignmentGrade(input: { classId: string; assignmentId: string; studentId: string; assignment: FirebaseFirestore.DocumentData; score: number; byAi?: boolean }): Promise<void> {
+  const fmt = (value: number) => String(Math.round(value * 100) / 100).replace(".", ",");
+  await notifyUsers([input.studentId], {
+    type: "assignment_graded",
+    title: `Bài tập đã được chấm: ${String(input.assignment.title ?? "Bài tập")}`,
+    body: `Điểm: ${fmt(input.score)}/${fmt(assignmentMaxScore(input.assignment))}.${input.byAi ? " Bài do AI chấm theo hướng dẫn của giáo viên; giáo viên có thể điều chỉnh." : ""}`,
+    url: `/student/classes/${input.classId}/assignments/${input.assignmentId}`,
+    classId: input.classId,
+  }, { email: true }).catch((error) => console.error("Notify graded assignment failed:", error));
+}
+
+/**
+ * Công bố điểm AI vừa chấm nếu đủ tin cậy. Trả lý do giữ lại khi cần giáo viên,
+ * null khi đã công bố. Không đụng vào bài giáo viên đã chấm, đang chấm hoặc bài vừa nộp lại.
+ */
+export async function autoPublishAssignment(input: { classId: string; assignmentId: string; studentId: string; result: AiAssignmentResult }): Promise<HoldReason[] | null> {
+  const assignment = (await adminDb.collection("class_assignments").doc(input.assignmentId).get()).data() ?? {};
+  const decision = decideAssignmentAutoPublish(input.result, assignmentMaxScore(assignment));
+  if (!decision.publish) return decision.reasons;
+  const ref = adminDb.collection("class_assignment_submissions").doc(submissionId(input.assignmentId, input.studentId));
+  const published = await adminDb.runTransaction(async (transaction) => {
+    const data = (await transaction.get(ref)).data();
+    // aiGrading bị xoá khi học sinh nộp lại, nên khớp mốc chấm nghĩa là vẫn đúng bài này.
+    if (!data || data.gradingStatus === "graded" || data.gradeDraft || storedAiResult(data)?.gradedAtMillis !== input.result.gradedAtMillis) return false;
+    transaction.update(ref, {
+      grade: { score: decision.score, comment: input.result.comment.trim().slice(0, 4000), gradedBy: "AI", byAi: true, gradedAt: FieldValue.serverTimestamp() },
+      gradingStatus: "graded",
+    });
+    return true;
+  });
+  if (published) await announceAssignmentGrade({ ...input, assignment, score: decision.score, byAi: true });
+  return published ? null : [];
 }

@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, ArrowUpRight, BookOpenCheck, Check, ChevronRight, Clock3, FileQuestion, Inbox, LockKeyhole, RotateCcw, Search, Sparkles, Target, TrendingUp, Trophy } from "lucide-react";
 import { GRADE_LEVELS } from "@/components/Sidebar";
 import { gradeHref } from "@/lib/seo";
+import TodayPanel from "@/components/student/TodayPanel";
 import { useAuth } from "@/lib/AuthContext";
+import { useStudentView } from "@/lib/useStudentView";
 import ExamPartsBar from "@/components/ExamPartsBar";
 import { trackSpotlight } from "@/utils/spotlight";
 import type { PartCounts } from "@/utils/examStructure";
@@ -148,7 +150,7 @@ function ExamCard({ exam, index }: { exam: Exam; index: number }) {
             <span className="inline-flex items-center gap-1"><FileQuestion size={13} aria-hidden="true" className="text-edu-indigo" />{exam.questionCount ?? 0} câu</span>
             <span className="inline-flex items-center gap-1"><Clock3 size={13} aria-hidden="true" className="text-edu-indigo" />{exam.duration || 90}′</span>
           </p>
-          <Link href={`/quiz/${exam.id}`} aria-label={`Làm bài: ${exam.title}`} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl bg-edu-surface px-3.5 text-xs font-semibold text-edu-indigo ring-1 ring-indigo-100 transition-all duration-300 after:absolute after:inset-0 after:content-[''] group-hover:bg-gradient-to-r group-hover:from-indigo-600 group-hover:to-violet-600 group-hover:text-white group-hover:shadow-md group-hover:shadow-indigo-500/30 group-hover:ring-transparent">
+          <Link href={`/quiz/${exam.id}`} aria-label={`Làm bài: ${exam.title}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-edu-surface px-3.5 text-xs font-semibold text-edu-indigo ring-1 ring-indigo-100 transition-all duration-300 after:absolute after:inset-0 after:content-[''] group-hover:bg-gradient-to-r group-hover:from-indigo-600 group-hover:to-violet-600 group-hover:text-white group-hover:shadow-md group-hover:shadow-indigo-500/30 group-hover:ring-transparent">
             Làm bài<ArrowRight size={14} aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-0.5" />
           </Link>
         </div>
@@ -211,10 +213,18 @@ function HeroVisual() {
   );
 }
 
+const subscribeNever = () => () => {};
+const hasCachedProfile = () => { try { return window.localStorage.getItem("profile:v1") !== null; } catch { return false; } };
+
 // ── Home content (reads search params) ───────────────────────────────────────
 
 export default function HomeContent({ grade = null, type = null, heading, description }: { grade?: string | null; type?: string | null; heading?: string; description?: string }) {
   const { user, login, loading: authLoading } = useAuth();
+  const { student } = useStudentView();
+  // Lần trước đã đăng nhập trên máy này: giữ chỗ thay vì nháy banner giới thiệu rồi mới đổi.
+  const returning = useSyncExternalStore(subscribeNever, hasCachedProfile, () => false);
+  const waiting = authLoading && returning;
+  const compact = student || waiting;
   const [search, setSearch] = useState("");
 
   const [exams, setExams] = useState<Exam[]>([]);
@@ -260,6 +270,12 @@ export default function HomeContent({ grade = null, type = null, heading, descri
 
   return (
     <div ref={revealRef} className="home-edu w-full overflow-hidden">
+      {compact && (heading ? (
+        <header className="mx-auto max-w-6xl px-4 pt-8 sm:px-8 sm:pt-12"><h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">{heading}</h1></header>
+      ) : waiting ? (
+        <div aria-hidden="true" className="mx-auto max-w-6xl space-y-5 px-4 pt-6 motion-safe:animate-pulse sm:px-8 sm:pt-10"><div className="h-14 w-60 rounded-2xl bg-gray-200/70" /><div className="h-64 rounded-3xl bg-white" /></div>
+      ) : <TodayPanel />)}
+      {!compact && <>
       {/* ── Hero ── */}
       <section className="relative">
         <div className="edu-aurora" aria-hidden="true"><span /><span /><span /></div>
@@ -281,7 +297,7 @@ export default function HomeContent({ grade = null, type = null, heading, descri
                 : <button onClick={login} className="inline-flex min-h-14 items-center justify-center gap-1.5 rounded-2xl border border-edu-line bg-white/70 px-6 text-base font-semibold backdrop-blur transition hover:border-indigo-200 hover:bg-white hover:shadow-[var(--shadow-edu)]">Đăng nhập miễn phí <ArrowUpRight size={17} aria-hidden="true" /></button>}
             </div>
             <dl className="edu-rise mt-10 grid grid-cols-3 gap-4 sm:flex sm:gap-8" style={delay(320)}>
-              {[{ value: "3", label: "dạng câu hỏi mới" }, { value: String(GRADE_LEVELS.length), label: "khối lớp & thi thử" }, { value: "24/7", label: "luyện theo nhịp riêng" }].map(({ value, label }) => (
+              {[{ value: "4", label: "dạng câu hỏi" }, { value: String(GRADE_LEVELS.length), label: "khối lớp & thi thử" }, { value: "24/7", label: "luyện theo nhịp riêng" }].map(({ value, label }) => (
                 <div key={label} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
                   <dt className="order-2 max-w-[6.5rem] text-sm leading-5 text-edu-muted">{label}</dt>
                   <dd className="font-display text-3xl font-extrabold text-edu-indigo">{value}</dd>
@@ -304,12 +320,14 @@ export default function HomeContent({ grade = null, type = null, heading, descri
         </div>
       </div>
 
+      </>}
+
       {/* ── Exam library ── */}
-      <section id="kho-de" className="relative mx-auto max-w-6xl px-4 py-16 sm:px-8 sm:py-24" aria-labelledby="exam-library-title">
+      <section id="kho-de" className={`relative mx-auto max-w-6xl px-4 sm:px-8 ${compact ? "py-9 sm:py-12" : "py-16 sm:py-24"}`} aria-labelledby="exam-library-title">
         <div data-reveal className="mb-8 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
-            <p className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-edu-indigo"><span className="h-px w-8 bg-gradient-to-r from-indigo-500 to-violet-500" />Luyện tập theo mục tiêu</p>
-            <h2 id="exam-library-title" className="font-display text-4xl font-extrabold tracking-tight sm:text-5xl">Kho đề <span className="edu-gradient-text">dành cho bạn</span></h2>
+            {!compact && <p className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-edu-indigo"><span className="h-px w-8 bg-gradient-to-r from-indigo-500 to-violet-500" />Luyện tập theo mục tiêu</p>}
+            <h2 id="exam-library-title" className={`font-display font-extrabold tracking-tight ${compact ? "text-xl sm:text-2xl" : "text-4xl sm:text-5xl"}`}>{compact ? "Kho đề luyện tập" : <>Kho đề <span className="edu-gradient-text">dành cho bạn</span></>}</h2>
           </div>
           <label className="group flex min-h-14 w-full items-center gap-3 rounded-2xl border border-edu-line bg-white px-5 shadow-[var(--shadow-edu)] transition focus-within:border-indigo-300 focus-within:ring-4 focus-within:ring-indigo-100 lg:max-w-sm">
             <Search size={20} aria-hidden="true" className="text-edu-muted transition-colors group-focus-within:text-edu-indigo" />
@@ -361,8 +379,7 @@ export default function HomeContent({ grade = null, type = null, heading, descri
         )}
       </section>
 
-      {/* ── How it works ── */}
-      <section className="relative bg-edu-surface" aria-labelledby="learning-path-title">
+      {!compact && <section className="relative bg-edu-surface" aria-labelledby="learning-path-title">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 sm:py-24">
           <div data-reveal className="mx-auto mb-14 max-w-2xl text-center">
             <p className="mb-3 text-sm font-semibold text-edu-indigo">Một vòng học khép kín</p>
@@ -389,7 +406,7 @@ export default function HomeContent({ grade = null, type = null, heading, descri
           </ol>
           </div>
         </div>
-      </section>
+      </section>}
     </div>
   );
 }

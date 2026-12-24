@@ -1,6 +1,6 @@
 "use client";
 
-import { auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebaseAuth";
 
 /** Gọi API cần đăng nhập bằng token của người dùng hiện tại; thử làm mới token một lần khi bị 401. */
 export async function authedFetch(input: string, init: RequestInit = {}): Promise<Response> {

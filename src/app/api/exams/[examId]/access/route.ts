@@ -8,6 +8,7 @@ import {
   verifyExamPassword,
   type PasswordSecret,
 } from "@/lib/examAccess";
+import { loadOwnSubmissions } from "@/lib/ownSubmissions";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { studentExamView } from "@/lib/examAnswerKey";
 import { isClassOnly } from "@/utils/examAudience";
@@ -43,13 +44,10 @@ async function earlySubmitTeacher(exam: FirebaseFirestore.DocumentData): Promise
 }
 
 async function hasOpenEssayUpload(examId: string, email: string | null | undefined): Promise<boolean> {
-  const normalized = String(email ?? "").trim().toLowerCase();
-  if (!normalized) return false;
-  const snapshot = await adminDb.collection("submissions").where("examId", "==", examId).get();
-  return snapshot.docs.some((document) => {
+  const own = await loadOwnSubmissions(examId, String(email ?? ""));
+  return own.some((document) => {
     const data = document.data();
-    return String(data.studentEmail ?? "").trim().toLowerCase() === normalized
-      && data.status === "COMPLETED"
+    return data.status === "COMPLETED"
       && (uploadWindow(data).open || pendingEssayReopen(data, Date.now()) !== null);
   });
 }

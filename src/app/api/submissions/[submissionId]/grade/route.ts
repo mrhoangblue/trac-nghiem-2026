@@ -3,8 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { GRADING_DRAFTS_COLLECTION, loadSubmissionForUser } from "@/lib/essaySubmission";
 import { resolveExamQuestions } from "@/lib/examAnswerKey";
-import { recordGrade, submissionOwnerUid } from "@/lib/examResults";
-import { notifyUsers } from "@/lib/notifications";
+import { announceEssayGrade, essayTotals, publishedGradeUpdate } from "@/lib/essayGrading";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { essayQuestionPoints } from "@/utils/examStructure";
 import type { EssayAnnotations } from "@/utils/essayTypes";
@@ -65,9 +64,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "ANNOTATIONS_TOO_LARGE" }, { status: 413 });
     }
 
-    const p4 = round(Object.values(essayScores).reduce((sum, value) => sum + value, 0));
-    const scores = (data.scores ?? {}) as Record<string, unknown>;
-    const autoTotal = Number(scores.p1 ?? 0) + Number(scores.p2 ?? 0) + Number(scores.p3 ?? 0);
+    const { p4, total } = essayTotals(data, essayScores);
     const grading = {
       essayScores,
       essayComments,
@@ -87,14 +84,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const draftRef = adminDb.collection(GRADING_DRAFTS_COLLECTION).doc(submissionId);
     if (body.final) {
       // Công bố: điểm vào tài liệu bài nộp (học sinh đọc được), bỏ bản nháp.
-      batch.update(ref, {
-        grading,
-        gradingStatus: "graded",
-        "scores.p4": p4,
-        "scores.total": round(autoTotal + p4),
-        // Chấm xong thì khóa luôn việc thêm/xóa ảnh.
-        ...(data.essay?.finalizedAt ? {} : { "essay.finalizedAt": FieldValue.serverTimestamp() }),
-      });
+      batch.update(ref, publishedGradeUpdate(data, grading, { p4, total }));
       batch.delete(draftRef);
     } else {
       // Lưu nháp: chỉ ghi vào collection riêng, học sinh không đọc được.
@@ -104,21 +94,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     }
     await batch.commit();
 
-    const studentUid = await submissionOwnerUid(data);
-    if (body.final && studentUid && !data.isTeacherPreview) {
-      await recordGrade({ examId: String(data.examId), uid: studentUid, submissionId, total: round(autoTotal + p4) })
-        .catch((error) => console.error("Record graded result failed:", error));
-    }
-    if (body.final && studentUid && studentUid !== authUser.uid && !data.isTeacherPreview && data.gradingStatus !== "graded") {
-      await notifyUsers([studentUid], {
-        type: "exam_graded",
-        title: `Đã chấm phần tự luận: ${String(exam.title ?? "Bài thi")}`,
-        body: `Tổng điểm: ${String(round(autoTotal + p4)).replace(".", ",")}`,
-        url: "/student/history",
-      }).catch((error) => console.error("Notify essay graded failed:", error));
-    }
+    if (body.final) await announceEssayGrade({ submissionId, data, exam, total, graderUid: authUser.uid });
 
-    return NextResponse.json({ success: true, p4, total: round(autoTotal + p4), gradingStatus: body.final ? "graded" : data.gradingStatus });
+    return NextResponse.json({ success: true, p4, total, gradingStatus: body.final ? "graded" : data.gradingStatus });
   } catch (error) {
     console.error("PUT grade failed:", error);
     return NextResponse.json({ error: "GRADE_SAVE_FAILED" }, { status: 500 });

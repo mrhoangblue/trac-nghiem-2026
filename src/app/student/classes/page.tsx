@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowRight, BookOpen, Clock3, GraduationCap, UserRound } from "lucide-react";
 import JoinClassSection from "@/components/classroom/JoinClassSection";
-import FindTeacherSection from "@/components/classroom/FindTeacherSection";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentMode } from "@/lib/StudentModeContext";
+
+// Kéo theo thư viện Firestore nên chỉ tải sau khi danh sách lớp đã hiện.
+const FindTeacherSection = dynamic(() => import("@/components/classroom/FindTeacherSection"), { ssr: false });
 
 interface MembershipClass {
   id: string;
@@ -94,20 +97,10 @@ export default function StudentClassesPage() {
   const pendingClasses = memberships.filter((item) => item.status === "pending");
 
   return (
-    <div className="workspace-page mx-auto w-full max-w-6xl space-y-9 px-4 py-8 sm:py-10">
-      <header className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-600 px-6 py-8 text-white shadow-xl sm:px-9">
-        <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[#818CF8]/30 blur-2xl" />
-        <div className="relative flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.24em] text-[#C7D2FE]">Không gian học tập</p>
-            <h1 className="mt-2 text-3xl font-black sm:text-4xl">Lớp học của tôi</h1>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-white/70">Theo dõi lớp đang học, giáo viên phụ trách và các yêu cầu đang chờ duyệt.</p>
-          </div>
-          <div className="flex gap-3">
-            <div className="rounded-2xl bg-white/10 px-4 py-3 backdrop-blur"><strong className="text-xl">{activeClasses.length}</strong><span className="ml-2 text-xs text-white/65">đang học</span></div>
-            <div className="rounded-2xl bg-white/10 px-4 py-3 backdrop-blur"><strong className="text-xl">{pendingClasses.length}</strong><span className="ml-2 text-xs text-white/65">chờ duyệt</span></div>
-          </div>
-        </div>
+    <div className="workspace-page mx-auto w-full max-w-6xl space-y-7 px-4 py-6 sm:py-10">
+      <header>
+        <h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Lớp học của em</h1>
+        {!classesLoading && !loadError && activeClasses.length > 0 && <p className="mt-1 text-base text-gray-600">Đang học {activeClasses.length} lớp. Bài cần làm của mọi lớp nằm ở <Link href="/" className="font-semibold text-brand-700 underline underline-offset-4">Hôm nay</Link>.</p>}
       </header>
 
       {pendingClasses.length > 0 && (
@@ -128,7 +121,7 @@ export default function StudentClassesPage() {
       <section>
         <div className="mb-4 flex items-center gap-2"><BookOpen className="h-5 w-5 text-brand-700" /><h2 className="text-lg font-extrabold text-gray-900">Lớp đang tham gia</h2></div>
         {classesLoading ? <Spinner /> : loadError ? (
-          <div className="rounded-2xl border border-danger-200 bg-danger-50 p-5 text-sm text-danger-700">Không thể tải danh sách lớp. Vui lòng thử lại.</div>
+          <div className="rounded-2xl border border-danger-200 bg-danger-50 p-5 text-sm text-danger-700"><p>Chưa tải được danh sách lớp. Kiểm tra mạng rồi thử lại.</p><button type="button" onClick={() => void fetchMemberships()} className="mt-3 min-h-11 rounded-xl border border-danger-200 bg-white px-4 font-semibold">Thử lại</button></div>
         ) : activeClasses.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-gray-200 bg-white py-14 text-center">
             <GraduationCap className="mx-auto h-12 w-12 text-brand-400" />
@@ -139,7 +132,7 @@ export default function StudentClassesPage() {
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {activeClasses.map((cls, index) => (
               <Link key={cls.id} href={`/student/classes/${cls.id}`} className="group overflow-hidden rounded-[1.6rem] border border-gray-100 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
-                <div className={`relative min-h-32 bg-gradient-to-br ${CARD_THEMES[index % CARD_THEMES.length]} p-5 text-white`}>
+                <div className={`relative min-h-24 bg-gradient-to-br ${CARD_THEMES[index % CARD_THEMES.length]} p-5 text-white`}>
                   <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full border-[18px] border-white/10" />
                   <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/65">Lớp học</p>
                   <h3 className="mt-3 line-clamp-2 text-xl font-black leading-snug">{cls.name}</h3>

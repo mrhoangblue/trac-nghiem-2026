@@ -3,43 +3,19 @@
 import { Suspense, useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { db } from "@/lib/firebase";
 import AdminGuard from "@/components/AdminGuard";
 import ExamShareDialog from "@/components/ExamShareDialog";
 import { useAuth } from "@/lib/AuthContext";
 import { authedFetch, fetchExamSubmissionCounts } from "@/lib/staffApi";
 import { foldText } from "@/utils/examResultStats";
-import {
-  collection,
-  getDocs,
-  query,
-  orderBy,
-  where,
-  Timestamp,
-  QueryDocumentSnapshot,
-  DocumentData,
-} from "firebase/firestore";
+import type { StaffExamRow } from "@/utils/staffExamRow";
 import StateIcon from "@/components/StateIcon";
 import { BarChart3, Copy, Eye, Pencil, Share2, Trash2 } from "lucide-react";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface ExamRow {
-  id: string;
-  title: string;
-  createdAt: Timestamp | null;
-  part1Count: number;
-  part2Count: number;
-  part3Count: number;
-  questionCount: number;
+interface ExamRow extends StaffExamRow {
   submissionCount: number;
-  hasRawLatex: boolean;
-  authorEmail: string;
-  isShared: boolean;
-  isClonedFromShared: boolean;
-  gradeLevel?: string;
-  examType?: string;
-  maxRetries: number;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -56,9 +32,9 @@ function Spinner() {
   );
 }
 
-function formatDate(ts: Timestamp | null): string {
+function formatDate(ts: number | null): string {
   if (!ts) return "—";
-  return ts.toDate().toLocaleDateString("vi-VN", {
+  return new Date(ts).toLocaleDateString("vi-VN", {
     day: "2-digit", month: "2-digit", year: "numeric",
     hour: "2-digit", minute: "2-digit",
   });
@@ -84,68 +60,17 @@ function ExamListContent() {
 
   const userEmail = user?.email ?? "";
 
-  // Sort helper (avoids composite Firestore indexes)
-  const sortByCreatedAt = (docs: QueryDocumentSnapshot<DocumentData>[]) =>
-    [...docs].sort(
-      (a, b) =>
-        ((b.data().createdAt as Timestamp)?.toMillis() ?? 0) -
-        ((a.data().createdAt as Timestamp)?.toMillis() ?? 0)
-    );
-
   const fetchExams = useCallback(async () => {
     if (authLoading) return;
     setLoading(true);
     try {
-      let examDocs: QueryDocumentSnapshot<DocumentData>[] = [];
-
-      if (isAdmin) {
-        // Admin sees every exam
-        const snap = await getDocs(
-          query(collection(db, "exams"), orderBy("createdAt", "desc"))
-        );
-        examDocs = snap.docs;
-      } else if (isMod && userEmail) {
-        if (!tab || tab === "mine") {
-          // Only own exams — single-field where, no composite index needed
-          const snap = await getDocs(
-            query(collection(db, "exams"), where("authorEmail", "==", userEmail))
-          );
-          examDocs = sortByCreatedAt(snap.docs);
-        } else if (tab === "shared") {
-          // Others' shared exams + own clones (two single-field queries, merged)
-          const [sharedSnap, ownSnap] = await Promise.all([
-            getDocs(query(collection(db, "exams"), where("isShared", "==", true))),
-            getDocs(query(collection(db, "exams"), where("authorEmail", "==", userEmail))),
-          ]);
-          const seen = new Set(sharedSnap.docs.map((d) => d.id));
-          const merged = [...sharedSnap.docs];
-          ownSnap.docs.forEach((d) => { if (!seen.has(d.id)) merged.push(d); });
-          examDocs = sortByCreatedAt(merged);
-        }
-      }
-
+      const scope = isAdmin ? "all" : tab === "shared" ? "shared" : "own";
+      const response = isAdmin || (isMod && userEmail) ? await authedFetch(`/api/exams/mine?scope=${scope}`) : null;
+      if (response && !response.ok) throw new Error("LOAD_FAILED");
+      const list = response ? (await response.json() as { exams: StaffExamRow[] }).exams : [];
       // Số lượt làm lấy qua API; đề của giáo viên khác (tab chia sẻ) không có số liệu.
-      const counts = await fetchExamSubmissionCounts(examDocs.map((d) => d.id));
-      const rows: ExamRow[] = examDocs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            title: data.title ?? "Không có tên",
-            createdAt: data.createdAt ?? null,
-            part1Count: data.part1Count ?? 0,
-            part2Count: data.part2Count ?? 0,
-            part3Count: data.part3Count ?? 0,
-            questionCount: data.questionCount ?? 0,
-            submissionCount: counts[d.id] ?? 0,
-            hasRawLatex: Boolean(data.rawLatex || data.rawLatexSource),
-            authorEmail: data.authorEmail ?? "",
-            isShared: data.isShared ?? false,
-            isClonedFromShared: data.isClonedFromShared ?? false,
-            gradeLevel: data.gradeLevel,
-            examType: data.examType,
-            maxRetries: data.maxRetries ?? 1,
-          };
-      });
+      const counts = await fetchExamSubmissionCounts(list.map((exam) => exam.id));
+      const rows: ExamRow[] = list.map((exam) => ({ ...exam, submissionCount: counts[exam.id] ?? 0 }));
       setExams(rows);
       // Số bài chờ chấm tải sau, không chặn danh sách.
       void authedFetch("/api/staff/overview")
@@ -216,8 +141,8 @@ function ExamListContent() {
 
   // Can a mod edit this exam?
   const canEdit = (exam: ExamRow) => {
-    if (isAdmin) return exam.hasRawLatex;
-    if (isMod) return exam.hasRawLatex && (exam.authorEmail === userEmail || exam.isShared);
+    if (isAdmin) return exam.hasSource;
+    if (isMod) return exam.hasSource && (exam.authorEmail === userEmail || exam.isShared);
     return false;
   };
 
@@ -354,6 +279,7 @@ function ExamListContent() {
                   <th className="text-center px-3 py-3 font-semibold">P1</th>
                   <th className="text-center px-3 py-3 font-semibold">P2</th>
                   <th className="text-center px-3 py-3 font-semibold">P3</th>
+                  <th className="text-center px-3 py-3 font-semibold">P4</th>
                   <th className="text-center px-3 py-3 font-semibold">Nộp</th>
                   <th className="text-center px-3 py-3 font-semibold">Lượt</th>
                   <th className="text-center px-6 py-3 font-semibold">Hành động</th>
@@ -373,7 +299,7 @@ function ExamListContent() {
                             {pendingByExam[exam.id]} chờ chấm
                           </Link>
                         )}
-                        {!exam.hasRawLatex && (
+                        {!exam.hasSource && (
                           <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-600 font-medium" title="Đề cũ không thể sửa">
                             legacy
                           </span>
@@ -410,6 +336,9 @@ function ExamListContent() {
                     </td>
                     <td className="px-3 py-4 text-center">
                       <span className="bg-success-100 text-success-700 font-bold px-2 py-0.5 rounded-full text-xs">{exam.part3Count}</span>
+                    </td>
+                    <td className="px-3 py-4 text-center">
+                      <span className="bg-violet-100 text-violet-800 font-bold px-2 py-0.5 rounded-full text-xs">{exam.part4Count}</span>
                     </td>
                     <td className="px-3 py-4 text-center">
                       <span className="bg-brand-100 text-brand-700 font-bold px-2 py-0.5 rounded-full text-xs">{exam.submissionCount}</span>

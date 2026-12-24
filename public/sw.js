@@ -10,8 +10,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(title, {
     body: typeof data.body === "string" ? data.body : "",
     tag: typeof data.tag === "string" ? data.tag : undefined,
-    icon: "/thay-hoang-blue-avatar.png",
-    badge: "/thay-hoang-blue-avatar.png",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/badge-96.png",
     data: { url },
   }));
 });

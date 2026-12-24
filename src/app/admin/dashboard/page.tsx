@@ -2,23 +2,15 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { db } from "@/lib/firebase";
 import AdminGuard from "@/components/AdminGuard";
 import { authedFetch } from "@/lib/staffApi";
 import { useAuth } from "@/lib/AuthContext";
-import { collection, getDocs, orderBy, query, Timestamp } from "firebase/firestore";
+import type { StaffExamRow } from "@/utils/staffExamRow";
 import StateIcon from "@/components/StateIcon";
 import { ArrowRight, CalendarClock, CheckCircle2, ClipboardList, FileCheck2, GraduationCap, PenTool, Plus, TrendingDown, UserCheck, Users } from "lucide-react";
 import type { AttentionReason } from "@/utils/teacherInsights";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-interface ExamRow {
-  id: string;
-  title: string;
-  createdAt: Timestamp | null;
-  questionCount: number;
-}
-
 interface Overview {
   totals: { exams: number; submissions: number; students: number; classes: number; classStudents: number };
   perExam: Record<string, { submissions: number; students: number; pendingEssays: number; average: number | null }>;
@@ -44,9 +36,9 @@ interface Overview {
 const RECENT_EXAMS = 6;
 const number = (value: number) => value.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
 
-function formatDate(ts: Timestamp | null): string {
+function formatDate(ts: number | null): string {
   if (!ts) return "—";
-  return ts.toDate().toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return new Date(ts).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 function timeLeft(endMillis: number): string {
@@ -89,8 +81,8 @@ const REASON_TONE: Record<AttentionReason, string> = {
 
 // ── Dashboard Page ────────────────────────────────────────────────────────────
 export default function AdminDashboardPage() {
-  const { user, loading: authLoading } = useAuth();
-  const [exams, setExams] = useState<ExamRow[]>([]);
+  const { user, isAdmin, loading: authLoading } = useAuth();
+  const [exams, setExams] = useState<StaffExamRow[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -100,23 +92,16 @@ export default function AdminDashboardPage() {
     let cancelled = false;
     const load = async () => {
       try {
-        const [examSnap, response] = await Promise.all([
-          getDocs(query(collection(db, "exams"), orderBy("createdAt", "desc"))),
+        const [examResponse, response] = await Promise.all([
+          authedFetch(`/api/exams/mine?scope=${isAdmin ? "all" : "own"}`),
           authedFetch("/api/staff/overview"),
         ]);
         const payload = response.ok ? await response.json().catch(() => null) as Overview | null : null;
         if (cancelled) return;
         setOverview(payload);
         setFailed(!payload);
-        setExams(examSnap.docs.map((document) => {
-          const data = document.data();
-          return {
-            id: document.id,
-            title: data.title ?? "Không có tên",
-            createdAt: data.createdAt ?? null,
-            questionCount: data.questionCount ?? (Array.isArray(data.questions) ? data.questions.length : 0),
-          };
-        }));
+        if (!examResponse.ok) throw new Error("EXAM_LIST_FAILED");
+        setExams((await examResponse.json() as { exams: StaffExamRow[] }).exams);
       } catch (error) {
         console.error("Lỗi tải bảng điều khiển:", error);
         if (!cancelled) setFailed(true);
@@ -126,7 +111,7 @@ export default function AdminDashboardPage() {
     };
     void load();
     return () => { cancelled = true; };
-  }, [authLoading, user]);
+  }, [authLoading, user, isAdmin]);
 
   // Chỉ hiện đề người dùng có quyền xem kết quả (giáo viên: đề của mình).
   const myExams = overview ? exams.filter((exam) => overview.perExam[exam.id]) : exams;

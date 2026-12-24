@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Loader2, MessageSquareText } from "lucide-react";
@@ -10,12 +11,14 @@ import { useEssayPages } from "@/components/essay/useEssayPages";
 import { useAuth } from "@/lib/AuthContext";
 import type { EssayAnnotations, EssayFileView } from "@/utils/essayTypes";
 
+const MathText = dynamic(() => import("@/components/MathText"));
+
 interface Payload {
   assignment: { title: string; maxScore: number };
   current: {
     files: EssayFileView[];
     submittedAt: string | null;
-    grade: { score: number; comment: string; gradedAt: string | null } | null;
+    grade: { score: number; comment: string; gradedAt: string | null; byAi?: boolean } | null;
     annotations: EssayAnnotations | null;
   } | null;
 }
@@ -67,7 +70,8 @@ export default function StudentAssignmentResultPage() {
           {current.grade ? (
             <div className="mt-5 rounded-3xl border border-violet-200 bg-violet-50/70 p-5">
               <p className="font-display text-4xl font-extrabold tabular-nums text-violet-800">{fmt(current.grade.score)}<span className="text-lg font-bold text-violet-500"> / {fmt(assignment.maxScore)}</span></p>
-              {current.grade.comment && <p className="mt-3 flex items-start gap-2 text-sm leading-6 text-violet-950"><MessageSquareText size={17} className="mt-1 shrink-0" aria-hidden="true" /><span><b>Nhận xét của giáo viên:</b> {current.grade.comment}</span></p>}
+              {current.grade.comment && <p className="mt-3 flex items-start gap-2 text-sm leading-6 text-violet-950"><MessageSquareText size={17} className="mt-1 shrink-0" aria-hidden="true" /><span><b>{current.grade.byAi ? "Nhận xét của AI:" : "Nhận xét của giáo viên:"}</b> <MathText text={current.grade.comment} /></span></p>}
+              {current.grade.byAi && <p className="mt-3 text-xs leading-5 text-violet-900">Bài do AI chấm theo hướng dẫn của giáo viên. Nếu thấy chưa đúng, em nhắn giáo viên xem lại nhé.</p>}
             </div>
           ) : (
             <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">Giáo viên chưa công bố điểm cho bài này. Em sẽ nhận thông báo khi có điểm.</p>

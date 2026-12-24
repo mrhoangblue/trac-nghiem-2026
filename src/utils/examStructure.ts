@@ -193,3 +193,13 @@ export function partCountsFromDoc(data: Record<string, unknown>): PartCounts | n
   if (![counts.p1, counts.p2, counts.p3].every(Number.isFinite)) return null;
   return { p1: counts.p1, p2: counts.p2, p3: counts.p3, p4: Number.isFinite(counts.p4) ? counts.p4 : 0 };
 }
+
+/** Tổng điểm tối đa của đề; đề cũ thiếu cấu hình điểm được coi là thang 10. */
+export function examMaxScore(questions: Array<{ type: string }>, config: unknown): number {
+  const scoring = config as { part1TotalScore?: unknown; part3TotalScore?: unknown; part4TotalScore?: unknown } | null | undefined;
+  if (!scoring) return 10;
+  const count = (type: string) => questions.filter((question) => question.type === type).length;
+  const part = (type: string, value: unknown) => (count(type) > 0 ? Number(value ?? 0) || 0 : 0);
+  const total = part("multiple_choice", scoring.part1TotalScore) + count("true_false") + part("short_answer", scoring.part3TotalScore) + part("essay", scoring.part4TotalScore);
+  return total > 0 ? Math.round(total * 100) / 100 : 10;
+}

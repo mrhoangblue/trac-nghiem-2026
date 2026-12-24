@@ -6,6 +6,9 @@ import { CheckCircle2, Clock3, Hourglass, Loader2, Lock } from "lucide-react";
 import EssayUploadPanel from "@/components/essay/EssayUploadPanel";
 import type { EssayUploadState } from "@/utils/essayTypes";
 
+/** Máy chủ nhận ảnh trễ tối đa 90 giây sau hạn; hoàn tất sau mốc đó để không bỏ sót trang. */
+const AUTO_FINALIZE_DELAY_MS = 95_000;
+
 function formatRemaining(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
@@ -34,6 +37,8 @@ export default function EssayUploadStage({
   const [finalized, setFinalized] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
   const [fileCount, setFileCount] = useState(0);
+  const [autoGrade, setAutoGrade] = useState(false);
+  const [graded, setGraded] = useState(false);
   const remaining = deadlineMillis === null ? 0 : deadlineMillis - now;
   const open = !finalized && remaining > 0;
 
@@ -43,7 +48,40 @@ export default function EssayUploadStage({
     return () => window.clearInterval(timer);
   }, [open]);
 
+  const post = useCallback(async () => fetch(`/api/submissions/${encodeURIComponent(submissionId)}/essay`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${await getToken()}` },
+    body: JSON.stringify({ action: "finalize" }),
+  }), [getToken, submissionId]);
+
+  // Hết giờ mà chưa bấm "Hoàn tất": đợi ảnh đang tải dở vào hết rồi hoàn tất thay học sinh.
+  useEffect(() => {
+    if (open || finalized || deadlineMillis === null) return;
+    const timer = window.setTimeout(() => { void post().then((response) => { if (response.ok) setFinalized(true); }).catch(() => undefined); },
+      Math.max(0, deadlineMillis + AUTO_FINALIZE_DELAY_MS - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [open, finalized, deadlineMillis, post]);
+
+  // Đề AI chấm ngay: hỏi kết quả khoảng 4 phút rồi thôi, sau đó đã có thông báo và email.
+  useEffect(() => {
+    if (open || !autoGrade || graded) return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      tries += 1;
+      if (tries > 30) { window.clearInterval(timer); return; }
+      void (async () => {
+        const response = await fetch(`/api/submissions/${encodeURIComponent(submissionId)}/essay`, { headers: { Authorization: `Bearer ${await getToken()}` }, cache: "no-store" });
+        const state = response.ok ? await response.json() as EssayUploadState : null;
+        if (state?.gradingStatus === "graded") setGraded(true);
+      })().catch(() => undefined);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [open, autoGrade, graded, submissionId, getToken]);
+
   const handleState = useCallback((state: EssayUploadState) => {
+    setAutoGrade(state.autoGrade === true);
+    if (state.gradingStatus === "graded") setGraded(true);
     if (state.finalized || !state.uploadOpen) setFinalized(true);
   }, []);
 
@@ -51,11 +89,7 @@ export default function EssayUploadStage({
     if (fileCount === 0 && !window.confirm("Bạn chưa nộp trang nào cho phần tự luận. Vẫn hoàn tất?")) return;
     setFinalizing(true);
     try {
-      const response = await fetch(`/api/submissions/${encodeURIComponent(submissionId)}/essay`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await getToken()}` },
-        body: JSON.stringify({ action: "finalize" }),
-      });
+      const response = await post();
       if (!response.ok) throw new Error("FINALIZE_FAILED");
       setFinalized(true);
     } catch {
@@ -76,10 +110,12 @@ export default function EssayUploadStage({
             <p className="relative mt-1 text-sm text-white/85">{title}</p>
           </div>
           <div className="px-8 py-7">
-            <p className="font-display text-lg font-bold text-gray-900">Chờ giáo viên chấm phần tự luận</p>
-            <p className="mt-2 text-sm leading-6 text-gray-500">Điểm và bài chữa sẽ hiện trong <b className="text-gray-700">Lịch sử làm bài</b> khi giáo viên chấm xong toàn bộ.</p>
+            <div role="status">
+              <p className="font-display text-lg font-bold text-gray-900">{graded ? "Bài đã chấm xong" : autoGrade ? "AI đang chấm bài của em" : "Chờ giáo viên chấm phần tự luận"}</p>
+              <p className="mt-2 text-sm leading-6 text-gray-600">{graded ? "Em xem điểm và nhận xét từng câu ngay bây giờ được rồi." : autoGrade ? "Thường mất vài phút. Em có thể đóng trang này, khi có điểm hệ thống sẽ báo qua app và email." : <>Điểm và bài chữa sẽ hiện trong <b className="text-gray-700">Kết quả của em</b> khi giáo viên chấm xong toàn bộ.</>}</p>
+            </div>
             <div className="mt-6 grid gap-2 sm:grid-cols-2">
-              <Link href="/student/history" className="edu-btn inline-flex min-h-12 items-center justify-center rounded-2xl px-4 text-sm font-semibold text-white">Lịch sử làm bài</Link>
+              <Link href={graded ? `/student/review/${submissionId}` : "/student/history"} className="edu-btn inline-flex min-h-12 items-center justify-center rounded-2xl px-4 text-sm font-semibold text-white">{graded ? "Xem điểm" : "Kết quả của em"}</Link>
               <Link href="/" className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-gray-200 px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50">Về trang chủ</Link>
             </div>
           </div>

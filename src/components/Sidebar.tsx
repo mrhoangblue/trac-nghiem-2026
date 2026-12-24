@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   ChevronRight, CirclePlus, FileStack, Gauge,
   GraduationCap, History, Home, LibraryBig, School, Settings2, ShieldCheck, Sparkles,
-  Target, UserRound, UsersRound, PanelLeftClose, PanelLeftOpen,
+  Smartphone, Target, UserRound, UsersRound, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentMode } from "@/lib/StudentModeContext";
@@ -160,10 +160,11 @@ export default function Sidebar() {
         ) : (
           <>
             <SectionLabel collapsed={collapsed}>Học tập</SectionLabel>
-            <SideLink collapsed={collapsed} href="/" icon={Home} tone="indigo" active={pathname === "/"}>Trang chủ & kho đề</SideLink>
+            <SideLink collapsed={collapsed} href="/" icon={Home} tone="indigo" active={pathname === "/"}>Hôm nay & kho đề</SideLink>
             <SideLink collapsed={collapsed} href="/student/classes" icon={GraduationCap} tone="sky" active={pathname.startsWith("/student/classes")}>Lớp học của tôi</SideLink>
-            <SideLink collapsed={collapsed} href="/student/history" icon={History} tone="violet" active={pathname === "/student/history"}>Lịch sử làm bài</SideLink>
+            <SideLink collapsed={collapsed} href="/student/history" icon={History} tone="violet" active={pathname === "/student/history"}>Kết quả của em</SideLink>
             <SideLink collapsed={collapsed} href="/tai-khoan" icon={UserRound} tone="amber" active={pathname === "/tai-khoan"}>Tài khoản & cài đặt</SideLink>
+            <SideLink collapsed={collapsed} href="/cai-app" icon={Smartphone} tone="emerald" active={pathname === "/cai-app"}>Cài app vào máy</SideLink>
 
             <SectionLabel collapsed={collapsed}>Ôn luyện theo khối</SectionLabel>
             {GRADE_LEVELS.map((grade) => {

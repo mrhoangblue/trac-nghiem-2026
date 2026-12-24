@@ -107,6 +107,7 @@ export default function EditExamPage() {
   const [endTime, setEndTime] = useState("");
   const [answerRelease, setAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
   const [warnEarlySubmit, setWarnEarlySubmit] = useState(false);
+  const [aiAutoGrade, setAiAutoGrade] = useState(false);
   const [savedAnswerRelease, setSavedAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
   const [answersPublished, setAnswersPublished] = useState(false);
   const [publishingAnswers, setPublishingAnswers] = useState(false);
@@ -149,6 +150,7 @@ export default function EditExamPage() {
         const releaseMode = isAnswerReleaseMode(data.answerRelease) ? data.answerRelease : data.endTime ? "after_close" : "on_submit";
         setAnswerRelease(releaseMode);
         setWarnEarlySubmit(data.warnEarlySubmit === true);
+        setAiAutoGrade(data.aiAutoGrade === true);
         setSavedAnswerRelease(releaseMode);
         setAnswersPublished(Boolean(data.answersPublishedAt));
         setHasPassword(Boolean(data.requiresPassword));
@@ -225,11 +227,12 @@ export default function EditExamPage() {
   }, [targetType, user?.uid, myClasses.length]);
 
   // ── Compile preview ───────────────────────────────────────────────────────
-  const handlePreview = () => {
-    if (!examTitle.trim()) { alert("Vui lòng nhập tên bài thi!"); return; }
-    if (!smartInput.trim()) { alert("Vui lòng nhập nội dung LaTeX của đề."); return; }
+  const handlePreview = (source?: string) => {
+    const latex = source ?? smartInput;
+    if (source === undefined && !examTitle.trim()) { alert("Vui lòng nhập tên bài thi!"); return; }
+    if (!latex.trim()) { alert("Vui lòng nhập nội dung LaTeX của đề."); return; }
     try {
-      const classified = smartParseLatex(smartInput, { essay: true });
+      const classified = smartParseLatex(latex, { essay: true });
       setPart1(classified.part1);
       setPart2(classified.part2);
       setPart3(classified.part3);
@@ -244,7 +247,7 @@ export default function EditExamPage() {
       ]);
       setPreviewData({ title: examTitle, questions: all });
       const missingAnswers = getMissingShortAnswerQuestionNumbers(all);
-      if (missingAnswers.length > 0) {
+      if (source === undefined && missingAnswers.length > 0) {
         alert(`Cảnh báo: câu ${missingAnswers.join(", ")} chưa có đáp án trả lời ngắn. Hệ thống sẽ không cho cập nhật nội dung cho đến khi bổ sung đáp án.`);
       }
     } catch (err) {
@@ -325,6 +328,7 @@ export default function EditExamPage() {
           endTime: toStoredDateTime(endTime),
           answerRelease,
           warnEarlySubmit,
+          aiAutoGrade,
           maxRetries: Number(maxRetries),
           versioning: normalizeVersioning(versioning),
           gradeLevel,
@@ -463,6 +467,7 @@ export default function EditExamPage() {
         endTime: toStoredDateTime(endTime),
         answerRelease,
         warnEarlySubmit,
+        aiAutoGrade,
         rawLatex: { part1, part2, part3, ...(hasEssayPart(structure) ? { part4 } : {}) },
         tikzProcessed: processed.tikzProcessed,
         tikzImageCount: processed.convertedCount,
@@ -647,6 +652,8 @@ export default function EditExamPage() {
                 onAnswerRelease={setAnswerRelease}
                 warnEarlySubmit={warnEarlySubmit}
                 onWarnEarlySubmit={setWarnEarlySubmit}
+                aiAutoGrade={aiAutoGrade}
+                onAiAutoGrade={setAiAutoGrade}
                 onEndTime={setEndTime}
                 scoring={scoringView}
                 onScoring={setScoringConfig}

@@ -1,289 +1,156 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { auth } from "@/lib/firebase";
-import { onAuthStateChanged, User } from "firebase/auth";
-import { formatDateTime } from "@/utils/examTypes";
+import { ChevronRight, GraduationCap, Hourglass, RotateCcw, Sparkles } from "lucide-react";
 import StateIcon from "@/components/StateIcon";
-import { FileCheck2, GraduationCap, Hourglass, TrendingUp, Trophy } from "lucide-react";
+import { useAuth } from "@/lib/AuthContext";
+import { readView, writeView } from "@/lib/viewCache";
+import { formatDateTime } from "@/utils/examTypes";
 
 interface Submission {
   id: string;
   examId: string;
   examTitle: string;
   submittedAt: string | null;
-  scores: {
-    total: number;
-    p1: number | null;
-    p2: number | null;
-    p3: number | null;
-    /** Phần IV tự luận; null khi chưa chấm. */
-    p4?: number | null;
-  };
-  /** "pending": bài tự luận chờ giáo viên chấm, chưa công bố điểm. */
+  scores: { total: number; p1: number | null; p2: number | null; p3: number | null; p4?: number | null };
+  /** "pending": phần tự luận chưa chấm, chưa công bố điểm. */
   gradingStatus?: "pending" | "graded" | null;
-  /** True when submitted by a teacher in student-preview mode */
+  /** Đề bật AI chấm ngay và bài đang trong hàng chờ. */
+  aiGrading?: boolean;
   isTeacherPreview?: boolean;
 }
 
-function Spinner() {
+const fmt = (value: number) => value.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
+const PARTS = [["p1", "Phần I"], ["p2", "Phần II"], ["p3", "Phần III"], ["p4", "Phần IV"]] as const;
+type Filter = "all" | "pending" | "scored";
+
+function Skeleton() {
   return (
-    <div className="flex flex-col items-center justify-center py-20 gap-4">
-      <div className="relative w-10 h-10">
-        <div className="absolute inset-0 rounded-full border-4 border-brand-100" />
-        <div className="absolute inset-0 rounded-full border-4 border-brand-500 border-t-transparent animate-spin" />
-      </div>
-      <p className="text-gray-500 text-sm animate-pulse">Đang tải lịch sử bài làm…</p>
+    <div role="status" className="space-y-3">
+      <span className="sr-only">Đang tải kết quả…</span>
+      {[0, 1, 2, 3].map((item) => <div key={item} aria-hidden="true" className="h-24 rounded-3xl bg-white motion-safe:animate-pulse" />)}
     </div>
   );
 }
 
-function ScoreBadge({ score }: { score: number }) {
-  const color =
-    score >= 8
-      ? "bg-success-100 text-success-700 border-success-200"
-      : score >= 5
-      ? "bg-amber-100 text-amber-700 border-amber-200"
-      : "bg-danger-100 text-danger-600 border-danger-200";
-  return (
-    <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-extrabold border ${color}`}>
-      {score}/10
-    </span>
-  );
-}
-
 export default function StudentHistoryPage() {
-  const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const hasEssay = submissions.some((submission) => submission.gradingStatus);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { user, loading: authLoading } = useAuth();
+  const [submissions, setSubmissions] = useState<Submission[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
 
-  // Lắng nghe trạng thái đăng nhập
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setUser(u);
-      setAuthLoading(false);
-    });
-    return unsub;
-  }, []);
-
-  // Fetch submissions khi biết user
-  useEffect(() => {
-    if (!user?.email) return;
-
-    const fetchSubmissions = async () => {
-      setLoading(true);
-      try {
-        const response = await fetch("/api/submissions/history", {
-          cache: "no-store",
-          headers: { Authorization: `Bearer ${await user.getIdToken()}` },
-        });
-        if (!response.ok) throw new Error("HISTORY_LOAD_FAILED");
-        const { submissions: items } = await response.json() as { submissions: Submission[] };
-        setSubmissions(items);
-      } catch (err) {
-        console.error(err);
-        setError("Không thể tải lịch sử. Vui lòng thử lại sau.");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    queueMicrotask(() => void fetchSubmissions());
+  const load = useCallback(async () => {
+    if (!user) return;
+    setFailed(false);
+    try {
+      const response = await fetch("/api/submissions/history", { cache: "no-store", headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
+      if (!response.ok) throw new Error("HISTORY_LOAD_FAILED");
+      const payload = await response.json() as { submissions: Submission[] };
+      setSubmissions(payload.submissions);
+      writeView(user.uid, "history", payload.submissions);
+    } catch (error) {
+      console.error(error);
+      setFailed(true);
+    }
   }, [user]);
 
-  // ── Chưa đăng nhập ────────────────────────────────────────────────────────
-  if (authLoading) return <Spinner />;
+  useEffect(() => {
+    if (!user) return;
+    queueMicrotask(() => {
+      const cached = readView<Submission[]>(user.uid, "history");
+      if (cached) setSubmissions(cached);
+      void load();
+    });
+  }, [user, load]);
 
-  if (!user) {
+  const items = useMemo(() => submissions ?? [], [submissions]);
+  const pendingCount = items.filter((item) => item.gradingStatus === "pending").length;
+  const visible = items.filter((item) => filter === "all" || (filter === "pending") === (item.gradingStatus === "pending"));
+  // Lần làm trước của cùng đề, để em thấy mình lên hay xuống. Danh sách đã xếp mới nhất trước.
+  const previous = useMemo(() => {
+    const result = new Map<string, number>();
+    const newer = new Map<string, string>();
+    for (const item of items) {
+      if (item.gradingStatus === "pending" || item.isTeacherPreview) continue;
+      const later = newer.get(item.examId);
+      if (later) result.set(later, item.scores.total);
+      newer.set(item.examId, item.id);
+    }
+    return result;
+  }, [items]);
+
+  if (!authLoading && !user) {
     return (
-      <div className="max-w-md mx-auto px-4 py-24 text-center">
+      <div className="mx-auto max-w-md px-4 py-24 text-center">
         <StateIcon icon="lock" className="mb-6" />
-        <h2 className="text-2xl font-extrabold text-gray-800 mb-3">Cần đăng nhập</h2>
-        <p className="text-gray-500 mb-8">
-          Vui lòng đăng nhập để xem lịch sử bài làm của bạn.
-        </p>
-        <Link
-          href="/"
-          className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition-colors"
-        >
-          Về trang chủ
-        </Link>
+        <h1 className="mb-3 text-2xl font-extrabold text-gray-800">Cần đăng nhập</h1>
+        <p className="mb-8 text-gray-600">Đăng nhập để xem kết quả các bài em đã làm.</p>
+        <Link href="/" className="edu-btn inline-flex min-h-12 items-center rounded-xl px-8 font-semibold text-white">Về trang chủ</Link>
       </div>
     );
   }
 
   return (
-    <div className="workspace-page max-w-4xl mx-auto px-4 py-8 sm:py-10 w-full space-y-8">
-      {/* Header */}
-      <div className="workspace-header flex items-center gap-4">
-        {user.photoURL && (
-          <img
-            src={user.photoURL}
-            alt={user.displayName ?? "Avatar"}
-            width={48}
-            height={48}
-            className="w-12 h-12 rounded-full border-2 border-brand-200"
-            referrerPolicy="no-referrer"
-          />
-        )}
-        <div>
-          <h1 className="text-2xl font-extrabold text-gray-900">
-            Lịch sử làm bài
-          </h1>
-          <p className="text-gray-500 text-sm mt-0.5">{user.displayName} · {user.email}</p>
-        </div>
-      </div>
+    <div className="workspace-page mx-auto w-full max-w-3xl space-y-5 px-4 py-6 sm:py-10">
+      <header>
+        <h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Kết quả của em</h1>
+        {submissions && items.length > 0 && <p className="mt-1 text-base text-gray-600">{items.length} bài đã nộp{pendingCount ? `, ${pendingCount} bài đang chờ chấm` : ""}. Bấm vào bài để xem lời giải.</p>}
+      </header>
 
-      {loading ? (
-        <Spinner />
-      ) : error ? (
-        <div className="text-center py-16">
-          <StateIcon icon="alert" tone="danger" className="mb-4" />
-          <p className="text-danger-500 font-medium">{error}</p>
+      {failed && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger-200 bg-danger-50 p-4">
+          <p className="text-sm font-semibold text-danger-700">{submissions ? "Chưa cập nhật được, đang hiện kết quả lần mở trước." : "Chưa tải được kết quả. Kiểm tra mạng rồi thử lại."}</p>
+          <button type="button" onClick={() => void load()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-danger-200 bg-white px-4 text-sm font-semibold text-danger-700"><RotateCcw size={16} aria-hidden="true" />Thử lại</button>
         </div>
-      ) : submissions.length === 0 ? (
-        <div className="text-center py-20 bg-white rounded-3xl border border-gray-100 shadow-sm">
+      )}
+
+      {!submissions ? (!failed && <Skeleton />) : items.length === 0 ? (
+        <div className="rounded-3xl border border-gray-200 bg-white px-6 py-14 text-center shadow-[var(--shadow-soft)]">
           <StateIcon icon="inbox" className="mb-4" />
-          <h2 className="text-xl font-bold text-gray-800 mb-2">Chưa có bài nào</h2>
-          <p className="text-gray-500 mb-8">Bạn chưa nộp bài thi nào. Hãy làm một bài ngay!</p>
-          <Link
-            href="/"
-            className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition-colors"
-          >
-            Chọn bài thi
-          </Link>
+          <h2 className="text-xl font-bold text-gray-900">Em chưa nộp bài nào</h2>
+          <p className="mb-6 mt-2 text-gray-600">Làm thử một đề, điểm và lời giải sẽ nằm ở đây.</p>
+          <Link href="/" className="edu-btn inline-flex min-h-12 items-center rounded-xl px-6 text-sm font-semibold text-white">Chọn bài để làm</Link>
         </div>
       ) : (
         <>
-          {/* Tổng kết nhanh — only counts real (non-preview) submissions */}
-          {(() => {
-            // Bài chờ chấm tự luận chưa có điểm chính thức nên không tính vào thống kê.
-            const real = submissions.filter((s) => !s.isTeacherPreview && s.gradingStatus !== "pending");
-            const preview = submissions.filter((s) => s.isTeacherPreview);
-            return (
-              <>
-                <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  {[
-                    { label: "Bài đã nộp", value: submissions.filter((s) => !s.isTeacherPreview).length, Icon: FileCheck2, gradient: "from-indigo-500 to-violet-500", shadow: "shadow-indigo-500/30" },
-                    { label: "Điểm cao nhất", value: real.length > 0 ? Math.max(...real.map((s) => s.scores.total)) : "—", Icon: Trophy, gradient: "from-amber-400 to-orange-500", shadow: "shadow-orange-500/30" },
-                    { label: "Điểm trung bình", value: real.length > 0 ? (real.reduce((sum, s) => sum + s.scores.total, 0) / real.length).toFixed(1) : "—", Icon: TrendingUp, gradient: "from-emerald-400 to-teal-500", shadow: "shadow-emerald-500/30" },
-                  ].map(({ label, value, Icon, gradient, shadow }) => (
-                    <div key={label} className="flex items-center gap-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:shadow-[var(--shadow-lift)]">
-                      <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-lg ${gradient} ${shadow}`}><Icon size={22} aria-hidden="true" /></span>
-                      <div>
-                        <p className="font-display text-3xl font-extrabold leading-none text-gray-900">{value}</p>
-                        <p className="mt-1.5 text-sm text-gray-500">{label}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                {preview.length > 0 && (
-                  <div className="flex items-center gap-2 mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold">
-                    <GraduationCap size={16} className="shrink-0" aria-hidden="true" />
-                    <span>Có {preview.length} bài làm từ <strong>Chế độ học sinh</strong> (được đánh dấu &ldquo;Xem trước&rdquo;) — chỉ giáo viên/admin thấy.</span>
-                  </div>
-                )}
-              </>
-            );
-          })()}
-
-          {/* Bảng lịch sử */}
-          <div className="workspace-surface bg-white rounded-2xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-sm">
-                <thead>
-                  <tr className="bg-gray-50 border-b border-gray-100">
-                    <th className="text-left px-6 py-4 font-bold text-gray-600">Bài thi</th>
-                    <th className="text-center px-4 py-4 font-bold text-gray-600 whitespace-nowrap">
-                      Thời gian nộp
-                    </th>
-                    <th className="text-center px-4 py-4 font-bold text-brand-600 whitespace-nowrap">
-                      P1
-                    </th>
-                    <th className="text-center px-4 py-4 font-bold text-amber-600 whitespace-nowrap">
-                      P2
-                    </th>
-                    <th className="text-center px-4 py-4 font-bold text-success-600 whitespace-nowrap">
-                      P3
-                    </th>
-                    {hasEssay && (
-                      <th className="text-center px-4 py-4 font-bold text-violet-600 whitespace-nowrap">
-                        P4
-                      </th>
-                    )}
-                    <th className="text-center px-4 py-4 font-bold text-gray-700 whitespace-nowrap">
-                      Tổng
-                    </th>
-                    <th className="px-4 py-4" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {submissions.map((sub, i) => (
-                    <tr
-                      key={sub.id}
-                      className={`border-t border-gray-50 hover:bg-gray-50/60 transition-colors ${
-                        i % 2 === 0 ? "bg-white" : "bg-gray-50/30"
-                      }`}
-                    >
-                      <td className="px-6 py-4">
-                        <p className="font-semibold text-gray-900 line-clamp-1">
-                          {sub.examTitle}
-                        </p>
-                        {sub.isTeacherPreview && (
-                          <span className="inline-flex items-center gap-1 mt-1 text-[10px] px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded-full font-bold">
-                            <GraduationCap size={11} aria-hidden="true" /> Xem trước
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-4 text-center text-gray-500 whitespace-nowrap">
-                        {formatDateTime(sub.submittedAt)}
-                      </td>
-                      {sub.gradingStatus === "pending" ? (
-                        <td colSpan={hasEssay ? 5 : 4} className="px-4 py-4 text-center">
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700 ring-1 ring-violet-200">
-                            <Hourglass size={13} aria-hidden="true" />Chờ giáo viên chấm tự luận
-                          </span>
-                        </td>
-                      ) : (
-                        <>
-                          <td className="px-4 py-4 text-center font-semibold text-brand-600">
-                            {sub.scores.p1 ?? "—"}
-                          </td>
-                          <td className="px-4 py-4 text-center font-semibold text-amber-600">
-                            {sub.scores.p2 ?? "—"}
-                          </td>
-                          <td className="px-4 py-4 text-center font-semibold text-success-600">
-                            {sub.scores.p3 ?? "—"}
-                          </td>
-                          {hasEssay && (
-                            <td className="px-4 py-4 text-center font-semibold text-violet-600">
-                              {sub.gradingStatus === "graded" ? sub.scores.p4 ?? "—" : "—"}
-                            </td>
-                          )}
-                          <td className="px-4 py-4 text-center">
-                            <ScoreBadge score={sub.scores.total} />
-                          </td>
-                        </>
-                      )}
-                      <td className="px-4 py-4 text-right">
-                        {/* Bài chờ chấm: trang xem lại tự đưa về màn hình nộp nếu giáo viên mở lại tự luận. */}
-                        <Link
-                          href={`/student/review/${sub.id}`}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-50 hover:bg-brand-100 text-brand-700 font-semibold rounded-lg text-xs transition-colors whitespace-nowrap"
-                        >
-                          {sub.gradingStatus === "pending" ? "Mở bài →" : "Xem lại →"}
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {pendingCount > 0 && pendingCount < items.length && (
+            <div role="group" aria-label="Lọc kết quả" className="inline-flex rounded-2xl border border-gray-200 bg-white p-1">
+              {([["all", "Tất cả"], ["pending", "Chờ chấm"], ["scored", "Có điểm"]] as const).map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`min-h-11 rounded-xl px-4 text-sm font-semibold transition ${filter === value ? "bg-indigo-600 text-white" : "text-gray-700 hover:bg-gray-100"}`}>{label}</button>
+              ))}
             </div>
-          </div>
+          )}
+          <ul className="space-y-3">
+            {visible.map((item) => {
+              const pending = item.gradingStatus === "pending";
+              const before = previous.get(item.id);
+              const change = before === undefined ? 0 : Math.round((item.scores.total - before) * 100) / 100;
+              const parts = PARTS.filter(([key]) => typeof item.scores[key] === "number");
+              return (
+                <li key={item.id}>
+                  {/* Bài chờ chấm: trang xem lại tự đưa về màn nộp ảnh nếu giáo viên mở lại tự luận. */}
+                  <Link href={`/student/review/${item.id}`} className="flex items-center gap-4 rounded-3xl border border-gray-200 bg-white p-4 shadow-[var(--shadow-soft)] transition hover:border-indigo-200 hover:shadow-[var(--shadow-lift)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:p-5">
+                    <span className={`grid h-14 w-16 shrink-0 place-items-center rounded-2xl ${pending ? "bg-violet-50 text-violet-700" : "bg-indigo-50 text-indigo-800"}`}>
+                      {pending ? (item.aiGrading ? <Sparkles size={22} aria-hidden="true" /> : <Hourglass size={22} aria-hidden="true" />) : <span className="font-display text-xl font-extrabold tabular-nums"><span className="sr-only">Điểm </span>{fmt(item.scores.total)}</span>}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 text-[15px] font-bold leading-5 text-gray-900">{item.examTitle}</span>
+                      <span className="mt-1 block text-xs text-gray-600">{formatDateTime(item.submittedAt)}</span>
+                      {pending ? (
+                        <span className="mt-1 block text-xs font-semibold text-violet-700">{item.aiGrading ? "AI đang chấm tự luận" : "Chờ giáo viên chấm tự luận"}</span>
+                      ) : parts.length > 1 && (
+                        <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-gray-600">{parts.map(([key, label]) => <span key={key}>{label}: <b className="tabular-nums text-gray-900">{fmt(item.scores[key] as number)}</b></span>)}</span>
+                      )}
+                      {change !== 0 && <span className={`mt-1 block text-xs font-semibold ${change > 0 ? "text-emerald-700" : "text-gray-600"}`}>{change > 0 ? `Tăng ${fmt(change)} điểm so với lần trước` : `Lần trước được ${fmt(before!)} điểm`}</span>}
+                      {item.isTeacherPreview && <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"><GraduationCap size={12} aria-hidden="true" />Bài làm thử của giáo viên</span>}
+                    </span>
+                    <ChevronRight size={20} className="shrink-0 text-gray-400" aria-hidden="true" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </>
       )}
     </div>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, BellRing, CheckCheck } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
+import { usePush } from "@/lib/usePush";
 
 interface NotificationItem {
   id: string;
@@ -33,24 +34,13 @@ function ago(iso: string | null): string {
   return `${Math.round(minutes / 1440)} ngày trước`;
 }
 
-function keyBytes(base64: string): Uint8Array<ArrayBuffer> {
-  const raw = atob((base64 + "=".repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
-  const bytes = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index);
-  return bytes;
-}
-
-const pushSupported = () => typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-
 /** Chuông thông báo trên thanh đầu trang: danh sách trong web và nút bật thông báo đẩy. */
 export default function NotificationBell() {
   const { user } = useAuth();
   const router = useRouter();
   const [feed, setFeed] = useState<Feed | null>(null);
   const [open, setOpen] = useState(false);
-  const [push, setPush] = useState<"unknown" | "on" | "off" | "blocked" | "unsupported">("unknown");
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pushHint, setPushHint] = useState("");
+  const { state: push, busy: pushBusy, hint: pushHint, enable: enablePush, disable: disablePush } = usePush();
   const box = useRef<HTMLDivElement>(null);
 
   const call = useCallback(async (url: string, init: RequestInit = {}) => {
@@ -73,20 +63,6 @@ export default function NotificationBell() {
     return () => { window.clearTimeout(first); window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
   }, [refresh, user]);
 
-  // Trạng thái thông báo đẩy của trình duyệt này.
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    void (async () => {
-      if (!pushSupported()) { setPush("unsupported"); return; }
-      if (Notification.permission === "denied") { setPush("blocked"); return; }
-      const registration = await navigator.serviceWorker.getRegistration("/sw.js").catch(() => undefined);
-      const subscription = await registration?.pushManager.getSubscription().catch(() => null);
-      if (!cancelled) setPush(subscription && Notification.permission === "granted" ? "on" : "off");
-    })();
-    return () => { cancelled = true; };
-  }, [user]);
-
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent | KeyboardEvent) => {
@@ -96,42 +72,6 @@ export default function NotificationBell() {
     document.addEventListener("keydown", close);
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
   }, [open]);
-
-  const enablePush = async () => {
-    if (!feed?.vapidPublicKey || !pushSupported()) return;
-    setPushBusy(true);
-    setPushHint("");
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") { setPush(permission === "denied" ? "blocked" : "off"); return; }
-      const registration = await navigator.serviceWorker.register("/sw.js");
-      await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription()
-        ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(feed.vapidPublicKey) });
-      const saved = await call("/api/notifications/push", { method: "POST", body: JSON.stringify(subscription.toJSON()) });
-      if (!saved) throw new Error("SAVE_FAILED");
-      setPush("on");
-    } catch {
-      setPushHint("Chưa bật được thông báo đẩy trên trình duyệt này. Trên iPhone, hãy thêm trang vào Màn hình chính rồi thử lại.");
-    } finally {
-      setPushBusy(false);
-    }
-  };
-
-  const disablePush = async () => {
-    setPushBusy(true);
-    try {
-      const registration = await navigator.serviceWorker.getRegistration("/sw.js");
-      const subscription = await registration?.pushManager.getSubscription();
-      if (subscription) {
-        await call("/api/notifications/push", { method: "DELETE", body: JSON.stringify({ endpoint: subscription.endpoint }) });
-        await subscription.unsubscribe();
-      }
-      setPush("off");
-    } finally {
-      setPushBusy(false);
-    }
-  };
 
   const markAll = async () => {
     setFeed((state) => state ? { ...state, unread: 0, items: state.items.map((item) => ({ ...item, read: true })) } : state);
@@ -154,7 +94,7 @@ export default function NotificationBell() {
     <div ref={box} className="relative">
       <button type="button" onClick={() => setOpen((value) => !value)} aria-haspopup="dialog" aria-expanded={open}
         aria-label={unread ? `Thông báo, ${unread} chưa đọc` : "Thông báo"}
-        className="relative flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 bg-white/80 text-gray-600 shadow-sm transition hover:bg-brand-50 hover:text-brand-700">
+        className="relative flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white/80 text-gray-600 shadow-sm transition hover:bg-brand-50 hover:text-brand-700">
         <Bell size={18} aria-hidden="true" />
         {unread > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-600 px-1 text-[11px] font-bold tabular-nums text-white ring-2 ring-white">{unread > 9 ? "9+" : unread}</span>}
       </button>
@@ -174,7 +114,7 @@ export default function NotificationBell() {
                 <div className="flex items-center justify-between gap-3">
                   <p className="flex items-center gap-1.5"><BellRing size={14} className="shrink-0" aria-hidden="true" />{push === "on" ? "Thiết bị này đang nhận thông báo đẩy." : "Nhận thông báo cả khi không mở trang."}</p>
                   <button type="button" disabled={pushBusy} onClick={() => void (push === "on" ? disablePush() : enablePush())}
-                    className={`shrink-0 rounded-full px-3 py-1.5 font-semibold transition disabled:opacity-50 ${push === "on" ? "border border-gray-200 bg-white text-gray-700 hover:bg-gray-100" : "bg-brand-600 text-white hover:bg-brand-700"}`}>
+                    className={`min-h-11 shrink-0 rounded-full px-4 font-semibold transition disabled:opacity-50 ${push === "on" ? "border border-gray-200 bg-white text-gray-700 hover:bg-gray-100" : "bg-brand-600 text-white hover:bg-brand-700"}`}>
                     {push === "on" ? "Tắt" : "Bật"}
                   </button>
                 </div>

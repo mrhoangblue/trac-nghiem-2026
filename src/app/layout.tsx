@@ -1,11 +1,12 @@
 import { SITE_URL } from "@/lib/seo";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, Plus_Jakarta_Sans, Geist_Mono, STIX_Two_Text } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 import "katex/dist/katex.min.css";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import MobileTabBar from "@/components/student/MobileTabBar";
 import Sidebar from "@/components/Sidebar";
 import ChromeOnly from "@/components/ChromeOnly";
 import BrowserWarning from "@/components/BrowserWarning";
@@ -44,8 +45,14 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: "Học Toán THPT cùng Thầy Hoàng Blue", template: "%s | Thầy Hoàng Blue" },
   description: "Học Toán lớp 10, 11, 12 cùng Thầy Hoàng Blue. Luyện đề, học theo lớp, xem lời giải và theo dõi tiến bộ để chuẩn bị cho kỳ thi tốt nghiệp THPT.",
+  applicationName: "Toán Thầy Hoàng Blue",
+  appleWebApp: { capable: true, title: "Toán Thầy Hoàng", statusBarStyle: "default" },
+  icons: { icon: "/favicon.ico", apple: "/icons/apple-touch-icon.png" },
+  formatDetection: { telephone: false },
   openGraph: { siteName: "Toán Thầy Hoàng Blue", locale: "vi_VN", type: "website", title: "Học Toán THPT cùng Thầy Hoàng Blue", description: "Luyện đề, học theo lớp và theo dõi tiến bộ môn Toán THPT." },
 };
+
+export const viewport: Viewport = { themeColor: "#4F46E5", viewportFit: "cover" };
 
 export default function RootLayout({
   children,
@@ -71,6 +78,7 @@ export default function RootLayout({
             </main>
           </div>
           <ChromeOnly><Footer /></ChromeOnly>
+          <MobileTabBar />
           <DevPanel />
           </StudentModeProvider>
         </AuthProvider>

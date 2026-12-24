@@ -16,6 +16,8 @@ import ExplanationRenderer from "@/components/ExplanationRenderer";
 import EssayAnnotator, { type AnnotationTool } from "@/components/essay/EssayAnnotator";
 import { useEssayPages } from "@/components/essay/useEssayPages";
 import { db } from "@/lib/firebase";
+import Switch from "@/components/Switch";
+import { HOLD_REASON_TEXT, type HoldReason } from "@/utils/autoGradeDecision";
 import { useAuth } from "@/lib/AuthContext";
 import type { ParsedQuestion } from "@/utils/latexParser";
 import { processLatexText } from "@/utils/textProcessor";
@@ -37,6 +39,8 @@ interface ListItem {
   gradingStatus: "pending" | "graded" | null;
   essayFileCount: number;
   isTeacherPreview: boolean;
+  gradedByAi?: boolean;
+  autoGradePending?: boolean;
   scores: { total?: number; p4?: number | null };
 }
 
@@ -89,6 +93,8 @@ function GradeWorkspace() {
   const [saving, setSaving] = useState<"draft" | "final" | null>(null);
   const [notice, setNotice] = useState("");
   const [ai, setAi] = useState<{ id: string; result: AiGradingResult | null; configured: boolean } | null>(null);
+  const [autoMode, setAutoMode] = useState<{ on: boolean; available: boolean; saving: boolean }>({ on: false, available: false, saving: false });
+  const [heldReasons, setHeldReasons] = useState<HoldReason[]>([]);
   const [aiBusy, setAiBusy] = useState<"one" | "all" | null>(null);
   const [aiProgress, setAiProgress] = useState("");
   const [filter, setFilter] = useState<"all" | "pending">("all");
@@ -113,8 +119,9 @@ function GradeWorkspace() {
       headers: { Authorization: `Bearer ${await user.getIdToken()}` },
       cache: "no-store",
     });
-    const payload = await response.json().catch(() => null) as { submissions?: ListItem[]; error?: string } | null;
+    const payload = await response.json().catch(() => null) as { submissions?: ListItem[]; aiAutoGrade?: boolean; aiConfigured?: boolean; error?: string } | null;
     if (!response.ok) throw new Error(payload?.error ?? "LOAD_FAILED");
+    setAutoMode({ on: payload?.aiAutoGrade === true, available: payload?.aiConfigured === true, saving: false });
     const items = (payload?.submissions ?? [])
       .filter((item) => item.gradingStatus)
       .sort((a, b) => (a.gradingStatus === b.gradingStatus ? (a.submittedAtMillis ?? 0) - (b.submittedAtMillis ?? 0) : a.gradingStatus === "pending" ? -1 : 1));
@@ -147,7 +154,7 @@ function GradeWorkspace() {
 
   // Ghi điểm/nhận xét AI vào phiếu chấm. overwrite=false: chỉ điền ô còn trống.
   const fillFromAi = useCallback((result: AiGradingResult, overwrite: boolean, onlyQuestionId?: number, markDirty = true) => {
-    const picked = result.questions.filter((item) => onlyQuestionId === undefined || item.questionId === onlyQuestionId);
+    const picked = result.questions.filter((item) => onlyQuestionId === undefined ? !item.unreadable : item.questionId === onlyQuestionId);
     setScores((state) => {
       const next = { ...state };
       picked.forEach((item) => { if (overwrite || next[item.questionId] === undefined || next[item.questionId] === "") next[item.questionId] = String(item.score); });
@@ -192,6 +199,25 @@ function GradeWorkspace() {
     if (!response.ok || !payload?.result) throw new Error(payload?.error ?? "AI_GRADE_FAILED");
     return payload.result;
   }, [user]);
+
+  const toggleAutoMode = async () => {
+    if (!user || autoMode.saving) return;
+    const enabled = !autoMode.on;
+    if (enabled && !window.confirm("Từ bài nộp tiếp theo, AI chấm xong sẽ công bố điểm ngay cho học sinh, không chờ thầy cô duyệt. Bật?")) return;
+    setAutoMode((state) => ({ ...state, saving: true }));
+    try {
+      const response = await fetch(`/api/exams/${encodeURIComponent(examId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken()}` },
+        body: JSON.stringify({ mode: "ai_auto_grade", enabled }),
+      });
+      if (!response.ok) throw new Error("SAVE_FAILED");
+      setAutoMode((state) => ({ ...state, on: enabled, saving: false }));
+    } catch {
+      setAutoMode((state) => ({ ...state, saving: false }));
+      setNotice("Chưa đổi được chế độ chấm, kiểm tra mạng rồi thử lại.");
+    }
+  };
 
   const runAiForCurrent = async () => {
     if (!user || !current || aiBusy) return;
@@ -267,12 +293,14 @@ function GradeWorkspace() {
       setNotice("");
       // Kết quả chấm nháp của AI (nếu đã chạy): chưa có điểm lưu thì điền sẵn để giáo viên duyệt.
       setAi(null);
+      setHeldReasons([]);
       const aiResponse = await fetch(`/api/submissions/${encodeURIComponent(selectedId)}/ai-grade`, {
         headers: { Authorization: `Bearer ${await user.getIdToken()}` },
         cache: "no-store",
       }).catch(() => null);
-      const aiPayload = aiResponse?.ok ? await aiResponse.json().catch(() => null) as { configured?: boolean; result?: AiGradingResult | null } | null : null;
+      const aiPayload = aiResponse?.ok ? await aiResponse.json().catch(() => null) as { configured?: boolean; result?: AiGradingResult | null; heldReasons?: HoldReason[] } | null : null;
       if (cancelled || !aiPayload) return;
+      setHeldReasons(aiPayload.heldReasons ?? []);
       setAi({ id: selectedId, result: aiPayload.result ?? null, configured: Boolean(aiPayload.configured) });
       if (aiPayload.result && Object.keys(stored?.essayScores ?? {}).length === 0) fillFromAi(aiPayload.result, false, undefined, false);
     })();
@@ -507,7 +535,7 @@ function GradeWorkspace() {
               <select value={selectedId ?? ""} onChange={(event) => void openSubmission(event.target.value)} className="h-11 w-full appearance-none truncate rounded-xl border border-gray-200 bg-white pl-3 pr-9 text-sm font-semibold text-gray-800 outline-none focus:border-brand-400">
                 {visibleList.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.gradingStatus === "pending" ? "Chờ chấm" : "Đã chấm"} · {item.studentName}{item.isTeacherPreview ? " (bài thử GV)" : ""} · {item.essayFileCount} trang
+                    {item.gradingStatus === "pending" ? (item.autoGradePending ? "AI đang chấm" : "Chờ chấm") : item.gradedByAi ? "AI đã chấm" : "Đã chấm"} · {item.studentName}{item.isTeacherPreview ? " (bài thử GV)" : ""} · {item.essayFileCount} trang
                   </option>
                 ))}
               </select>
@@ -597,6 +625,23 @@ function GradeWorkspace() {
                 <span className="font-display text-2xl font-extrabold tabular-nums">{fmt(autoTotal + p4)}</span>
               </p>
             </div>
+
+            {autoMode.available && (
+              <div className="flex items-start justify-between gap-3 rounded-3xl border border-violet-200 bg-violet-50/70 p-3.5">
+                <div className="min-w-0">
+                  <p id="auto-publish-label" className="text-sm font-bold text-gray-900">AI chấm và công bố điểm ngay</p>
+                  <p id="auto-publish-hint" className="mt-0.5 text-xs leading-5 text-gray-600">{autoMode.on ? "Đang bật cho đề này. Bài mờ hoặc AI không chắc vẫn chuyển về đây." : "Đang tắt. Học sinh chỉ thấy điểm khi thầy cô bấm Hoàn tất."}</p>
+                </div>
+                <Switch checked={autoMode.on} disabled={autoMode.saving} labelledBy="auto-publish-label" describedBy="auto-publish-hint" onToggle={() => void toggleAutoMode()} />
+              </div>
+            )}
+
+            {heldReasons.length > 0 && currentItem?.gradingStatus === "pending" && (
+              <p className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs font-semibold leading-5 text-amber-900">AI chưa công bố bài này: {heldReasons.map((reason) => HOLD_REASON_TEXT[reason]).join("; ")}. Thầy cô xem và chấm giúp.</p>
+            )}
+            {currentItem?.gradedByAi && (
+              <p className="rounded-2xl border border-violet-200 bg-white px-3.5 py-3 text-xs leading-5 text-violet-900">Điểm này do AI chấm và đã công bố. Sửa điểm rồi bấm Hoàn tất để thay bằng điểm của thầy cô.</p>
+            )}
 
             {ai?.id === selectedId && ai.configured && (
               <div className="rounded-3xl border border-violet-200 bg-white p-3 shadow-[var(--shadow-soft)]">

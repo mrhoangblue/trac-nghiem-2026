@@ -1,6 +1,19 @@
 # Nhật ký làm việc và đối chiếu lịch sử
 
-Ngày tổng hợp: 24/09/2026; cập nhật gần nhất: 28/09/2026. Mốc khảo sát ban đầu: HEAD `b343840`.
+Ngày tổng hợp: 24/09/2026; cập nhật gần nhất: 24/12/2026. Mốc khảo sát ban đầu: HEAD `b343840`.
+
+### 24/12/2026 — AI chấm và công bố ngay, giao diện học sinh, cài app, tăng tốc lớp
+
+- **AI chấm và công bố ngay** (`exams.aiAutoGrade`, mặc định tắt): học sinh bấm Hoàn tất thì `autoGradeEssay` (`src/lib/essayGrading.ts`) chấm, công bố và báo bằng chuông, thông báo đẩy, email. Chỉ công bố khi mọi câu đọc được, có đáp số hoặc thang chấm và AI không ghi "không chắc" (`src/utils/autoGradeDecision.ts`); còn lại chuyển giáo viên kèm lý do. Không chấm đè điểm giáo viên. Tối đa 3 lượt mỗi bài, kể cả khi máy chủ bị ngắt giữa chừng.
+- Bài hết giờ mà học sinh không bấm Hoàn tất được `sweepAutoGrades` nhặt khi có người mở lịch sử/thông báo và ở cron nhắc hạn.
+- Bài tập lớp có công tắc riêng `classes.aiAutoPublishAssignments`.
+- Giáo viên tự công bố điểm giờ cũng gửi email cho học sinh (theo cài đặt `resultEmail` của học sinh); trước đây chỉ có chuông.
+- **Xem lại đề**: câu tự luận hiện đúng loại. Nhập Word/PDF có câu chưa rõ loại thì cảnh báo và cho giáo viên chọn.
+- **Học sinh**: trang chủ là "Hôm nay" (`/api/student/today`), thanh 4 mục dưới màn hình, trang Kết quả mới, trang `/cai-app`, manifest và icon PWA.
+- Vòng điểm và lời nhận xét tính theo điểm tối đa của đề (`examMaxScore`), không mặc định thang 10.
+- **Tốc độ**: JS (gzip) trang chủ 337 → 207 KB, trang lớp của học sinh 376 → 220 KB. API nội dung lớp phía học sinh 732 → 470 ms, xếp hạng 890 → 520 ms (trung vị, đo từ máy local).
+- Kiểm tra: `tsc`, ESLint (0 lỗi), 193 test, build đều đạt; đã rà bảo mật các route mới. Chạy thử trên dữ liệu thật bằng đề demo `TZkLUmJchP9uJnLRpoaU` (không giao lớp nào).
+- Chưa kiểm: cài app và thông báo đẩy trên điện thoại thật, email tới hộp thư, đăng nhập Google trong app đã cài trên iPhone, độ chính xác của AI trên chữ viết tay thật.
 
 ### 06/10/2026 — Sửa lưu đề on-tap-5 và chẩn đoán TikZ
 

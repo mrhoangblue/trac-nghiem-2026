@@ -162,6 +162,8 @@ export interface AssignmentSubmissionView {
   graded?: boolean;
   score?: number;
   comment?: string;
+  /** Điểm do AI chấm và công bố, giáo viên chưa sửa. */
+  gradedByAi?: boolean;
   /** Chỉ giáo viên: AI đã chấm nháp bài này. */
   hasAiDraft?: boolean;
 }

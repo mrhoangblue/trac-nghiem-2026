@@ -24,7 +24,7 @@ import {
 import ReviewMode, { type EssayReview } from "@/components/ReviewMode";
 import EssayGradedWork, { useEssayResult } from "@/components/essay/EssayGradedWork";
 import StateIcon from "@/components/StateIcon";
-import { essayQuestionPoints, hasEssayPart } from "@/utils/examStructure";
+import { essayQuestionPoints, examMaxScore, hasEssayPart } from "@/utils/examStructure";
 import { answersToDisplay, buildExamVersion } from "@/utils/examVersions";
 import { AlertTriangle, PenTool } from "lucide-react";
 
@@ -143,6 +143,7 @@ export default function TeacherSubmissionReviewPage() {
   const [scoreResult, setScoreResult] = useState<ScoreResult | null>(null);
   const [activitySummary, setActivitySummary] = useState<ExamActivitySummary | null>(null);
   const [essayGrade, setEssayGrade] = useState<{ examId: string; status: "pending" | "graded" } | null>(null);
+  const [maxScore, setMaxScore] = useState(10);
   const [part4TotalScore, setPart4TotalScore] = useState<number | null>(null);
   const getToken = useCallback(() => user!.getIdToken(), [user]);
   // Giáo viên luôn nhận đủ phiếu chấm và ảnh bài làm, kể cả khi còn chấm nháp.
@@ -153,6 +154,7 @@ export default function TeacherSubmissionReviewPage() {
     return {
       scores: graded ? essayResult.data?.grading?.essayScores ?? {} : {},
       comments: essayResult.data?.grading?.essayComments ?? {},
+      byAi: essayResult.data?.grading?.byAi === true,
       maxPoints: essayQuestionPoints(questions, part4TotalScore),
       total: part4TotalScore,
       graded,
@@ -217,6 +219,7 @@ export default function TeacherSubmissionReviewPage() {
 
         const score = recalcScore(qs, a1, a2, a3, sub.scores ?? undefined);
         setScoreResult(score);
+        setMaxScore(examMaxScore(exam.questions, exam.scoringConfig));
         if (sub.gradingStatus === "pending" || sub.gradingStatus === "graded") {
           setEssayGrade({ examId: sub.examId, status: sub.gradingStatus });
           if (hasEssayPart(exam.structure)) setPart4TotalScore(Number(exam.scoringConfig?.part4TotalScore ?? 0));
@@ -389,6 +392,7 @@ export default function TeacherSubmissionReviewPage() {
             p2Ans={p2Ans}
             p3Ans={p3Ans}
             scoreResult={scoreResult}
+            maxScore={maxScore}
             standalone
             essay={essayReview}
           />

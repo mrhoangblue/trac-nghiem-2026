@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, CalendarClock, ClipboardList, FileDown, PenLine, Send, Sparkles, Upload, Users } from "lucide-react";
+import Switch from "@/components/Switch";
 import { useAuth } from "@/lib/AuthContext";
 import type { AssignmentFileView, ClassAnnouncementView, ClassAssignmentView } from "@/utils/classroomTypes";
 
@@ -18,6 +19,7 @@ interface ActivityResponse {
   assignments: ClassAssignmentView[];
   /** Chỉ giáo viên: AI tự chấm nháp khi học sinh nộp bài tập. */
   aiAutoGrade?: boolean;
+  aiAutoPublish?: boolean;
   aiConfigured?: boolean;
 }
 
@@ -195,16 +197,22 @@ export default function ClassActivityHub({ classId, teacherMode = false, section
           <div className="flex flex-wrap gap-2"><button type="button" disabled={loading} onClick={() => void load()} className="min-h-11 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-bold text-gray-700 disabled:opacity-50">{loading ? "Đang tải…" : "Cập nhật danh sách"}</button>{isTeacher && <button onClick={() => setAssignmentOpen((value) => !value)} className="edu-btn inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold text-white">+ Giao bài tập</button>}</div>
         </div>
         {isTeacher && data.aiConfigured && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-200 bg-violet-50/60 px-4 py-3">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-600 text-white"><Sparkles size={17} aria-hidden="true" /></span>
-              <div className="min-w-0"><p id="ai-auto-grade-label" className="text-sm font-bold text-gray-900">AI tự chấm bài tập khi học sinh nộp</p><p className="text-xs leading-5 text-gray-600">{data.aiAutoGrade ? "Đang bật: mỗi bài nộp được AI chấm nháp ngay. Điểm chỉ đến học sinh sau khi thầy cô duyệt." : "Đang tắt: thầy cô chấm tay, hoặc bấm nút chấm AI cho từng bài ở màn chấm."}</p></div>
+          <div className="rounded-2xl border border-violet-200 bg-violet-50/60 px-4 py-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-600 text-white"><Sparkles size={17} aria-hidden="true" /></span>
+                <div className="min-w-0"><p id="ai-auto-grade-label" className="text-sm font-bold text-gray-900">AI chấm bài tập khi học sinh nộp</p><p id="ai-auto-grade-hint" className="text-xs leading-5 text-gray-600">{data.aiAutoGrade ? "Đang bật: mỗi bài nộp được AI chấm ngay." : "Đang tắt: thầy cô chấm tay, hoặc bấm nút chấm AI cho từng bài ở màn chấm."}</p></div>
+              </div>
+              <Switch checked={Boolean(data.aiAutoGrade)} disabled={saving} labelledBy="ai-auto-grade-label" describedBy="ai-auto-grade-hint"
+                onToggle={() => void mutate("PATCH", { action: "set_ai_auto_grade", enabled: !data.aiAutoGrade, publish: false }).catch(() => undefined)} />
             </div>
-            <button type="button" role="switch" aria-checked={Boolean(data.aiAutoGrade)} aria-labelledby="ai-auto-grade-label" disabled={saving}
-              onClick={() => void mutate("PATCH", { action: "set_ai_auto_grade", enabled: !data.aiAutoGrade }).catch(() => undefined)}
-              className={`relative h-8 w-14 shrink-0 rounded-full transition disabled:opacity-50 ${data.aiAutoGrade ? "bg-violet-600" : "bg-gray-300"}`}>
-              <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${data.aiAutoGrade ? "left-7" : "left-1"}`} />
-            </button>
+            {data.aiAutoGrade && (
+              <div className="mt-2 flex items-start justify-between gap-3 border-t border-violet-200 pt-2 sm:pl-12">
+                <div className="min-w-0"><p id="ai-auto-publish-label" className="text-sm font-bold text-gray-900">Công bố điểm luôn</p><p id="ai-auto-publish-hint" className="text-xs leading-5 text-gray-600">{data.aiAutoPublish ? "Đang bật: học sinh nhận điểm qua app và email ngay khi AI chấm xong. Bài mờ hoặc AI không chắc vẫn chờ thầy cô." : "Đang tắt: điểm chỉ đến học sinh sau khi thầy cô duyệt."}</p></div>
+                <Switch checked={Boolean(data.aiAutoPublish)} disabled={saving} labelledBy="ai-auto-publish-label" describedBy="ai-auto-publish-hint"
+                  onToggle={() => void mutate("PATCH", { action: "set_ai_auto_grade", enabled: true, publish: !data.aiAutoPublish }).catch(() => undefined)} />
+              </div>
+            )}
           </div>
         )}
         {error && <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-semibold text-danger-700">{error}</p>}
@@ -250,7 +258,7 @@ export default function ClassActivityHub({ classId, teacherMode = false, section
                   {!isTeacher && item.mySubmission?.graded && typeof item.mySubmission.score === "number" && (
                     <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-violet-200 bg-violet-50/70 px-4 py-3">
                       <p className="font-display text-2xl font-extrabold tabular-nums text-violet-800">{String(item.mySubmission.score).replace(".", ",")}<span className="text-sm font-bold text-violet-500"> / {String(item.maxScore ?? 10).replace(".", ",")}</span></p>
-                      <p className="min-w-0 flex-1 text-sm text-gray-700">{item.mySubmission.comment || "Giáo viên đã chấm bài của em."}</p>
+                      <p className="min-w-0 flex-1 text-sm text-gray-700">{item.mySubmission.comment?.replaceAll("$", "") || (item.mySubmission.gradedByAi ? "AI đã chấm bài của em." : "Giáo viên đã chấm bài của em.")}</p>
                       <Link href={`/student/classes/${classId}/assignments/${item.id}`} className="inline-flex min-h-10 items-center rounded-xl border border-violet-300 bg-white px-3.5 text-sm font-semibold text-violet-800 hover:bg-violet-100">Xem bài đã chấm</Link>
                     </div>
                   )}

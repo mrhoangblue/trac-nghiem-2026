@@ -18,6 +18,8 @@ interface ReviewModeProps {
   p2Ans: Record<number, (boolean | null)[]>;
   p3Ans: Record<number, string>;
   scoreResult: ScoreResult;
+  /** Điểm tối đa của đề (xem examMaxScore); mặc định thang 10. */
+  maxScore?: number;
   /** Nếu true, ẩn nút "Về trang chủ" (dùng trong trang review độc lập) */
   standalone?: boolean;
   /** Đề có tự luận đã chấm: điểm, nhận xét từng câu và bài làm có nét chấm. */
@@ -31,6 +33,8 @@ export interface EssayReview {
   total: number;
   /** false: giáo viên chưa chấm xong, câu tự luận hiện "chờ chấm" thay vì tính sai. */
   graded?: boolean;
+  /** Điểm và nhận xét do AI chấm, giáo viên chưa sửa. */
+  byAi?: boolean;
   /** Bài làm của học sinh kèm nét chấm, hiện sau danh sách câu. */
   slot?: React.ReactNode;
 }
@@ -79,11 +83,11 @@ function useCountUp(target: number, durationMs = 1200) {
   return value;
 }
 
-function ScoreRing({ total, color }: { total: number; color: string }) {
+function ScoreRing({ total, max, color }: { total: number; max: number; color: string }) {
   const shown = useCountUp(total);
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
-  const ratio = Math.max(0, Math.min(1, shown / 10));
+  const ratio = Math.max(0, Math.min(1, shown / max));
   return (
     <div className="relative h-44 w-44 shrink-0 sm:h-52 sm:w-52">
       <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
@@ -91,8 +95,8 @@ function ScoreRing({ total, color }: { total: number; color: string }) {
         <circle cx="60" cy="60" r={radius} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - ratio)} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <p className="font-display text-5xl font-extrabold tabular-nums sm:text-6xl">{shown.toFixed(2).replace(/\.?0+$/, "") || "0"}</p>
-        <p className="text-sm font-semibold text-white/75">trên 10 điểm</p>
+        <p className="font-display text-5xl font-extrabold tabular-nums sm:text-6xl">{formatPoints(Math.round(shown * 100) / 100)}</p>
+        <p className="text-sm font-semibold text-white/75">trên {formatPoints(max)} điểm</p>
       </div>
     </div>
   );
@@ -145,11 +149,12 @@ export default function ReviewMode({
   p2Ans,
   p3Ans,
   scoreResult,
+  maxScore = 10,
   standalone = false,
   essay,
 }: ReviewModeProps) {
   const [filter, setFilter] = useState<Filter>("all");
-  const tier = tierFor(scoreResult.total);
+  const tier = tierFor((scoreResult.total / maxScore) * 10);
   const statuses = questions.map((q) => questionStatus(q, p1Ans, p2Ans, p3Ans, essay));
   const rightCount = statuses.filter((status) => status === "right").length;
   const pendingCount = statuses.filter((status) => status === "pending").length;
@@ -165,7 +170,7 @@ export default function ReviewMode({
     { key: "multiple_choice", label: "Phần I · Trắc nghiệm", score: scoreResult.p1, ratio: scoreResult.part1?.total ? scoreResult.part1.correct / scoreResult.part1.total : null, detail: scoreResult.part1 ? `${scoreResult.part1.correct}/${scoreResult.part1.total} câu đúng` : "", bar: "from-sky-400 to-indigo-500" },
     { key: "true_false", label: "Phần II · Đúng/Sai", score: scoreResult.p2, ratio: p2Max ? scoreResult.part2.details.reduce((sum, d) => sum + (d.maxMatch ? d.match / d.maxMatch : 0), 0) / p2Max : null, detail: scoreResult.part2?.details?.map((d) => formatP2Answers(d.match, d.maxMatch)).join(" · ") ?? "", bar: "from-violet-500 to-fuchsia-500" },
     { key: "short_answer", label: "Phần III · Trả lời ngắn", score: scoreResult.p3, ratio: scoreResult.part3?.total ? scoreResult.part3.correct / scoreResult.part3.total : null, detail: scoreResult.part3 ? `${scoreResult.part3.correct}/${scoreResult.part3.total} câu đúng` : "", bar: "from-emerald-400 to-teal-500" },
-    ...(essay ? [{ key: "essay", label: "Phần IV · Tự luận", score: essay.graded === false ? 0 : scoreResult.p4 ?? 0, ratio: essay.graded !== false && essay.total > 0 ? (scoreResult.p4 ?? 0) / essay.total : null, detail: essay.graded === false ? "Giáo viên chưa chấm xong" : "Giáo viên chấm", bar: "from-fuchsia-400 to-violet-500" }] : []),
+    ...(essay ? [{ key: "essay", label: "Phần IV · Tự luận", score: essay.graded === false ? 0 : scoreResult.p4 ?? 0, ratio: essay.graded !== false && essay.total > 0 ? (scoreResult.p4 ?? 0) / essay.total : null, detail: essay.graded === false ? "Chưa chấm xong" : "", bar: "from-fuchsia-400 to-violet-500" }] : []),
   ].filter((s) => questions.some((q) => q.type === s.key));
 
   return (
@@ -174,9 +179,9 @@ export default function ReviewMode({
       <section className={`result-pop relative overflow-hidden rounded-[2rem] bg-gradient-to-br ${tier.gradient} p-6 text-white shadow-[var(--shadow-lift)] sm:p-9`}>
         <div aria-hidden="true" className="edu-dots absolute inset-0 opacity-50 mix-blend-overlay" />
         <div aria-hidden="true" className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/15 blur-3xl" />
-        {!standalone && scoreResult.total >= 8 && <Confetti />}
+        {!standalone && scoreResult.total / maxScore >= 0.8 && <Confetti />}
         <div className="relative flex flex-col items-center gap-6 text-center sm:flex-row sm:text-left">
-          <ScoreRing total={scoreResult.total} color={tier.ring} />
+          <ScoreRing total={scoreResult.total} max={maxScore} color={tier.ring} />
           <div className="min-w-0 flex-1">
             <p className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold ring-1 ring-white/25 backdrop-blur">
               <tier.Icon size={14} aria-hidden="true" />Kết quả bài làm
@@ -209,7 +214,7 @@ export default function ReviewMode({
               <ul className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-xs text-gray-600" aria-label="Điểm từng câu tự luận">
                 {essayRows.map((row) => (
                   <li key={row.id} className="flex items-center justify-between gap-3">
-                    <a href={`#review-q-${row.number}`} className="font-semibold text-violet-700 hover:underline">Câu {row.number}</a>
+                    <a href={`#review-q-${row.number}`} className="inline-flex min-h-11 min-w-11 items-center font-semibold text-violet-700 hover:underline">Câu {row.number}</a>
                     <span className="tabular-nums">{essay?.graded === false || row.got === undefined ? "chưa chấm" : formatPoints(row.got)} / {formatPoints(row.max)} điểm</span>
                   </li>
                 ))}
@@ -231,7 +236,7 @@ export default function ReviewMode({
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {questions.map((q, idx) => (
-            <a key={q.id} href={`#review-q-${idx + 1}`} title={`Câu ${idx + 1}: ${STATUS_STYLE[statuses[idx]].label}`} className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition hover:-translate-y-0.5 ${STATUS_STYLE[statuses[idx]].map}`}>
+            <a key={q.id} href={`#review-q-${idx + 1}`} title={`Câu ${idx + 1}: ${STATUS_STYLE[statuses[idx]].label}`} className={`flex h-11 w-11 items-center justify-center rounded-xl text-sm font-bold transition hover:-translate-y-0.5 ${STATUS_STYLE[statuses[idx]].map}`}>
               {idx + 1}
             </a>
           ))}
@@ -354,7 +359,7 @@ export default function ReviewMode({
                 )}
 
                 {q.type === "essay" && essay?.comments[q.id] && (
-                  <p className="mb-4 rounded-2xl border border-violet-200 bg-violet-50/60 px-4 py-3 text-sm text-violet-900"><b>Nhận xét của giáo viên:</b> {essay.comments[q.id]}</p>
+                  <p className="mb-4 rounded-2xl border border-violet-200 bg-violet-50/60 px-4 py-3 text-sm text-violet-900"><b>{essay.byAi ? "Nhận xét của AI:" : "Nhận xét của giáo viên:"}</b> {processLatexText(essay.comments[q.id])}</p>
                 )}
 
                 {/* ── P3 review ── */}

@@ -48,6 +48,8 @@ export interface EssayGrading {
   essayComments: Record<string, string>;
   generalComment: string;
   gradedBy?: string;
+  /** Điểm do AI chấm và công bố, giáo viên chưa sửa. */
+  byAi?: boolean;
   gradedAt?: number | null;
 }
 
@@ -60,4 +62,6 @@ export interface EssayUploadState {
   uploadOpen: boolean;
   finalized: boolean;
   gradingStatus: "pending" | "graded" | null;
+  /** Đề bật "AI chấm và công bố ngay". */
+  autoGrade?: boolean;
 }

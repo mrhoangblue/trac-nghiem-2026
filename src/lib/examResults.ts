@@ -67,9 +67,10 @@ export async function recordGrade(input: { examId: string; uid: string; submissi
   await refreshResult(input.examId, input.uid, String(submission.data()?.studentEmail ?? ""));
 }
 
-async function backfill(uid: string, email: string): Promise<void> {
+/** Dựng bảng tóm tắt lần đầu; trả về true nếu vừa dựng (kết quả đọc song song trước đó đã cũ). */
+async function backfill(uid: string, email: string): Promise<boolean> {
   const state = adminDb.collection(STATE).doc(uid);
-  if ((await state.get()).exists) return;
+  if ((await state.get()).exists) return false;
   if (email) {
     const snapshot = await adminDb.collection("submissions").where("studentEmail", "==", email).get();
     const summaries = summarizeSubmissions(uid, snapshot.docs.map((document) => {
@@ -79,12 +80,14 @@ async function backfill(uid: string, email: string): Promise<void> {
     for (const summary of summaries) await refreshResult(summary.examId, uid, email);
   }
   await state.set({ backfilledAt: FieldValue.serverTimestamp() });
+  return true;
 }
 
 /** Tóm tắt kết quả của một học sinh ở mọi đề, theo examId. */
 export async function loadStudentResults(uid: string, email: string): Promise<Map<string, ExamResultSummary>> {
-  await backfill(uid, email);
-  const snapshot = await adminDb.collection(COLLECTION).where("uid", "==", uid).get();
+  const query = adminDb.collection(COLLECTION).where("uid", "==", uid);
+  const [rebuilt, current] = await Promise.all([backfill(uid, email), query.get()]);
+  const snapshot = rebuilt ? await query.get() : current;
   return new Map(snapshot.docs.map((document) => [String(document.data().examId), toSummary(document.data())]));
 }
 

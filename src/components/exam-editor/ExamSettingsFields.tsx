@@ -178,6 +178,8 @@ export function ExamRulesFields({
   onAnswerRelease,
   warnEarlySubmit,
   onWarnEarlySubmit,
+  aiAutoGrade,
+  onAiAutoGrade,
   scoring,
   onScoring,
   structure,
@@ -207,6 +209,8 @@ export function ExamRulesFields({
   onAnswerRelease: (value: AnswerReleaseMode) => void;
   warnEarlySubmit: boolean;
   onWarnEarlySubmit: (value: boolean) => void;
+  aiAutoGrade: boolean;
+  onAiAutoGrade: (value: boolean) => void;
   scoring: ScoringConfig;
   onScoring: (value: ScoringConfig) => void;
   structure: ExamStructure;
@@ -282,6 +286,20 @@ export function ExamRulesFields({
           {answerRelease === "after_close" && <option value="after_close">Sau giờ đóng đề (cấu hình hiện có)</option>}
         </select>
       </Field>
+
+      {parts.includes("p4") && (
+        <div>
+          <SubHeading>Chấm tự luận</SubHeading>
+          <Toggle
+            checked={aiAutoGrade}
+            onChange={onAiAutoGrade}
+            label="AI chấm và công bố điểm ngay"
+            description={aiAutoGrade
+              ? "Học sinh nộp ảnh xong, AI chấm theo đáp số và thang chấm của đề, công bố điểm rồi báo qua app và email. Bài mờ, AI không chắc hoặc câu chưa có đáp số sẽ chuyển cho thầy cô chấm. Thầy cô sửa điểm lúc nào cũng được."
+              : "Học sinh chờ thầy cô chấm hoặc duyệt điểm AI gợi ý rồi mới thấy điểm."}
+          />
+        </div>
+      )}
 
       <div>
         <SubHeading>Điểm số</SubHeading>

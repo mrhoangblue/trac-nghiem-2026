@@ -10,9 +10,11 @@ import TikzRenderer from "@/components/TikzRenderer";
 import { useAuth } from "@/lib/AuthContext";
 import type { ParsedQuestion } from "@/utils/latexParser";
 import { processLatexText } from "@/utils/textProcessor";
-import { hasLatexErrors, lintQuestion } from "@/utils/latexLint";
+import RubricList from "@/components/essay/RubricList";
+import { essayPointProblems, essayQuestionPoints } from "@/utils/examStructure";
+import { essayReviewIssues, reviewQuestionIssues, reviewTypeMeta } from "@/utils/examReview";
 
-type Filter = "all" | "multiple_choice" | "true_false" | "short_answer" | "issues";
+type Filter = "all" | "multiple_choice" | "true_false" | "short_answer" | "essay" | "issues";
 
 interface ExamReviewData {
   id: string;
@@ -28,54 +30,7 @@ interface ExamReviewData {
   tikzImageCount: number;
   tikzFailedCount: number;
   questions: ParsedQuestion[];
-}
-
-const TYPE_META: Record<string, { label: string; short: string; tone: string }> = {
-  multiple_choice: {
-    label: "Trắc nghiệm nhiều lựa chọn",
-    short: "Phần I",
-    tone: "border-brand-200 bg-brand-50 text-brand-800",
-  },
-  true_false: {
-    label: "Trắc nghiệm đúng / sai",
-    short: "Phần II",
-    tone: "border-amber-200 bg-amber-50 text-amber-800",
-  },
-  short_answer: {
-    label: "Trắc nghiệm trả lời ngắn",
-    short: "Phần III",
-    tone: "border-success-200 bg-success-50 text-success-800",
-  },
-};
-
-function questionIssues(question: ParsedQuestion): string[] {
-  const issues: string[] = [];
-  if (question.type === "multiple_choice") {
-    if (!Number.isInteger(question.correctAnswer) || !question.options?.length) {
-      issues.push("Thiếu đáp án đúng");
-    }
-  } else if (question.type === "true_false") {
-    const answer = question.correctAnswer;
-    if (!Array.isArray(answer) || !question.options?.length || answer.length !== question.options.length) {
-      issues.push("Đáp án đúng/sai chưa đủ");
-    }
-  } else if (question.type === "short_answer") {
-    if (!String(question.correctAnswer ?? "").trim() && !question.correctAnswerImageUrl) {
-      issues.push("Thiếu đáp án trả lời ngắn");
-    }
-  } else {
-    issues.push("Loại câu hỏi chưa xác định");
-  }
-  if (question.requiresAnswerReview) issues.push("Đáp án cần giáo viên xác nhận");
-  const latexIssues = lintQuestion(question);
-  if (latexIssues.length > 0) {
-    issues.push(hasLatexErrors(latexIssues) ? `LaTeX hiển thị sai (${latexIssues.length} chỗ)` : `LaTeX chưa chuẩn, đã tự sửa (${latexIssues.length} chỗ)`);
-  }
-  if (question.tikzCode && !question.tikzImageUrl) issues.push("Hình TikZ câu hỏi chưa có ảnh R2");
-  if (question.explanationTikzCode && !question.explanationTikzImageUrl) {
-    issues.push("Hình TikZ lời giải chưa có ảnh R2");
-  }
-  return issues;
+  part4TotalScore: number;
 }
 
 function formatDate(value: string | null): string {
@@ -148,14 +103,20 @@ function QuestionFigure({
 function QuestionCard({
   question,
   index,
+  issues,
+  points,
   onBrokenImage,
 }: {
   question: ParsedQuestion;
   index: number;
+  issues: string[];
+  /** Điểm tối đa của câu tự luận. */
+  points?: number;
   onBrokenImage: (key: string) => void;
 }) {
-  const issues = questionIssues(question);
-  const meta = TYPE_META[question.type] ?? TYPE_META.multiple_choice;
+  const meta = reviewTypeMeta(question.type);
+  const essay = question.type === "essay";
+  const essayAnswer = essay ? String(question.correctAnswer ?? "").trim() : "";
   const correctIndex = typeof question.correctAnswer === "number" ? question.correctAnswer : -1;
   const tfAnswers = Array.isArray(question.correctAnswer) ? question.correctAnswer : [];
 
@@ -177,6 +138,11 @@ function QuestionCard({
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {essay && points !== undefined && (
+            <span className="rounded-full border border-violet-200 bg-violet-50 px-3 py-1 text-xs font-bold tabular-nums text-violet-800">
+              {String(points).replace(".", ",")} điểm
+            </span>
+          )}
           {question.tikzImageUrl && (
             <span className="rounded-full border border-success-200 bg-success-50 px-3 py-1 text-[11px] font-bold text-success-700">
               TikZ đã lưu R2
@@ -291,11 +257,26 @@ function QuestionCard({
           </div>
         )}
 
+        {essay && (
+          <div className="mt-5 space-y-4 rounded-2xl border border-violet-200 bg-violet-50/60 px-5 py-4">
+            <p className="text-sm leading-6 text-violet-950">
+              Học sinh làm ra giấy rồi nộp ảnh hoặc PDF.{!question.rubric?.length && " Câu này chưa có thang chấm từng ý."}
+            </p>
+            {essayAnswer && (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs font-bold text-violet-800">Đáp số</span>
+                <strong className="rounded-xl bg-white px-4 py-2 text-lg text-gray-900 shadow-sm">{processLatexText(essayAnswer)}</strong>
+              </div>
+            )}
+            {question.rubric && question.rubric.length > 0 && <RubricList rubric={question.rubric} />}
+          </div>
+        )}
+
         {(question.explanation || question.explanationTikzImageUrl || question.explanationTikzCode) && (
           <section className="mt-6 rounded-2xl border border-[#C7D2FE] bg-[#EEF2FF] p-5 sm:p-6">
             <div className="mb-3 flex items-center gap-3">
               <span className="h-px flex-1 bg-[#C7D2FE]" />
-              <h3 className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">Lời giải chi tiết</h3>
+              <h3 className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">{essay ? "Hướng dẫn chấm" : "Lời giải chi tiết"}</h3>
               <span className="h-px flex-1 bg-[#C7D2FE]" />
             </div>
             <QuestionFigure
@@ -363,9 +344,19 @@ export default function TeacherExamReviewPage() {
     };
   }, [authLoading, examId, user]);
 
+  const { issuesByIndex, points, scoreProblems } = useMemo(() => {
+    const questions = exam?.questions ?? [];
+    const part4Total = exam?.part4TotalScore ?? 0;
+    const essayIssues = essayReviewIssues(questions, part4Total);
+    return {
+      issuesByIndex: questions.map((question) => [...reviewQuestionIssues(question), ...(essayIssues.get(question.id) ?? [])]),
+      points: essayQuestionPoints(questions, part4Total),
+      scoreProblems: essayPointProblems(questions, part4Total),
+    };
+  }, [exam]);
+
   const stats = useMemo(() => {
     const questions = exam?.questions ?? [];
-    const issueQuestions = questions.filter((question) => questionIssues(question).length > 0);
     const tikzImages = questions.reduce(
       (total, question) => total + Number(Boolean(question.tikzImageUrl)) + Number(Boolean(question.explanationTikzImageUrl)),
       0,
@@ -375,21 +366,22 @@ export default function TeacherExamReviewPage() {
       multipleChoice: questions.filter((question) => question.type === "multiple_choice").length,
       trueFalse: questions.filter((question) => question.type === "true_false").length,
       shortAnswer: questions.filter((question) => question.type === "short_answer").length,
-      issues: issueQuestions.length,
+      essay: questions.filter((question) => question.type === "essay").length,
+      issues: issuesByIndex.filter((issues) => issues.length > 0).length,
       tikzImages,
     };
-  }, [exam]);
+  }, [exam, issuesByIndex]);
 
   const visibleQuestions = useMemo(() => {
     const questions = exam?.questions ?? [];
     return questions
       .map((question, index) => ({ question, index }))
-      .filter(({ question }) => {
+      .filter(({ question, index }) => {
         if (filter === "all") return true;
-        if (filter === "issues") return questionIssues(question).length > 0;
+        if (filter === "issues") return issuesByIndex[index].length > 0;
         return question.type === filter;
       });
-  }, [exam, filter]);
+  }, [exam, filter, issuesByIndex]);
 
   const markBroken = (key: string) => {
     setBrokenImages((current) => new Set(current).add(key));
@@ -440,12 +432,13 @@ export default function TeacherExamReviewPage() {
           </header>
 
           <main className="mx-auto max-w-[1500px] px-4 py-7 sm:px-6 lg:px-8">
-            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <section className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${stats.essay > 0 ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
               {[
                 { label: "Tổng số câu", value: stats.total, hint: "Toàn bộ đề" },
                 { label: "Phần I", value: stats.multipleChoice, hint: "Nhiều lựa chọn" },
                 { label: "Phần II", value: stats.trueFalse, hint: "Đúng / sai" },
                 { label: "Phần III", value: stats.shortAnswer, hint: "Trả lời ngắn" },
+                ...(stats.essay > 0 ? [{ label: "Phần IV", value: stats.essay, hint: `Tự luận · ${String(exam.part4TotalScore).replace(".", ",")} điểm` }] : []),
                 { label: "Cần kiểm tra", value: stats.issues + brokenImages.size, hint: `${stats.tikzImages} ảnh TikZ trên R2`, alert: stats.issues + brokenImages.size > 0 },
               ].map((item) => (
                 <div key={item.label} className={`rounded-2xl border bg-white px-5 py-4 ${item.alert ? "border-danger-200" : "border-[#EAECF0]"}`}>
@@ -456,19 +449,25 @@ export default function TeacherExamReviewPage() {
               ))}
             </section>
 
+            {scoreProblems.length > 0 && (
+              <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold leading-6 text-amber-900">{scoreProblems.join(" ")}</p>
+            )}
+
             <div className="mt-5 flex gap-2 overflow-x-auto pb-2 print:hidden">
               {[
                 ["all", `Tất cả (${stats.total})`],
                 ["multiple_choice", `Phần I (${stats.multipleChoice})`],
                 ["true_false", `Phần II (${stats.trueFalse})`],
                 ["short_answer", `Phần III (${stats.shortAnswer})`],
+                ...(stats.essay > 0 ? [["essay", `Phần IV (${stats.essay})`]] : []),
                 ["issues", `Cần kiểm tra (${stats.issues})`],
               ].map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
+                  aria-pressed={filter === value}
                   onClick={() => setFilter(value as Filter)}
-                  className={`whitespace-nowrap rounded-full border px-4 py-2 text-sm font-bold transition ${
+                  className={`min-h-11 whitespace-nowrap rounded-full border px-4 py-2 text-sm font-bold transition ${
                     filter === value
                       ? "border-[#1E1B4B] bg-[#1E1B4B] text-white"
                       : "border-[#D0D5DD] bg-white text-gray-600 hover:border-brand-400"
@@ -490,7 +489,7 @@ export default function TeacherExamReviewPage() {
                   <p className="px-2 text-xs font-black uppercase tracking-[0.18em] text-brand-700">Mục lục câu hỏi</p>
                   <div className="mt-4 grid grid-cols-5 gap-2">
                     {exam.questions.map((question, index) => {
-                      const hasIssue = questionIssues(question).length > 0;
+                      const hasIssue = issuesByIndex[index].length > 0;
                       return (
                         <a
                           key={`${question.id}-${index}`}
@@ -523,6 +522,8 @@ export default function TeacherExamReviewPage() {
                         key={`${question.id}-${index}`}
                         question={question}
                         index={index}
+                        issues={issuesByIndex[index]}
+                        points={points.get(question.id)}
                         onBrokenImage={markBroken}
                       />
                     ))

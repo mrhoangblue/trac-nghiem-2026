@@ -1,6 +1,7 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { loadClassExams } from "@/lib/examSummaryQuery";
 import { verifyAuth } from "@/lib/verifyAuth";
 import type { ClassLeaderboardStudent, ClassLeaderboardView } from "@/utils/classroomTypes";
 
@@ -17,6 +18,8 @@ interface StudentAggregate {
   attemptCount: number;
 }
 
+/** Bài nộp rất nặng (nhật ký làm bài, đáp án); bảng thi đua chỉ cần các trường này. */
+const SUBMISSION_FIELDS = ["status", "isTeacherPreview", "gradingStatus", "examId", "classId", "studentId", "studentEmail", "studentAvatar", "scores", "totalElapsedSeconds", "actualTimeSpent", "examStartTime", "submittedAt"];
 const MAX_ATTEMPT_SECONDS = 7 * 24 * 60 * 60;
 
 function normalizedEmail(value: unknown): string {
@@ -90,6 +93,7 @@ async function loadExamSubmissions(examIds: string[]): Promise<FirebaseFirestore
     const snapshots = await Promise.all(batch.map((examId) => adminDb
       .collection("submissions")
       .where("examId", "==", examId)
+      .select(...SUBMISSION_FIELDS)
       .get()));
     snapshots.forEach((snapshot) => result.push(...snapshot.docs));
   }
@@ -113,19 +117,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const isStudent = studentIds.includes(authUser.uid);
     if (!isTeacher && !isStudent) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
 
-    const [targetExamSnapshot, legacyExamSnapshot, memberSnapshot] = await Promise.all([
-      adminDb.collection("exams").where("targetClassIds", "array-contains", classId).get(),
-      adminDb.collection("exams").where("classIds", "array-contains", classId).get(),
+    const [examDocuments, memberSnapshot, userSnapshots] = await Promise.all([
+      loadClassExams(classId, ["title"]),
       adminDb.collection("class_members").where("classId", "==", classId).get(),
+      studentIds.length
+        ? adminDb.getAll(...studentIds.map((studentId) => adminDb.collection("users").doc(studentId)))
+        : [],
     ]);
-    const examIds = [...new Set([
-      ...targetExamSnapshot.docs.map((document) => document.id),
-      ...legacyExamSnapshot.docs.map((document) => document.id),
-    ])];
-
-    const userSnapshots = studentIds.length
-      ? await adminDb.getAll(...studentIds.map((studentId) => adminDb.collection("users").doc(studentId)))
-      : [];
+    const examIds = examDocuments.map((document) => document.id);
     const memberByStudentId = new Map(memberSnapshot.docs.map((document) => {
       const data = document.data();
       return [String(data.studentId ?? ""), data] as const;

@@ -7,6 +7,7 @@ import { parseExamDateTime } from "@/lib/examAccess";
 import { normalizeResourceLink } from "@/utils/classResourceLinks";
 import { flattenCourseResources, progressDocumentId } from "@/utils/courseProgress";
 import { loadStudentResults } from "@/lib/examResults";
+import { examQuestionCount, loadClassExams } from "@/lib/examSummaryQuery";
 import type { ExamResultSummary } from "@/utils/examResultSummary";
 import { partCountsFromDoc } from "@/utils/examStructure";
 import type {
@@ -230,12 +231,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
       let examOptions: Array<{ id: string; title: string }> = [];
       if (access.isTeacher) {
-        const [targeted, legacy] = await Promise.all([
-          adminDb.collection("exams").where("targetClassIds", "array-contains", classId).select("title").get(),
-          adminDb.collection("exams").where("classIds", "array-contains", classId).select("title").get(),
-        ]);
-        const unique = new Map([...targeted.docs, ...legacy.docs].map((item) => [item.id, String(item.data().title ?? "Bài kiểm tra")]));
-        examOptions = [...unique].map(([id, title]) => ({ id, title }));
+        const options = await loadClassExams(classId, ["title"]);
+        examOptions = options.map((item) => ({ id: item.id, title: String(item.data().title ?? "Bài kiểm tra") }));
       }
       return NextResponse.json({
         class: classInfo,
@@ -247,10 +244,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       });
     }
 
-    const [courseSnapshot, targetExamSnapshot, legacyExamSnapshot] = await Promise.all([
+    // Kết quả đã tóm tắt theo đề: không phải đọc toàn bộ bài nộp của học sinh.
+    const [courseSnapshot, examDocuments, results] = await Promise.all([
       adminDb.collection("class_courses").where("classId", "==", classId).get(),
-      adminDb.collection("exams").where("targetClassIds", "array-contains", classId).get(),
-      adminDb.collection("exams").where("classIds", "array-contains", classId).get(),
+      loadClassExams(classId),
+      access.isTeacher
+        ? new Map<string, ExamResultSummary>()
+        : loadStudentResults(access.authUser.uid, access.authUser.email ?? ""),
     ]);
 
     const fullCourses = courseSnapshot.docs
@@ -285,17 +285,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       updatedAt: course.updatedAt,
     }));
 
-    const examDocuments = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
-    [...targetExamSnapshot.docs, ...legacyExamSnapshot.docs].forEach((document) => {
-      examDocuments.set(document.id, document);
-    });
-
-    // Kết quả đã tóm tắt theo đề: không phải đọc toàn bộ bài nộp của học sinh.
-    const results = !access.isTeacher
-      ? await loadStudentResults(access.authUser.uid, access.authUser.email ?? "")
-      : new Map<string, ExamResultSummary>();
-
-    const exams = [...examDocuments.values()].map((document) => {
+    const exams = await Promise.all(examDocuments.map(async (document) => {
       const data = document.data();
       const result = results.get(document.id);
       const submission = result ? { id: result.latestSubmissionId, totalScore: result.latestTotal ?? undefined } : undefined;
@@ -303,7 +293,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         id: document.id,
         title: String(data.title ?? "Bài kiểm tra chưa đặt tên"),
         description: String(data.description ?? ""),
-        questionCount: Number(data.questionCount ?? (Array.isArray(data.questions) ? data.questions.length : 0)),
+        questionCount: await examQuestionCount(document),
         duration: Number(data.duration ?? 0),
         startTime: typeof data.startTime === "string" ? data.startTime : null,
         endTime: typeof data.endTime === "string" ? data.endTime : null,
@@ -313,7 +303,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         submitted: Boolean(submission),
         ...(submission && { submissionId: submission.id, totalScore: submission.totalScore }),
       };
-    });
+    }));
 
     return NextResponse.json({
       class: classInfo,

@@ -2,20 +2,6 @@
  * classroomService.ts — Firebase service layer for the Classroom module.
  */
 
-import {
-  collection,
-  addDoc,
-  getDocs,
-  query,
-  where,
-  limit,
-  serverTimestamp,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
-import type { ClassGroupDoc } from "@/utils/classroomTypes";
-import type { UserProfile } from "@/lib/AuthContext";
-import { generateSearchKeywords, normalizeTeacherSearchInput } from "@/utils/searchKeywords";
-
 // ── createClass ───────────────────────────────────────────────────────────────
 
 export interface CreateClassInput {
@@ -191,71 +177,4 @@ async function requestClassMembership(
     return { success: true, classId: payload?.classId, className: payload?.className };
   }
   return { success: false, error: payload?.error ?? "JOIN_FAILED" };
-}
-
-// ── searchTeachers ────────────────────────────────────────────────────────────
-
-/**
- * Searches MOD/admin users via the `searchKeywords` array-contains index.
- *
- * Requires a Firestore composite index:
- *   Collection: users | Fields: role (ASC), searchKeywords (ARRAY)
- *
- * Teachers must have the `searchKeywords` field populated in their user doc
- * (via generateSearchKeywords()) for them to appear in results.
- */
-export async function searchTeachers(rawQuery: string): Promise<UserProfile[]> {
-  const keyword = normalizeTeacherSearchInput(rawQuery);
-  if (keyword.length < 2) return [];
-
-  const snap = await getDocs(
-    query(
-      collection(db, "users"),
-      where("role", "in", ["mod", "admin"]),
-      where("searchKeywords", "array-contains", keyword),
-      limit(20)
-    )
-  );
-  return snap.docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile));
-}
-
-/** @deprecated Use generateSearchKeywords from @/utils/searchKeywords */
-export function buildSearchKeywords(
-  fullName: string,
-  email: string,
-  phoneNumber?: string
-): string[] {
-  return generateSearchKeywords(fullName, email, phoneNumber);
-}
-
-// ── removeDiacritics ──────────────────────────────────────────────────────────
-
-/** Vietnamese-aware diacritic stripping. NFD + combining mark removal + đ/Đ. */
-export function removeDiacritics(str: string): string {
-  return str
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[đĐ]/g, (c) => (c === "đ" ? "d" : "D"));
-}
-
-// ── createClassGroup ──────────────────────────────────────────────────────────
-
-export async function createClassGroup(
-  name: string,
-  ownerId: string,
-  description?: string
-): Promise<string> {
-  const payload: Omit<ClassGroupDoc, "createdAt" | "updatedAt"> & {
-    createdAt: unknown;
-    updatedAt: unknown;
-  } = {
-    name,
-    description: description ?? "",
-    ownerId,
-    classIds: [],
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-  const ref = await addDoc(collection(db, "class_groups"), payload);
-  return ref.id;
 }

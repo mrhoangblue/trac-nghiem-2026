@@ -1,10 +1,12 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
+import { sweepAutoGradesInBackground } from "@/lib/essayGrading";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { pushConfigured } from "@/lib/notifications";
 import { verifyAuth } from "@/lib/verifyAuth";
 
 export const runtime = "nodejs";
+export const maxDuration = 300;
 
 const LIMIT = 30;
 
@@ -37,6 +39,8 @@ export async function GET(request: NextRequest) {
       stale.slice(0, 400).forEach((item) => batch.delete(item.ref));
       await batch.commit().catch(() => undefined);
     }
+    // Trang nào mở cũng hỏi chuông định kỳ, nên đây là nhịp để nhặt bài hết giờ chờ AI chấm.
+    sweepAutoGradesInBackground();
     return NextResponse.json({
       items: items.slice(0, LIMIT),
       unread: items.filter((item) => !item.read).length,

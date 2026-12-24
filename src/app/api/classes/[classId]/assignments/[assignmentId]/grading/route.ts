@@ -4,9 +4,8 @@ import { z } from "zod";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { AiGradingError, aiGradingConfigured } from "@/lib/aiGrading";
 import {
-  ASSIGNMENT_ANNOTATIONS, PUBLISHED_ASSIGNMENT_ANNOTATIONS, assignmentMaxScore, runAssignmentAiGrading, storedAiResult, submissionFiles, submissionId,
+  ASSIGNMENT_ANNOTATIONS, PUBLISHED_ASSIGNMENT_ANNOTATIONS, announceAssignmentGrade, assignmentMaxScore, runAssignmentAiGrading, storedAiResult, submissionFiles, submissionId,
 } from "@/lib/assignmentGrading";
-import { notifyUsers } from "@/lib/notifications";
 import { createR2DownloadUrl } from "@/lib/r2Storage";
 import { verifyAuth } from "@/lib/verifyAuth";
 import type { EssayAnnotations, EssayFileView } from "@/utils/essayTypes";
@@ -46,9 +45,9 @@ async function fileViews(data: FirebaseFirestore.DocumentData | undefined): Prom
   }));
 }
 
-function gradeView(value: unknown): { score: number | null; comment: string; gradedAt: string | null } | null {
-  const grade = value as { score?: unknown; comment?: unknown; gradedAt?: unknown } | undefined;
-  return grade && (typeof grade.score === "number" || grade.score === null) ? { score: grade.score, comment: String(grade.comment ?? ""), gradedAt: iso(grade.gradedAt) } : null;
+function gradeView(value: unknown): { score: number | null; comment: string; gradedAt: string | null; byAi: boolean } | null {
+  const grade = value as { score?: unknown; comment?: unknown; gradedAt?: unknown; byAi?: unknown } | undefined;
+  return grade && (typeof grade.score === "number" || grade.score === null) ? { score: grade.score, comment: String(grade.comment ?? ""), gradedAt: iso(grade.gradedAt), byAi: grade.byAi === true } : null;
 }
 
 /**
@@ -180,13 +179,7 @@ export async function PUT(request: NextRequest, route: Params) {
     await batch.commit();
 
     if (final) {
-      await notifyUsers([studentId], {
-        type: "assignment_graded",
-        title: `Bài tập đã được chấm: ${String(assignment.title ?? "Bài tập")}`,
-        body: `Điểm: ${String(round(score!)).replace(".", ",")}/${String(max).replace(".", ",")}`,
-        url: `/student/classes/${classId}/assignments/${assignmentId}`,
-        classId,
-      }).catch((error) => console.error("Notify graded assignment failed:", error));
+      await announceAssignmentGrade({ classId, assignmentId, studentId, assignment, score: score! });
     }
     return NextResponse.json({ success: true, graded: final || snapshot.data()?.gradingStatus === "graded" });
   } catch (error) {

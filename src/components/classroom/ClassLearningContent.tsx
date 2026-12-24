@@ -11,6 +11,7 @@ const ClassActivityHub = dynamic(() => import("@/components/classroom/ClassActiv
 import ClassTabs from "@/components/classroom/ClassTabs";
 const ClassGradebook = dynamic(() => import("@/components/classroom/ClassGradebook"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 const ClassLeaderboard = dynamic(() => import("@/components/classroom/ClassLeaderboard"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
+import { readView, writeView } from "@/lib/viewCache";
 import { flattenCourseResources } from "@/utils/courseProgress";
 import type {
   ClassCourseLesson,
@@ -305,9 +306,10 @@ export default function ClassLearningContent({
     row?.scrollIntoView({ block: "nearest" });
   }, [activeResourceId]);
 
+  // Mở lại lớp: hiện ngay bản vừa xem rồi cập nhật ngầm, không bắt chờ vòng xoay.
+  const viewKey = `class:${classId}:${courseId ?? ""}:${teacherMode ? "teacher" : "student"}`;
   const loadContent = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
     setError(null);
     try {
       const token = await user.getIdToken();
@@ -318,35 +320,54 @@ export default function ClassLearningContent({
       });
       const payload = (await response.json().catch(() => null)) as ContentResponse | { error?: string } | null;
       if (!response.ok || !payload || !("courses" in payload)) {
+        // Bị rời lớp thì không để lại bản cũ trên màn hình.
+        if (response.status === 403 || response.status === 404) setData(null);
         throw new Error(response.status === 403 ? "Bạn không có quyền xem nội dung lớp này." : "Không thể tải nội dung lớp học.");
       }
-      setData(payload);
+      // Giữ nguyên tham chiếu khi không có gì đổi, để bài đang xem không bị nhảy về bài đầu.
+      setData((previous) => (previous && JSON.stringify(previous) === JSON.stringify(payload) ? previous : payload));
+      writeView(user.uid, viewKey, payload);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Không thể tải nội dung lớp học.");
     } finally {
       setLoading(false);
     }
-  }, [classId, courseId, user]);
+  }, [classId, courseId, user, viewKey]);
 
   useEffect(() => {
-    queueMicrotask(() => void loadContent());
-  }, [loadContent]);
+    queueMicrotask(() => {
+      const cached = user ? readView<ContentResponse>(user.uid, viewKey) : null;
+      setData(cached);
+      setLoading(!cached);
+      void loadContent();
+    });
+  }, [loadContent, user, viewKey]);
 
   // Bài tập cho tab Tổng quan và số đếm trên thanh tab; tab Bài tập tự tải bản đầy đủ.
   const [assignments, setAssignments] = useState<ClassAssignmentView[] | null>(null);
   useEffect(() => {
     if (!user || courseId) return;
     let cancelled = false;
+    const key = `class-assignments:${classId}`;
     void (async () => {
+      const cached = readView<ClassAssignmentView[]>(user.uid, key);
+      await Promise.resolve();
+      if (!cancelled) setAssignments(cached);
       try {
         const response = await fetch(`/api/classes/${encodeURIComponent(classId)}/activity?section=assignments`, {
           headers: { Authorization: `Bearer ${await user.getIdToken()}` },
           cache: "no-store",
         });
         const payload = await response.json().catch(() => null) as { assignments?: ClassAssignmentView[] } | null;
-        if (!cancelled) setAssignments(response.ok && Array.isArray(payload?.assignments) ? payload.assignments : []);
+        const rows = response.ok && Array.isArray(payload?.assignments) ? payload.assignments : null;
+        if (!cancelled) setAssignments(rows ?? cached ?? []);
+        // Link tải file hết hạn sau vài phút và tab Tổng quan không cần, nên không lưu.
+        if (rows) writeView(user.uid, key, rows.map((item) => ({
+          ...item, attachment: undefined, submissions: undefined, missingStudents: undefined,
+          mySubmission: item.mySubmission ? { ...item.mySubmission, files: [] } : item.mySubmission,
+        })));
       } catch {
-        if (!cancelled) setAssignments([]);
+        if (!cancelled) setAssignments(cached ?? []);
       }
     })();
     return () => { cancelled = true; };
@@ -777,9 +798,11 @@ export default function ClassLearningContent({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center gap-3 py-16 text-sm font-semibold text-gray-500">
-        <span className="h-5 w-5 animate-spin rounded-full border-2 border-brand-200 border-t-brand-700" />
-        Đang tải không gian học tập…
+      <div role="status" aria-label="Đang tải lớp học" className="space-y-5 motion-safe:animate-pulse">
+        <div className="h-40 rounded-3xl bg-gradient-to-br from-indigo-100 to-violet-100" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((item) => <div key={item} className="h-[4.25rem] rounded-2xl bg-gray-100" />)}</div>
+        <div className="h-64 rounded-3xl bg-gray-100" />
+        <span className="sr-only">Đang tải lớp học…</span>
       </div>
     );
   }
@@ -787,7 +810,10 @@ export default function ClassLearningContent({
   if (!data) {
     return <>
       {back && <Link href={back.href} className="mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline"><ArrowLeft size={15} aria-hidden="true" />{back.label}</Link>}
-      <div className="rounded-2xl border border-danger-200 bg-danger-50 p-5 text-sm text-danger-700">{error}</div>
+      <div className="rounded-2xl border border-danger-200 bg-danger-50 p-5 text-sm text-danger-700">
+        <p role="alert">{error}</p>
+        <button type="button" onClick={() => void loadContent()} className="mt-3 min-h-11 rounded-xl border border-danger-200 bg-white px-4 font-semibold">Thử lại</button>
+      </div>
     </>;
   }
 

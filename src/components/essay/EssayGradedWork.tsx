@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Loader2, MessageSquareText } from "lucide-react";
+import MathText from "@/components/MathText";
 import EssayAnnotator from "@/components/essay/EssayAnnotator";
 import { useEssayPages } from "@/components/essay/useEssayPages";
 import type { EssayAnnotations, EssayFileView, EssayGrading } from "@/utils/essayTypes";
@@ -42,10 +43,13 @@ export default function EssayGradedWork({ data, pending = false }: { data: Essay
   return (
     <section aria-label={pending ? "Bài làm tự luận chưa chấm" : "Bài làm tự luận đã chấm"} className="mt-8 rounded-3xl border border-violet-200 bg-white p-4 shadow-[var(--shadow-soft)] sm:p-6">
       <h2 className="font-display text-lg font-extrabold text-gray-900">{pending ? "Bài làm tự luận (chưa chấm xong)" : "Bài làm tự luận đã chấm"}</h2>
+      {data.grading?.byAi && !pending && (
+        <p className="mt-2 text-xs leading-5 text-gray-600">Bài do AI chấm theo thang điểm của giáo viên. Nếu thấy chưa đúng, em nhắn giáo viên xem lại nhé.</p>
+      )}
       {data.grading?.generalComment && (
         <p className="mt-3 flex items-start gap-2 rounded-2xl bg-violet-50 px-4 py-3 text-sm text-violet-900">
           <MessageSquareText size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span><b>Nhận xét chung:</b> {data.grading.generalComment}</span>
+          <span><b>Nhận xét chung:</b> <MathText text={data.grading.generalComment} /></span>
         </p>
       )}
       <div className="mt-4 rounded-2xl bg-gray-100/80 px-2 pb-6 sm:px-5">

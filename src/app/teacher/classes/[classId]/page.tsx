@@ -448,6 +448,7 @@ export default function TeacherClassDetailPage() {
 
   const [classData, setClassData] = useState<(ClassDoc & { id: string }) | null>(null);
   const [students, setStudents] = useState<StudentRow[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(true);
   const [pendingStudents, setPendingStudents] = useState<PendingStudent[]>([]);
   const [reviewingStudentId, setReviewingStudentId] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
@@ -493,43 +494,35 @@ export default function TeacherClassDetailPage() {
 
         if (!cancelled) setClassData({ ...cd, id: cref.id });
 
-        const ids = cd.studentIds ?? [];
-        const rows: StudentRow[] = [];
-        if (ids.length > 0) {
-          for (const batch of chunkIds(ids, FIRESTORE_IN_LIMIT)) {
-            const q = query(collection(db, "users"), where(documentId(), "in", batch));
-            const snap = await getDocs(q);
-            snap.docs.forEach((d) => {
-              const ud = d.data();
-              rows.push({
-                uid: d.id,
-                fullName: String(ud.fullName ?? "—"),
-                email: String(ud.email ?? ""),
-                school: ud.school ? String(ud.school) : "",
-              });
-            });
-          }
+        // Hiện nội dung lớp ngay; danh sách học sinh, yêu cầu chờ duyệt và đề tải song song.
+        if (!cancelled) setLoading(false);
+
+        const loadStudents = async () => {
+          const batches = chunkIds(cd.studentIds ?? [], FIRESTORE_IN_LIMIT);
+          const snapshots = await Promise.all(batches.map((batch) => getDocs(query(collection(db, "users"), where(documentId(), "in", batch)))));
+          const rows: StudentRow[] = snapshots.flatMap((snap) => snap.docs.map((d) => {
+            const ud = d.data();
+            return { uid: d.id, fullName: String(ud.fullName ?? "—"), email: String(ud.email ?? ""), school: ud.school ? String(ud.school) : "" };
+          }));
           rows.sort((a, b) => a.fullName.localeCompare(b.fullName, "vi"));
-        }
-        if (!cancelled) setStudents(rows);
-
-        const membersResponse = await fetchWithAuth(
-          user,
-          `/api/classes/${encodeURIComponent(classId)}/members`,
-        );
-        if (membersResponse.ok) {
-          const payload = (await membersResponse.json()) as { members?: PendingStudent[] };
+          if (!cancelled) { setStudents(rows); setStudentsLoading(false); }
+        };
+        const loadPending = async () => {
+          const response = await fetchWithAuth(user, `/api/classes/${encodeURIComponent(classId)}/members`);
+          if (!response.ok) return;
+          const payload = (await response.json()) as { members?: PendingStudent[] };
           if (!cancelled) setPendingStudents((payload.members ?? []).filter((member) => member.status === "pending"));
-        }
-
-        // Load teacher's exams for score export
-        const examSnap = await getDocs(
-          query(collection(db, "exams"), where("authorEmail", "==", user.email ?? ""))
-        );
-        if (!cancelled) {
-          setMyExams(
-            examSnap.docs.map((d) => ({ id: d.id, title: String(d.data().title ?? d.id) }))
-          );
+        };
+        const loadExams = async () => {
+          const response = await fetchWithAuth(user, "/api/exams/mine?scope=own");
+          if (!response.ok) return;
+          const payload = (await response.json()) as { exams: ExamOption[] };
+          if (!cancelled) setMyExams(payload.exams.map(({ id, title }) => ({ id, title })));
+        };
+        const results = await Promise.allSettled([loadStudents(), loadPending(), loadExams()]);
+        if (results.some((item) => item.status === "rejected") && !cancelled) {
+          setStudentsLoading(false);
+          setReviewError("Chưa tải được một phần danh sách của lớp. Tải lại trang để thử lại.");
         }
       } catch {
         if (!cancelled) setError("Không thể tải dữ liệu.");
@@ -539,7 +532,7 @@ export default function TeacherClassDetailPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [classId, user, user?.uid, user?.email, isAdmin]);
+  }, [classId, user, user?.uid, isAdmin]);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Add student callback (called from modal on success)
@@ -821,7 +814,7 @@ export default function TeacherClassDetailPage() {
                 >
                   {linkCopied ? <><Check size={13} aria-hidden="true" />Đã sao chép</> : <><Link2 size={13} aria-hidden="true" />Sao chép link mời</>}
                 </button>
-                <HeroChip>{students.length} học sinh</HeroChip>
+                <HeroChip>{classData.studentIds?.length ?? 0} học sinh</HeroChip>
                 {pendingStudents.length > 0 && <HeroChip tone="warn">{pendingStudents.length} chờ duyệt</HeroChip>}
               </ClassHero>
             </div>
@@ -874,7 +867,9 @@ export default function TeacherClassDetailPage() {
                 </button>
               </div>
 
-              {students.length === 0 ? (
+              {studentsLoading ? (
+                <p role="status" className="px-6 py-10 text-center text-sm text-gray-500">Đang tải danh sách học sinh…</p>
+              ) : students.length === 0 ? (
                 <div className="text-center py-16 text-gray-400 text-sm font-medium">
                   Chưa có học sinh nào tham gia lớp.
                 </div>

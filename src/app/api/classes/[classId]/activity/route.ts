@@ -3,7 +3,8 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { createR2DownloadUrl, getR2ObjectMetadata } from "@/lib/r2Storage";
 import { aiGradingConfigured } from "@/lib/aiGrading";
-import { assignmentMaxScore, runAssignmentAiGrading, ASSIGNMENT_ANNOTATIONS, PUBLISHED_ASSIGNMENT_ANNOTATIONS } from "@/lib/assignmentGrading";
+import { assignmentMaxScore, autoPublishAssignment, runAssignmentAiGrading, ASSIGNMENT_ANNOTATIONS, PUBLISHED_ASSIGNMENT_ANNOTATIONS } from "@/lib/assignmentGrading";
+import { HOLD_REASON_TEXT } from "@/utils/autoGradeDecision";
 import { notifyUsers } from "@/lib/notifications";
 import { verifyAuth, type AuthContextData } from "@/lib/verifyAuth";
 
@@ -107,10 +108,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const section = request.nextUrl.searchParams.get("section");
     const announcementsOnly = section === "announcements";
     const assignmentsOnly = section === "assignments";
+    // Học sinh chỉ đọc bài của mình, không kéo bài của cả lớp.
+    const classSubmissions = adminDb.collection("class_assignment_submissions").where("classId", "==", classId);
+    const submissionQuery = access.isTeacher ? classSubmissions : classSubmissions.where("studentId", "==", access.authUser.uid);
     const [announcementSnapshot, assignmentSnapshot, submissionSnapshot] = await Promise.all([
       assignmentsOnly ? Promise.resolve({ docs: [] }) : adminDb.collection("class_announcements").where("classId", "==", classId).get(),
       announcementsOnly ? Promise.resolve({ docs: [] }) : adminDb.collection("class_assignments").where("classId", "==", classId).get(),
-      announcementsOnly ? Promise.resolve({ docs: [] }) : adminDb.collection("class_assignment_submissions").where("classId", "==", classId).get(),
+      announcementsOnly ? Promise.resolve({ docs: [] }) : submissionQuery.get(),
     ]);
 
     const announcements = announcementSnapshot.docs.map((document) => {
@@ -166,7 +170,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           submittedAt: iso(submission.submittedAt),
           graded: submission.gradingStatus === "graded",
           // Điểm chỉ lộ khi đã công bố; giáo viên biết thêm bài nào AI đã chấm nháp.
-          ...(submission.gradingStatus === "graded" && typeof submission.grade?.score === "number" ? { score: submission.grade.score as number, comment: String(submission.grade.comment ?? "") } : {}),
+          ...(submission.gradingStatus === "graded" && typeof submission.grade?.score === "number" ? { score: submission.grade.score as number, comment: String(submission.grade.comment ?? ""), gradedByAi: submission.grade.byAi === true } : {}),
           ...(access.isTeacher ? { hasAiDraft: Boolean(submission.aiGrading) } : {}),
         };
       }));
@@ -199,7 +203,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       viewerRole: access.isTeacher ? "teacher" : "student",
       announcements,
       assignments,
-      ...(access.isTeacher ? { aiAutoGrade: access.classData.aiAutoGradeAssignments === true, aiConfigured: aiGradingConfigured() } : {}),
+      ...(access.isTeacher ? { aiAutoGrade: access.classData.aiAutoGradeAssignments === true, aiAutoPublish: access.classData.aiAutoPublishAssignments === true, aiConfigured: aiGradingConfigured() } : {}),
     });
   } catch (error) {
     console.error("GET class activity failed:", error);
@@ -314,16 +318,27 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const studentName = String(profile.data()?.fullName ?? "Học sinh");
       const autoGrade = access.classData.aiAutoGradeAssignments === true && aiGradingConfigured();
       after(async () => {
-        let graded = false;
+        let note = "";
         if (autoGrade) {
-          graded = Boolean(await runAssignmentAiGrading({ classId, assignmentId, studentId: access.authUser.uid, requestedBy: "auto" })
-            .catch((error) => console.error("Auto AI grading failed:", error instanceof Error ? error.message : error)));
+          try {
+            const target = { classId, assignmentId, studentId: access.authUser.uid };
+            const result = await runAssignmentAiGrading({ ...target, requestedBy: "auto" });
+            if (result) {
+              const held = access.classData.aiAutoPublishAssignments === true ? await autoPublishAssignment({ ...target, result }) : [];
+              note = held === null ? "AI đã chấm và công bố điểm."
+                : held.length > 0 ? `AI chưa công bố: ${held.map((reason) => HOLD_REASON_TEXT[reason]).join("; ")}. Cần thầy cô chấm.`
+                : "AI đã chấm nháp, chờ thầy cô duyệt.";
+            }
+          } catch (error) {
+            console.error("Auto AI grading failed:", error instanceof Error ? error.message : error);
+            note = "AI chưa chấm được bài này, cần thầy cô chấm.";
+          }
         }
         if (typeof access.classData.teacherId === "string") {
           await notifyUsers([access.classData.teacherId], {
             type: "assignment_submitted",
             title: `${studentName} đã nộp bài: ${String(assignmentData.title ?? "Bài tập")}`,
-            body: graded ? "AI đã chấm nháp, chờ thầy cô duyệt." : className(access.classData),
+            body: note || className(access.classData),
             url: `/teacher/classes/${classId}/assignments/${assignmentId}?s=${access.authUser.uid}`,
             classId,
           }).catch((error) => console.error("Notify submission failed:", error));
@@ -347,9 +362,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!access.isTeacher) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     const body = await request.json() as Record<string, unknown>;
     if (body.action === "set_ai_auto_grade") {
-      // Bật: AI chấm nháp ngay khi học sinh nộp bài tập; điểm vẫn chờ giáo viên duyệt.
-      await adminDb.collection("classes").doc(classId).update({ aiAutoGradeAssignments: body.enabled === true, updatedAt: FieldValue.serverTimestamp() });
-      return NextResponse.json({ success: true, aiAutoGrade: body.enabled === true });
+      // enabled: AI chấm ngay khi học sinh nộp. publish: công bố luôn, không chờ giáo viên duyệt.
+      const enabled = body.enabled === true;
+      const publish = enabled && body.publish === true;
+      await adminDb.collection("classes").doc(classId).update({ aiAutoGradeAssignments: enabled, aiAutoPublishAssignments: publish, updatedAt: FieldValue.serverTimestamp() });
+      return NextResponse.json({ success: true, aiAutoGrade: enabled, aiAutoPublish: publish });
     }
     const assignmentId = text(body.assignmentId, 200);
     if (!assignmentId) return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });

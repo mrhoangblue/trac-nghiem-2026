@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { ChevronRight, CirclePlus, FileStack, Gauge, GraduationCap, History, Home, LibraryBig, LogOut, School, ShieldCheck, Target, UserRound, UsersRound, X } from "lucide-react";
+import { ChevronRight, CirclePlus, FileStack, Gauge, GraduationCap, History, Home, LibraryBig, LogOut, School, ShieldCheck, Smartphone, Target, UserRound, UsersRound, X } from "lucide-react";
 import Image from "next/image";
 import { gradeHref } from "@/lib/seo";
 import { useAuth } from "@/lib/AuthContext";
@@ -251,7 +251,7 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
             /* Student nav */
             <>
               <DrawerLink href="/" tone="indigo" icon={Home} active={pathname === "/"} onClose={onClose}>
-                Tất cả đề thi
+                Hôm nay & kho đề
               </DrawerLink>
 
               <SectionLabel>Danh mục đề</SectionLabel>
@@ -328,7 +328,7 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                   active={pathname === "/student/history"}
                   onClose={onClose}
                 >
-                  Lịch sử làm bài
+                  Kết quả của em
                 </DrawerLink>
                 <DrawerLink
                   href="/tai-khoan" tone="amber"
@@ -337,6 +337,9 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                   onClose={onClose}
                 >
                   Tài khoản & cài đặt
+                </DrawerLink>
+                <DrawerLink href="/cai-app" tone="emerald" icon={Smartphone} active={pathname === "/cai-app"} onClose={onClose}>
+                  Cài app vào máy
                 </DrawerLink>
               </div>
             </>

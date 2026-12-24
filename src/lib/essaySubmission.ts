@@ -68,6 +68,11 @@ export async function signEssayFiles(files: EssayFile[]): Promise<EssayFileView[
   })));
 }
 
+/** Đề bật "AI chấm và công bố ngay" thì ghi lịch chấm vào bài nộp; mốc này cũng là lưới an toàn nếu lượt chấm bị ngắt. */
+export function autoGradeSchedule(exam: DocumentData, atMillis: number): DocumentData {
+  return exam.aiAutoGrade === true ? { autoGradeDueAt: Timestamp.fromMillis(atMillis), autoGradeAttempts: 0 } : {};
+}
+
 /**
  * Giáo viên đã reset tự luận và học sinh vừa mở bài: bắt đầu tính giờ nộp từ
  * lúc này. Chạy trong transaction để hai tab mở cùng lúc không tính giờ hai lần.
@@ -81,8 +86,13 @@ export async function startPendingEssayReopen(ref: DocumentReference): Promise<D
     const now = Date.now();
     const pending = pendingEssayReopen(data, now);
     if (!pending) return null;
+    const exam = (await transaction.get(adminDb.collection("exams").doc(String(data.examId ?? "")))).data() ?? {};
     const uploadDeadline = Timestamp.fromMillis(now + pending.minutes * 60 * 1000);
-    transaction.update(ref, { "essay.uploadDeadline": uploadDeadline, "essay.reopen.startedAt": FieldValue.serverTimestamp() });
+    transaction.update(ref, {
+      "essay.uploadDeadline": uploadDeadline,
+      "essay.reopen.startedAt": FieldValue.serverTimestamp(),
+      ...autoGradeSchedule(exam, uploadDeadline.toMillis() + ESSAY_ATTACH_GRACE_MS),
+    });
     return { ...data, essay: { ...(data.essay ?? {}), uploadDeadline } };
   });
 }

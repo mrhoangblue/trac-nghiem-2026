@@ -4,6 +4,7 @@ import { useState, type DragEvent } from "react";
 import { AlertTriangle, Code2, FileText, FileUp, Loader2, Sparkles, Trash2, Wand2 } from "lucide-react";
 import type { SmartParseCounts } from "@/utils/smartParseLatex";
 import LatexCheckPanel from "@/components/exam-editor/LatexCheckPanel";
+import UnclassifiedPanel from "@/components/exam-editor/UnclassifiedPanel";
 
 export interface ImportStats {
   questionCount: number;
@@ -26,7 +27,8 @@ export default function ExamSourceInput({
 }: {
   value: string;
   onChange: (value: string) => void;
-  onAnalyze: () => void;
+  /** Có `source` khi nguồn vừa được sửa ngoài ô soạn (chọn loại câu). */
+  onAnalyze: (source?: string) => void;
   onFile: (file: File) => void;
   importing: boolean;
   counts: SmartParseCounts | null;
@@ -74,7 +76,7 @@ export default function ExamSourceInput({
             className="block h-80 w-full resize-y bg-transparent p-4 font-mono text-[13px] leading-6 text-slate-100 outline-none placeholder:text-slate-500 sm:h-96"
           />
           <div className="flex flex-wrap items-center gap-2 border-t border-white/10 px-3 py-2.5">
-            <button type="button" onClick={onAnalyze} disabled={!value.trim()} className="edu-btn inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50">
+            <button type="button" onClick={() => onAnalyze()} disabled={!value.trim()} className="edu-btn inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50">
               <Wand2 size={16} aria-hidden="true" />Phân tích &amp; xem trước
             </button>
             {value && (
@@ -154,6 +156,8 @@ export default function ExamSourceInput({
           )}
         </div>
       )}
+
+      {!importing && <UnclassifiedPanel source={value} onResolve={(next) => { onChange(next); onAnalyze(next); }} />}
 
       {!importing && <LatexCheckPanel source={value} onChange={onChange} />}
 

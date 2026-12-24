@@ -18,7 +18,7 @@ import {
   processTikzToImagesWithStats,
   storeTikzDataUri,
 } from "@/utils/tikzToImage";
-import { countQuestionsByPart, normalizeStructure, sanitizeScoringConfig, structureProblems } from "@/utils/examStructure";
+import { countQuestionsByPart, hasEssayPart, normalizeStructure, sanitizeScoringConfig, structureProblems } from "@/utils/examStructure";
 import { mapWithConcurrency } from "@/utils/asyncPool";
 import { normalizeVersioning } from "@/utils/examVersions";
 
@@ -50,6 +50,7 @@ interface UploadQuizRequest {
   maxRetries?: number;
   versioning?: unknown;
   warnEarlySubmit?: unknown;
+  aiAutoGrade?: unknown;
   isShared?: boolean;
   gradeLevel?: string;
   examType?: string | null;
@@ -319,6 +320,7 @@ export async function POST(request: NextRequest) {
       maxRetries: Number(body.maxRetries ?? 1),
       versioning: normalizeVersioning(body.versioning),
       warnEarlySubmit: body.warnEarlySubmit === true,
+      aiAutoGrade: body.aiAutoGrade === true && hasEssayPart(structure),
       isShared: Boolean(body.isShared),
       gradeLevel: body.gradeLevel ?? "",
       examType: body.examType ?? null,

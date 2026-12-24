@@ -4,10 +4,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { recordSubmission } from "@/lib/examResults";
+import { loadOwnSubmissions } from "@/lib/ownSubmissions";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { normalizeAnswer } from "@/utils/examTypes";
 import { ESSAY_UPLOAD_GRACE_MINUTES, hasEssayPart } from "@/utils/examStructure";
-import { startPendingEssayReopen, uploadWindow } from "@/lib/essaySubmission";
+import { ESSAY_ATTACH_GRACE_MS, autoGradeSchedule, startPendingEssayReopen, uploadWindow } from "@/lib/essaySubmission";
 import { pendingEssayReopen } from "@/utils/essayReset";
 import { pickVersionCode, versionCodes } from "@/utils/examVersions";
 import { isClassOnly } from "@/utils/examAudience";
@@ -132,13 +133,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "EXAM_ID_REQUIRED" }, { status: 400 });
     }
 
-    // Query only by examId (single-field index), then enforce ownership on the
-    // server. This avoids fragile client-side composite-index queries while
-    // never exposing another student's answers.
-    const snapshot = await adminDb.collection("submissions").where("examId", "==", examId).get();
-    const owned = snapshot.docs
-      .map((document) => ({ id: document.id, data: document.data() }))
-      .filter(({ data }) => String(data.studentEmail ?? "").toLowerCase() === authUser.email.toLowerCase());
+    // Truy vấn ngay theo chủ bài ở máy chủ, không đọc bài của học sinh khác.
+    const owned = (await loadOwnSubmissions(examId, authUser.email))
+      .map((document) => ({ id: document.id, data: document.data() }));
     const completedCount = owned.filter(({ data }) =>
       data.status === "COMPLETED" && data.isTeacherPreview !== true
     ).length;
@@ -210,11 +207,10 @@ export async function POST(request: NextRequest) {
     if (body.action === "start") {
       const isStaff = ["admin", "mod"].includes(authUser.role);
       const isTeacherPreview = Boolean(body.isTeacherPreview && isStaff);
-      const existingSnapshot = await adminDb.collection("submissions").where("examId", "==", examId).get();
-      const existing = existingSnapshot.docs.find((document) => {
+      const ownSubmissions = await loadOwnSubmissions(examId, authUser.email);
+      const existing = ownSubmissions.find((document) => {
         const data = document.data();
         return data.status === "IN_PROGRESS"
-          && String(data.studentEmail ?? "").toLowerCase() === authUser.email.toLowerCase()
           && Boolean(data.isTeacherPreview) === isTeacherPreview;
       });
       if (existing) {
@@ -222,11 +218,10 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ id: existing.id, resumed: true, examCode: typeof examCode === "string" ? examCode : null });
       }
       if (!isStaff) {
-        const completedCount = existingSnapshot.docs.filter((document) => {
+        const completedCount = ownSubmissions.filter((document) => {
           const data = document.data();
           return data.status === "COMPLETED"
-            && data.isTeacherPreview !== true
-            && String(data.studentEmail ?? "").toLowerCase() === authUser.email.toLowerCase();
+            && data.isTeacherPreview !== true;
         }).length;
         const denial = await checkStartAllowed({
           examId,
@@ -238,10 +233,12 @@ export async function POST(request: NextRequest) {
         if (denial) return NextResponse.json({ error: denial.error }, { status: denial.status });
       }
       // Đề trộn nhiều mã: chia đều mã cho các lượt làm của đề này.
-      const examCode = pickVersionCode(
-        versionCodes(exam.versioning),
-        existingSnapshot.docs.map((document) => document.data().examCode as string | undefined),
-      );
+      // Phải đếm mã của mọi học sinh, không chỉ bài của em này; chỉ đọc đúng trường mã đề.
+      const codes = versionCodes(exam.versioning);
+      const usedCodes = codes.length > 0
+        ? (await adminDb.collection("submissions").where("examId", "==", examId).select("examCode").get()).docs.map((document) => document.data().examCode as string | undefined)
+        : [];
+      const examCode = pickVersionCode(codes, usedCodes);
 
       const sessionRef = adminDb.collection("submissions").doc();
       await sessionRef.set({
@@ -374,7 +371,7 @@ export async function POST(request: NextRequest) {
       lastInteractionAtSeconds: clampInteger(body.lastInteractionAtSeconds, 0, 7 * 24 * 60 * 60),
       ...(isTeacherPreview ? { isTeacherPreview: true } : {}),
       ...(body.exitedEarly ? { exitedEarly: true } : {}),
-      ...(uploadDeadline ? { gradingStatus: "pending", essay: { uploadDeadline } } : {}),
+      ...(uploadDeadline ? { gradingStatus: "pending", essay: { uploadDeadline }, ...autoGradeSchedule(exam, uploadDeadline.toMillis() + ESSAY_ATTACH_GRACE_MS) } : {}),
     };
 
     const submissionRef = sessionRef ?? adminDb.collection("submissions").doc();

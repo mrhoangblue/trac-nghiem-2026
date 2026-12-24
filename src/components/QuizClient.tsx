@@ -11,7 +11,7 @@ import ReviewMode from "@/components/ReviewMode";
 import EssayUploadPanel from "@/components/essay/EssayUploadPanel";
 import EssayUploadStage from "@/components/essay/EssayUploadStage";
 import { FitCard, FitStage } from "@/components/QuizFit";
-import { hasEssayPart, isEssayOnly, type ExamStructure } from "@/utils/examStructure";
+import { examMaxScore, hasEssayPart, isEssayOnly, type ExamStructure } from "@/utils/examStructure";
 import { answersToDisplay, answersToOriginal, buildExamVersion } from "@/utils/examVersions";
 import { db } from "@/lib/firebase";
 import {
@@ -278,6 +278,7 @@ export default function QuizClient({
   versioning,
   accessPassword,
   warnEarlySubmit,
+  scoringConfig,
   teacherName,
   teacherHonorific,
 }: QuizClientProps) {
@@ -1090,6 +1091,7 @@ export default function QuizClient({
           p2Ans={p2Ans}
           p3Ans={p3Ans}
           scoreResult={scoreResult}
+          maxScore={examMaxScore(reviewState.questions, scoringConfig)}
         />
       );
     }

@@ -81,6 +81,7 @@ export default function CreateExamPage() {
   const [endTime, setEndTime] = useState("");
   const [answerRelease, setAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
   const [warnEarlySubmit, setWarnEarlySubmit] = useState(true);
+  const [aiAutoGrade, setAiAutoGrade] = useState(false);
   const [examPassword, setExamPassword] = useState("");
 
   // ── New fields ─────────────────────────────────────────────────────────────
@@ -124,12 +125,13 @@ export default function CreateExamPage() {
   }, [targetType, user?.uid, myClasses.length]);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
-  const handleSmartClassify = () => {
-    if (!smartInput.trim()) {
+  const handleSmartClassify = (source?: string) => {
+    const latex = source ?? smartInput;
+    if (!latex.trim()) {
       alert("Vui lòng nhập nội dung LaTeX vào ô bên dưới.");
       return;
     }
-    const result = smartParseLatex(smartInput, { essay: true });
+    const result = smartParseLatex(latex, { essay: true });
     setPart1(result.part1);
     setPart2(result.part2);
     setPart3(result.part3);
@@ -144,7 +146,7 @@ export default function CreateExamPage() {
     ]);
     setPreviewData({ title: examTitle.trim() || "Đề thi chưa đặt tên", questions });
     const missingAnswers = getMissingShortAnswerQuestionNumbers(questions);
-    if (missingAnswers.length > 0) {
+    if (source === undefined && missingAnswers.length > 0) {
       alert(`Cảnh báo: câu ${missingAnswers.join(", ")} chưa có đáp án trả lời ngắn. Hệ thống sẽ không cho lưu cho đến khi bổ sung đáp án.`);
     }
   };
@@ -261,6 +263,7 @@ export default function CreateExamPage() {
           endTime: toStoredDateTime(endTime),
           answerRelease,
           warnEarlySubmit,
+          aiAutoGrade,
           password: examPassword,
           rawLatex: { part1, part2, part3, ...(hasEssayPart(structure) ? { part4 } : {}) },
           authorEmail: user?.email ?? "",
@@ -419,6 +422,8 @@ export default function CreateExamPage() {
                 onAnswerRelease={setAnswerRelease}
                 warnEarlySubmit={warnEarlySubmit}
                 onWarnEarlySubmit={setWarnEarlySubmit}
+                aiAutoGrade={aiAutoGrade}
+                onAiAutoGrade={setAiAutoGrade}
                 onEndTime={setEndTime}
                 scoring={scoringView}
                 onScoring={setScoringConfig}

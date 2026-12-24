@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { GRADING_DRAFTS_COLLECTION } from "@/lib/essaySubmission";
+import { aiGradingConfigured } from "@/lib/aiGrading";
+import { sweepAutoGradesInBackground } from "@/lib/essayGrading";
 import { refreshResultForSubmission } from "@/lib/examResults";
 import { deleteFromR2 } from "@/lib/r2Storage";
 import { verifyAuth, type AuthContextData } from "@/lib/verifyAuth";
@@ -9,6 +11,8 @@ import { hasEssayPart } from "@/utils/examStructure";
 import { essayFileKeysOf, essayOpenWindowMinutes, essayResetMinutes, pickEssayResetTarget } from "@/utils/essayReset";
 
 export const runtime = "nodejs";
+// Lượt quét bài chờ AI chấm chạy sau khi đã trả lời.
+export const maxDuration = 300;
 
 export async function GET(
   request: NextRequest,
@@ -112,6 +116,8 @@ export async function GET(
           ? (submission.essay as { files: unknown[] }).files.length
           : 0,
         isTeacherPreview: submission.isTeacherPreview === true,
+        gradedByAi: submission.gradingStatus === "graded" && (submission.grading as { byAi?: unknown } | undefined)?.byAi === true,
+        autoGradePending: submission.gradingStatus === "pending" && Boolean(submission.autoGradeDueAt),
         examCode: typeof submission.examCode === "string" ? submission.examCode : null,
         studentId: typeof submission.studentId === "string" && submission.studentId
           ? submission.studentId
@@ -150,7 +156,8 @@ export async function GET(
       }));
     classes.sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }));
 
-    return NextResponse.json({ submissions, classes, p1Correct }, { headers: { "Cache-Control": "private, no-store" } });
+    sweepAutoGradesInBackground();
+    return NextResponse.json({ submissions, classes, p1Correct, aiAutoGrade: exam.aiAutoGrade === true, aiConfigured: aiGradingConfigured() }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("GET /api/exams/[examId]/submissions failed:", error);
     return NextResponse.json({ error: "SUBMISSIONS_LOAD_FAILED" }, { status: 500 });
@@ -306,6 +313,8 @@ async function resetEssay(input: {
     "essay.uploadDeadline": FieldValue.delete(),
     "essay.finalizedAt": FieldValue.delete(),
     "essay.uploadedAt": FieldValue.delete(),
+    autoGradeDueAt: FieldValue.delete(),
+    autoGradeAttempts: FieldValue.delete(),
     "essay.reopen": { minutes, openBy, reopenedAt: FieldValue.serverTimestamp(), reopenedBy: authUser.email },
   });
   essayGradingRefs(target.id).forEach((ref) => batch.delete(ref));

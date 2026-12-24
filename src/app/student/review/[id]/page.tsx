@@ -9,7 +9,7 @@ import { ScoreResult, P2_TABLE, normalizeAnswer } from "@/utils/examTypes";
 import ReviewMode, { type EssayReview } from "@/components/ReviewMode";
 import EssayGradedWork, { useEssayResult } from "@/components/essay/EssayGradedWork";
 import { useAuth } from "@/lib/AuthContext";
-import { essayQuestionPoints, hasEssayPart } from "@/utils/examStructure";
+import { essayQuestionPoints, examMaxScore, hasEssayPart } from "@/utils/examStructure";
 import { answersToDisplay, buildExamVersion } from "@/utils/examVersions";
 import StateIcon from "@/components/StateIcon";
 
@@ -126,6 +126,7 @@ export default function ReviewPage() {
   const [gradingStatus, setGradingStatus] = useState<"pending" | "graded" | null>(null);
   const [releaseMessage, setReleaseMessage] = useState<string | null>(null);
   const [part4TotalScore, setPart4TotalScore] = useState<number | null>(null);
+  const [maxScore, setMaxScore] = useState(10);
   const { user } = useAuth();
   const getToken = useCallback(() => user!.getIdToken(), [user]);
   const essayResult = useEssayResult(gradingStatus === "graded" ? id : null, user ? getToken : null);
@@ -134,6 +135,7 @@ export default function ReviewPage() {
     return {
       scores: essayResult.data.grading.essayScores,
       comments: essayResult.data.grading.essayComments,
+      byAi: essayResult.data.grading.byAi === true,
       maxPoints: essayQuestionPoints(questions, part4TotalScore),
       total: part4TotalScore,
       slot: <EssayGradedWork data={essayResult.data} />,
@@ -188,6 +190,7 @@ export default function ReviewPage() {
         const version = buildExamVersion(reviewPayload.questions, reviewPayload.versioning, reviewPayload.examCode, reviewPayload.examId ?? "");
         const qs = version.questions;
         setQuestions(qs);
+        setMaxScore(examMaxScore(qs, reviewPayload.scoringConfig));
 
         // 4. Parse đáp án từ answersJson
         const { p1Ans: a1, p2Ans: a2, p3Ans: a3 } = answersToDisplay(parseAnswers(reviewPayload.answersJson ?? "{}"), version.orders);
@@ -220,7 +223,7 @@ export default function ReviewPage() {
           href="/student/history"
           className="px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-xl transition-colors"
         >
-          ← Quay lại lịch sử
+          ← Về kết quả
         </Link>
       </div>
     );
@@ -234,7 +237,7 @@ export default function ReviewPage() {
         <p className="mt-2 text-sm leading-6 text-gray-500">
           {releaseMessage}
         </p>
-        <Link href="/student/history" className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-gray-100 px-5 text-sm font-bold text-gray-800 hover:bg-gray-200">← Quay lại lịch sử</Link>
+        <Link href="/student/history" className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-gray-100 px-5 text-sm font-bold text-gray-800 hover:bg-gray-200">← Về kết quả</Link>
       </div>
     );
   }
@@ -243,8 +246,8 @@ export default function ReviewPage() {
       <div className="mx-auto max-w-lg px-4 py-20 text-center">
         <StateIcon icon="lock" tone="brand" className="mx-auto mb-4" />
         <h1 className="font-display text-xl font-extrabold text-gray-900">{examTitle}</h1>
-        <p className="mt-2 text-sm leading-6 text-gray-500">Bài có phần tự luận đang chờ giáo viên chấm. Điểm, đáp án và bài chữa sẽ hiện ở đây khi chấm xong.</p>
-        <Link href="/student/history" className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-gray-100 px-5 text-sm font-bold text-gray-800 hover:bg-gray-200">← Quay lại lịch sử</Link>
+        <p className="mt-2 text-sm leading-6 text-gray-500">Phần tự luận chưa chấm xong. Điểm, đáp án và bài chữa sẽ hiện ở đây khi chấm xong.</p>
+        <Link href="/student/history" className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-gray-100 px-5 text-sm font-bold text-gray-800 hover:bg-gray-200">← Về kết quả</Link>
       </div>
     );
   }
@@ -256,9 +259,9 @@ export default function ReviewPage() {
       <div className="workspace-page max-w-3xl mx-auto px-4 pt-6">
         <Link
           href="/student/history"
-          className="inline-flex items-center gap-1 text-sm text-gray-400 hover:text-brand-600 transition-colors"
+          className="inline-flex items-center gap-1 text-sm min-h-11 font-semibold text-gray-600 hover:text-brand-700 transition-colors"
         >
-          ← Quay lại lịch sử
+          ← Về kết quả
         </Link>
       </div>
 
@@ -269,6 +272,7 @@ export default function ReviewPage() {
         p2Ans={p2Ans}
         p3Ans={p3Ans}
         scoreResult={scoreResult}
+        maxScore={maxScore}
         standalone
         essay={essayReview}
       />
@@ -279,7 +283,7 @@ export default function ReviewPage() {
           href="/student/history"
           className="px-8 py-3 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-xl transition-colors"
         >
-          ← Lịch sử làm bài
+          ← Kết quả của em
         </Link>
         <Link
           href="/"

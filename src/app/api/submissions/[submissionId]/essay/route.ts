@@ -1,9 +1,10 @@
 import { answerReleaseState } from "@/lib/examAnswerRelease";
 import { FieldValue } from "firebase-admin/firestore";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import {
   ESSAY_ATTACH_GRACE_MS,
+  autoGradeSchedule,
   essayFiles,
   loadSubmissionForUser,
   millis,
@@ -11,12 +12,15 @@ import {
   uploadWindow,
   GRADING_DRAFTS_COLLECTION,
 } from "@/lib/essaySubmission";
+import { autoGradeEssay } from "@/lib/essayGrading";
 import { classAssignmentStorageConfigured, createR2UploadUrl, deleteFromR2, getR2ObjectMetadata } from "@/lib/r2Storage";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { ESSAY_MAX_FILES } from "@/utils/examStructure";
 import type { EssayAnnotations, EssayFile, EssayGrading, EssayUploadState } from "@/utils/essayTypes";
 
 export const runtime = "nodejs";
+// Đủ thời gian cho lượt AI chấm chạy sau khi đã trả lời học sinh.
+export const maxDuration = 300;
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
@@ -62,6 +66,7 @@ export async function GET(request: NextRequest, { params }: Params) {
       uploadOpen: window.open,
       finalized: window.finalized,
       gradingStatus,
+      autoGrade: exam.aiAutoGrade === true,
     };
     const revealGrading = isGrader || (gradingStatus === "graded" && (await answerReleaseState(String(data.examId), exam, data.isTeacherPreview === true)).released);
     let grading: EssayGrading | null = null;
@@ -181,10 +186,15 @@ export async function POST(request: NextRequest, { params }: Params) {
       if (data.status !== "COMPLETED" || data.gradingStatus !== "pending") {
         return NextResponse.json({ error: "NOT_IN_UPLOAD_STAGE" }, { status: 409 });
       }
-      if (!window.finalized) await ref.update({ "essay.finalizedAt": FieldValue.serverTimestamp() });
+      const autoGrade = loaded.exam.aiAutoGrade === true;
+      if (!window.finalized) await ref.update({ "essay.finalizedAt": FieldValue.serverTimestamp(), ...autoGradeSchedule(loaded.exam, Date.now()) });
       await answerReleaseState(String(data.examId), loaded.exam, data.isTeacherPreview === true)
         .catch((error) => console.error("Check answer release failed:", error));
-      return NextResponse.json({ success: true });
+      if (autoGrade && !window.finalized) {
+        after(() => autoGradeEssay(submissionId, { force: true }).then(() => undefined)
+          .catch((error) => console.error("Auto essay grading failed:", error instanceof Error ? error.message : error)));
+      }
+      return NextResponse.json({ success: true, autoGrade });
     }
 
     return NextResponse.json({ error: "INVALID_ACTION" }, { status: 400 });

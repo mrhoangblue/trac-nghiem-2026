@@ -15,11 +15,8 @@ import {
   signInWithPopup,
   signOut,
 } from "firebase/auth";
-import {
-  doc,
-  getDoc,
-} from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
+import { auth } from "@/lib/firebaseAuth";
+import { clearViews } from "@/lib/viewCache";
 import { useRouter, usePathname } from "next/navigation";
 import { EXAM_FONT_SCALE, resolveUserSettings, type UserSettings } from "@/utils/userSettings";
 
@@ -56,6 +53,8 @@ interface AuthContextValue {
   user: User | null;
   userProfile: UserProfile | null;
   loading: boolean;
+  /** Hồ sơ đã được máy chủ xác nhận trong lần mở này (không chỉ là bản lưu trên máy). */
+  profileFresh: boolean;
   isAdmin: boolean;
   isMod: boolean;
   /** Tài khoản quản trị hệ thống (máy chủ xác nhận). null: đang kiểm tra. */
@@ -89,6 +88,38 @@ function isProfileComplete(data: Partial<UserProfile> | null | undefined): boole
   return true;
 }
 
+const PROFILE_KEY = "profile:v1";
+
+/** Bản hồ sơ lưu trên máy để mở app là vào ngay; quyền thật vẫn do máy chủ kiểm tra ở từng API. */
+function readCachedProfile(uid: string): UserProfile | null {
+  try {
+    const cached = JSON.parse(window.localStorage.getItem(PROFILE_KEY) ?? "null") as UserProfile | null;
+    return cached?.uid === uid && isProfileComplete(cached) ? cached : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheProfile(profile: UserProfile | null) {
+  try {
+    if (profile) window.localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    else window.localStorage.removeItem(PROFILE_KEY);
+  } catch { /* localStorage bị chặn: lần sau tải lại từ máy chủ */ }
+}
+
+function ProfileErrorScreen({ onRetry, onLogout }: { onRetry: () => void; onLogout: () => void }) {
+  return (
+    <div role="alert" className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 px-6 text-center">
+      <p className="font-display text-xl font-extrabold text-gray-900">Chưa tải được hồ sơ của bạn</p>
+      <p className="max-w-sm text-sm leading-6 text-gray-600">Kiểm tra kết nối mạng rồi thử lại. Nếu vẫn không được, tài khoản có thể đang bị khoá, hãy báo giáo viên.</p>
+      <div className="mt-2 flex flex-wrap justify-center gap-2">
+        <button type="button" onClick={onRetry} className="edu-btn min-h-12 rounded-xl px-6 text-sm font-semibold text-white">Thử lại</button>
+        <button type="button" onClick={onLogout} className="min-h-12 rounded-xl border border-gray-300 bg-white px-6 text-sm font-semibold text-gray-700">Đăng xuất</button>
+      </div>
+    </div>
+  );
+}
+
 function LoadingScreen() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50">
@@ -107,6 +138,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileFresh, setProfileFresh] = useState(false);
+  const [profileError, setProfileError] = useState(false);
   const [sysCheck, setSysCheck] = useState<{ uid: string; ok: boolean } | null>(null);
   const router = useRouter();
   const pathname = usePathname();
@@ -117,40 +150,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     stateRef.current = { user, userProfile, loading, pathname };
   });
 
-  // ── Fetch / upsert user profile from Firestore ─────────────────────────────
+  // ── Hồ sơ người dùng, đọc qua API để khung chung không phải tải Firestore ──
   const fetchProfile = useCallback(async (firebaseUser: User): Promise<UserProfile | null> => {
-    const ref = doc(db, "users", firebaseUser.uid);
-
-    // Regular user: fetch doc, return null if incomplete
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return null;
-    const data = snap.data() as UserProfile;
-    return isProfileComplete(data) ? data : null;
+    const request = async (forceRefresh: boolean) => fetch("/api/profile", {
+      headers: { Authorization: `Bearer ${await firebaseUser.getIdToken(forceRefresh)}` },
+      cache: "no-store",
+    });
+    let response = await request(false);
+    if (!response.ok) response = await request(response.status === 401);
+    if (response.status === 401) throw new Error("PROFILE_DENIED");
+    if (!response.ok) throw new Error("PROFILE_LOAD_FAILED");
+    const { profile } = await response.json() as { profile: UserProfile | null };
+    return isProfileComplete(profile) ? profile : null;
   }, []);
+
+  const loadProfile = useCallback(async (firebaseUser: User) => {
+    const cached = readCachedProfile(firebaseUser.uid);
+    if (cached) {
+      setUserProfile(cached);
+      setLoading(false);
+    }
+    try {
+      const profile = await fetchProfile(firebaseUser);
+      if (auth.currentUser?.uid !== firebaseUser.uid) return; // đã đổi tài khoản trong lúc tải
+      cacheProfile(profile);
+      setUserProfile((current) => (JSON.stringify(current) === JSON.stringify(profile) ? current : profile));
+      setProfileFresh(true);
+      setProfileError(false);
+    } catch (error) {
+      console.error("Load profile failed:", error);
+      const denied = error instanceof Error && error.message === "PROFILE_DENIED";
+      if (auth.currentUser?.uid === firebaseUser.uid && (denied || !cached)) {
+        if (denied) cacheProfile(null);
+        setProfileError(true);
+      }
+    }
+    setLoading(false);
+  }, [fetchProfile]);
 
   // ── Public refreshProfile (called after onboarding submit) ─────────────────
   const refreshProfile = useCallback(async () => {
     const { user: currentUser } = stateRef.current;
     if (!currentUser) return;
     const profile = await fetchProfile(currentUser);
+    cacheProfile(profile);
     setUserProfile(profile);
+    setProfileFresh(true);
+    setProfileError(false);
   }, [fetchProfile]);
 
   // ── Auth state listener ────────────────────────────────────────────────────
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
+      setProfileFresh(false);
+      setProfileError(false);
       if (!firebaseUser) {
+        // Đăng xuất (kể cả ở tab khác): không để lại dữ liệu cho người dùng sau.
+        cacheProfile(null);
+        clearViews();
         setUserProfile(null);
         setLoading(false);
         return;
       }
-      const profile = await fetchProfile(firebaseUser);
-      setUserProfile(profile);
-      setLoading(false);
+      setUserProfile((current) => (current?.uid === firebaseUser.uid ? current : null));
+      setLoading(true);
+      void loadProfile(firebaseUser);
     });
     return unsub;
-  }, [fetchProfile]);
+  }, [loadProfile]);
 
   // Cỡ chữ đề theo cài đặt tài khoản (.exam-reading nhân với --exam-scale).
   const examFontScale = resolveUserSettings(userProfile?.settings).examFontScale;
@@ -192,10 +260,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isSystemAdmin !== false) return; // đang kiểm tra hoặc là quản trị hệ thống: không ép chọn vai trò
     if (OPEN_ROUTES.includes(pathname)) return; // already there — don't loop
     if (pathname.startsWith("/system")) return; // khu quản trị hệ thống không cần hồ sơ học sinh/giáo viên
+    if (profileError) return; // lỗi mạng không có nghĩa là chưa có hồ sơ
     if (!userProfile) {
       router.replace("/onboarding");
     }
-  }, [loading, user, userProfile, pathname, router, isSystemAdmin]);
+  }, [loading, user, userProfile, pathname, router, isSystemAdmin, profileError]);
 
   // ── Route guard: profile complete + on /onboarding → redirect home ─────────
   useEffect(() => {
@@ -235,10 +304,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Show loading screen while Firebase auth resolves
   const publicPage = pathname === "/" || pathname.startsWith("/de-thi/");
   if (loading && !publicPage) return <LoadingScreen />;
+  if (profileError && user && !publicPage && !pathname.startsWith("/system")) {
+    return <ProfileErrorScreen onLogout={logout} onRetry={() => { setProfileError(false); setLoading(true); void loadProfile(user); }} />;
+  }
 
   return (
     <AuthContext.Provider
-      value={{ user, userProfile, loading, isAdmin, isMod, isSystemAdmin, login, logout, refreshProfile }}
+      value={{ user, userProfile, loading, profileFresh, isAdmin, isMod, isSystemAdmin, login, logout, refreshProfile }}
     >
       {children}
     </AuthContext.Provider>

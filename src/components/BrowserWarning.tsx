@@ -1,6 +1,7 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { Compass } from "lucide-react";
 
 /**
  * In-app browser patterns that break Firebase Google Auth popup.
@@ -24,36 +25,40 @@ export default function BrowserWarning({
   // Máy chủ trả false để khớp SSR; trình duyệt đọc user agent thật.
   const detected = useSyncExternalStore(subscribeNever, isInAppBrowser, () => false);
 
+  const [copied, setCopied] = useState(false);
+
   if (!detected) {
     return <>{children}</>;
   }
 
+  const android = /Android/.test(navigator.userAgent)
+    ? `intent://${window.location.host}${window.location.pathname}${window.location.search}#Intent;scheme=https;package=com.android.chrome;end`
+    : null;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(window.location.href); setCopied(true); } catch { /* trình duyệt chặn: vẫn còn hướng dẫn bên dưới */ }
+  };
+
   // ── Full-screen blocking overlay ───────────────────────────────────────────
   return (
     <div
-      className="fixed inset-0 z-[99999] flex flex-col items-center justify-center bg-white"
+      className="fixed inset-0 z-[99999] flex flex-col items-center overflow-y-auto bg-white sm:justify-center"
       style={{ padding: "2rem" }}
     >
-      {/* Icon */}
-      <div className="w-20 h-20 rounded-2xl bg-orange-50 border-2 border-orange-200 flex items-center justify-center text-4xl mb-6 shadow-sm">
-        ⚠️
-      </div>
+      <span className="mb-6 grid h-16 w-16 place-items-center rounded-2xl bg-amber-50 text-amber-700"><Compass size={30} aria-hidden="true" /></span>
 
       {/* Heading */}
       <h1
         className="text-2xl font-extrabold text-gray-900 text-center mb-3"
         style={{ lineHeight: 1.35 }}
       >
-        Trình duyệt không được hỗ trợ
+        Mở bằng Safari hoặc Chrome nhé
       </h1>
 
-      {/* Main message */}
-      <p className="text-gray-600 text-center text-base leading-relaxed mb-8 max-w-sm">
-        Vui lòng mở trang web bằng{" "}
-        <strong className="text-brand-600">Safari</strong> hoặc{" "}
-        <strong className="text-brand-600">Chrome</strong> để hệ thống hoạt động
-        ổn định nhất.
-      </p>
+      <p className="mb-5 max-w-sm text-center text-base leading-relaxed text-gray-600">Google không cho đăng nhập bên trong Zalo, Facebook hay Messenger. Mở trang bằng trình duyệt của máy là vào học được ngay.</p>
+      <div className="mb-6 flex w-full max-w-sm flex-col gap-2">
+        {android && <a href={android} className="edu-btn inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-sm font-semibold text-white">Mở bằng Chrome</a>}
+        <button type="button" onClick={() => void copy()} className="min-h-12 rounded-xl border border-gray-300 bg-white px-5 text-sm font-semibold text-gray-800">{copied ? "Đã sao chép, dán vào Safari hoặc Chrome" : "Sao chép địa chỉ trang"}</button>
+      </div>
 
       {/* Steps */}
       <div className="w-full max-w-sm bg-gray-50 border border-gray-200 rounded-2xl p-5 space-y-4">
@@ -67,8 +72,8 @@ export default function BrowserWarning({
           </span>
           <p className="text-sm text-gray-700 leading-relaxed">
             Bấm vào biểu tượng{" "}
-            <span className="font-bold">3 chấm (⋯)</span> hoặc{" "}
-            <span className="font-bold">dấu chia sẻ (⎙)</span> ở góc phải màn
+            <span className="font-bold">ba chấm</span> hoặc{" "}
+            <span className="font-bold">nút chia sẻ</span> ở góc phải màn
             hình.
           </p>
         </div>
@@ -101,10 +106,6 @@ export default function BrowserWarning({
         </div>
       </div>
 
-      {/* URL copy hint */}
-      <p className="mt-6 text-xs text-gray-400 text-center max-w-xs leading-relaxed">
-        Hoặc sao chép đường dẫn trên thanh địa chỉ rồi dán vào Safari / Chrome.
-      </p>
     </div>
   );
 }

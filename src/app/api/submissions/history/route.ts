@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
 import { configuredReleaseState } from "@/lib/examAnswerRelease";
+import { sweepAutoGradesInBackground } from "@/lib/essayGrading";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
+
+export const runtime = "nodejs";
+export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {
   try {
@@ -33,6 +37,11 @@ export async function GET(request: NextRequest) {
       const released = exam && configuredReleaseState(exam, data.isTeacherPreview === true).released;
       const revealParts = data.gradingStatus !== "pending" && released;
       const submittedAt = data.submittedAt instanceof Timestamp ? data.submittedAt.toDate().toISOString() : null;
+      // Phần không có câu nào thì không trả điểm 0 gây hiểu nhầm.
+      const hasPart = (key: "part1" | "part2" | "part3") => {
+        const part = data.scores?.[key] as { total?: unknown; details?: unknown } | undefined;
+        return part ? (key === "part2" ? !Array.isArray(part.details) || part.details.length > 0 : part.total !== 0) : true;
+      };
       const score = (key: string) => typeof data.scores?.[key] === "number" ? data.scores[key] as number : null;
       return {
         id: doc.id,
@@ -40,16 +49,18 @@ export async function GET(request: NextRequest) {
         examTitle: data.examTitle ?? "Bài thi không có tên",
         submittedAt,
         scores: {
-          p1: revealParts ? score("p1") : null,
-          p2: revealParts ? score("p2") : null,
-          p3: revealParts ? score("p3") : null,
+          p1: revealParts && hasPart("part1") ? score("p1") : null,
+          p2: revealParts && hasPart("part2") ? score("p2") : null,
+          p3: revealParts && hasPart("part3") ? score("p3") : null,
           p4: revealParts && data.gradingStatus === "graded" ? score("p4") : null,
           total: data.gradingStatus === "pending" ? 0 : score("total") ?? 0,
         },
         gradingStatus: data.gradingStatus === "pending" || data.gradingStatus === "graded" ? data.gradingStatus : null,
+        aiGrading: data.gradingStatus === "pending" && Boolean(data.autoGradeDueAt),
         isTeacherPreview: data.isTeacherPreview === true,
       };
     }).sort((a, b) => (b.submittedAt ?? "").localeCompare(a.submittedAt ?? ""));
+    sweepAutoGradesInBackground();
     return NextResponse.json({ submissions }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("GET submission history failed:", error);

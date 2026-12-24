@@ -73,7 +73,14 @@ function Panel({ title, description, children }: { title: string; description: s
   );
 }
 
+/** Biểu mẫu lấy giá trị ban đầu từ hồ sơ, nên chờ bản mới nhất để không lưu đè dữ liệu cũ. */
 export default function AccountPage() {
+  const { user, profileFresh } = useAuth();
+  if (user && !profileFresh) return <p role="status" className="px-4 py-28 text-center text-sm text-gray-500">Đang tải tài khoản…</p>;
+  return <AccountForm key={user?.uid ?? "guest"} />;
+}
+
+function AccountForm() {
   const { user, userProfile, isMod, logout, refreshProfile } = useAuth();
   const role = userProfile?.role ?? "student";
   const isTeacher = role === "admin" || role === "mod" || role === "pending_teacher";

@@ -128,14 +128,14 @@ export default function ClassOverview({
                 {todo.map((item) => {
                   const left = item.deadline && now ? item.deadline - now : null;
                   const urgent = left !== null && left < 24 * 60 * 60 * 1000;
-                  const actionClass = "edu-btn inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white";
+                  const actionClass = "edu-btn inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold text-white";
                   return (
                     <li key={item.key} className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-gray-50/70">
                       <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${item.kind === "exam" ? "bg-indigo-50 text-indigo-600" : "bg-amber-50 text-amber-600"}`}>
                         {item.kind === "exam" ? <FileQuestion size={19} aria-hidden="true" /> : <ClipboardList size={19} aria-hidden="true" />}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold text-gray-900" title={item.title}>{item.title}</p>
+                        <p className="line-clamp-2 text-sm font-bold leading-5 text-gray-900">{item.title}</p>
                         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
                           <span>{item.kind === "exam" ? "Bài thi" : "Bài tập"} · {item.detail}</span>
                           {left !== null && (

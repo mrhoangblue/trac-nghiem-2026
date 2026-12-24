@@ -21,6 +21,29 @@ function cleanPhone(value: unknown): string | null {
   return /^\+?\d{9,15}$/.test(normalized) ? normalized : null;
 }
 
+/** Hồ sơ của chính người đăng nhập; null khi chưa tạo hồ sơ. */
+export async function GET(request: NextRequest) {
+  try {
+    const authUser = await verifyAuth(request);
+    if (!authUser) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
+    const data = (await adminDb.collection("users").doc(authUser.uid).get()).data();
+    const optional = (key: string) => (typeof data?.[key] === "string" ? { [key]: data[key] as string } : {});
+    const profile = data ? {
+      uid: authUser.uid,
+      email: String(data.email ?? authUser.email),
+      fullName: String(data.fullName ?? ""),
+      school: String(data.school ?? ""),
+      role: data.role ?? null,
+      ...optional("phoneNumber"), ...optional("class"), ...optional("honorific"), ...optional("avatarUrl"), ...optional("avatarKey"),
+      ...(data.settings && typeof data.settings === "object" ? { settings: data.settings } : {}),
+    } : null;
+    return NextResponse.json({ profile }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+    console.error("GET /api/profile failed:", error);
+    return NextResponse.json({ error: "LOAD_FAILED" }, { status: 500 });
+  }
+}
+
 /**
  * Chính chủ sửa hồ sơ và cài đặt qua Admin SDK, nên chỉ những trường kiểm tra
  * ở đây mới được ghi (vai trò, email... không bao giờ đổi qua route này).

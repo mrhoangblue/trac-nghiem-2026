@@ -104,6 +104,8 @@ Thứ tự: (1) cấu trúc đề "Tự luận" → (2) thang chấm `\buoc` →
 - Giao diện duyệt ở `/admin/grade/[examId]`: nút "Chấm bằng AI" (bài đang mở) và "AI chấm các bài chờ" (lần lượt, cách nhau 4 giây). Điểm AI chỉ điền vào ô còn trống; từng câu hiện điểm từng ý, chỗ AI dựa vào, mức chắc chắn và nút "Dùng điểm này". Điểm chính thức vẫn lưu qua route `grade` khi giáo viên bấm Hoàn tất.
 - Đã thử thật trên một bài mẫu dựng bằng máy (không phải chữ viết tay thật): `gemini-3.5-flash-lite` trả kết quả sau ~3 giây, đọc đúng nội dung nhưng cho nhầm 0,25 điểm ở ý "kết luận đúng" dù nghiệm sai. `gemini-flash-latest` và `gemini-3.8-flash` bị treo quá 2 phút với khoá free tier.
 
+- AI chấm và công bố ngay (2026-12-24): công tắc theo đề ở trang tạo/sửa đề và màn chấm, công tắc theo lớp cho bài tập. Chi tiết ở `NHAT_KY_LAM_VIEC.md`.
+
 **Chưa làm:**
 - Thử trên trình duyệt với bài nộp thật (ảnh viết tay), so điểm AI với điểm giáo viên trên 20–30 bài.
 - Hình vẽ của đề (TikZ/ảnh) chưa được gửi kèm cho AI; câu hình học phụ thuộc hình sẽ thiếu ngữ cảnh.

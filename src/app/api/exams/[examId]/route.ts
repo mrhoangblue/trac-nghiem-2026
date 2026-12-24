@@ -12,7 +12,7 @@ import {
 } from "@/lib/examSourceStorage";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { normalizeTargetType, sanitizeTargetClassIds } from "@/utils/examAudience";
-import { countQuestionsByPart, normalizeStructure, sanitizeScoringConfig, structureProblems } from "@/utils/examStructure";
+import { countQuestionsByPart, hasEssayPart, normalizeStructure, sanitizeScoringConfig, structureProblems } from "@/utils/examStructure";
 import { getMissingShortAnswerQuestionNumbers, type ParsedQuestion } from "@/utils/latexParser";
 import { normalizeVersioning } from "@/utils/examVersions";
 
@@ -37,6 +37,8 @@ interface UpdateExamBody {
   maxRetries?: unknown;
   versioning?: unknown;
   warnEarlySubmit?: unknown;
+  aiAutoGrade?: unknown;
+  enabled?: unknown;
   gradeLevel?: unknown;
   examType?: unknown;
   targetType?: unknown;
@@ -101,6 +103,7 @@ export async function GET(
       tikzFailedCount: Number(exam.tikzFailedCount ?? 0),
       questions: Array.isArray(exam.questions) ? exam.questions : [],
       structure: normalizeStructure(exam.structure),
+      part4TotalScore: Number(exam.scoringConfig?.part4TotalScore ?? 0),
       versioning: normalizeVersioning(exam.versioning),
     }, {
       headers: { "Cache-Control": "private, no-store" },
@@ -151,6 +154,12 @@ export async function PATCH(
       });
       if (result === "PUBLISHED") return NextResponse.json({ success: true });
       return NextResponse.json({ error: result }, { status: result === "NOT_FOUND" ? 404 : result === "FORBIDDEN" ? 403 : 409 });
+    }
+    // Công tắc ở màn chấm: đổi riêng chế độ AI chấm và công bố, không đụng cài đặt khác.
+    if (body.mode === "ai_auto_grade") {
+      if (typeof body.enabled !== "boolean" || !hasEssayPart(current.structure)) return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+      await examRef.update({ aiAutoGrade: body.enabled, updatedAt: FieldValue.serverTimestamp() });
+      return NextResponse.json({ success: true, aiAutoGrade: body.enabled });
     }
     const mode = body.mode === "content" || body.mode === "settings"
       ? body.mode
@@ -267,6 +276,7 @@ export async function PATCH(
         versioning: normalizeVersioning(body.versioning),
         // Trang sửa đề mở từ bản cũ không gửi trường này: giữ nguyên giá trị đang có.
         ...(typeof body.warnEarlySubmit === "boolean" ? { warnEarlySubmit: body.warnEarlySubmit } : {}),
+        ...(typeof body.aiAutoGrade === "boolean" ? { aiAutoGrade: body.aiAutoGrade && hasEssayPart(current.structure) } : {}),
         gradeLevel: typeof body.gradeLevel === "string" ? body.gradeLevel.slice(0, 80) : "",
         examType: typeof body.examType === "string" ? body.examType.slice(0, 120) : null,
         targetType,

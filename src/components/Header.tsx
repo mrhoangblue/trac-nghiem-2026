@@ -138,7 +138,7 @@ export default function Header() {
                   />
                 </span>
               </span>
-              <div className="min-w-0 leading-none">
+              <div className={`min-w-0 leading-none ${showStudentModeToggle ? "hidden sm:block" : ""}`}>
                 <p className="whitespace-nowrap font-display text-sm font-extrabold tracking-tight text-gray-900 sm:text-base">
                   Học Toán <span className="edu-gradient-text">THPT</span>
                 </p>
