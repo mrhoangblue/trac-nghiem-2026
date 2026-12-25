@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  defaultEssayTotal, essayPointProblems, essayQuestionPoints, explicitEssayTotal, hasEssayPart, isEssayOnly, normalizeStructure, structureForCounts, withEssayPoints,
+  defaultEssayTotal, examPartSummary, essayPointProblems, essayQuestionPoints, explicitEssayTotal, hasEssayPart, isEssayOnly, normalizeStructure, structureForCounts, withEssayPoints,
 } from "@/utils/examStructure";
 
 const essay = (id: number, points?: number) => ({ id, type: "essay", ...(points ? { points } : {}) });
@@ -55,5 +55,19 @@ describe("điểm từng câu tự luận", () => {
     expect(next[0]).toEqual(essay(1, 1));
     expect(next[1]).toEqual({ id: 2, type: "essay", points: 1.23 });
     expect(withEssayPoints(next, 2, null)[1]).toEqual({ id: 2, type: "essay" });
+  });
+});
+
+describe("các phần hiện ở màn bìa đề", () => {
+  const make = (type: string, count: number) => Array.from({ length: count }, () => ({ type }));
+  it("đề 4 phần có đủ Tự luận và tổng khớp số câu", () => {
+    const questions = [...make("multiple_choice", 12), ...make("true_false", 2), ...make("short_answer", 4), ...make("essay", 3)];
+    const parts = examPartSummary(questions);
+    expect(parts.map((part) => [part.label, part.count])).toEqual([["Trắc nghiệm", 12], ["Đúng/Sai", 2], ["Trả lời ngắn", 4], ["Tự luận", 3]]);
+    expect(parts.reduce((sum, part) => sum + part.count, 0)).toBe(questions.length);
+  });
+  it("bỏ phần không có câu", () => {
+    expect(examPartSummary(make("essay", 3)).map((part) => part.key)).toEqual(["p4"]);
+    expect(examPartSummary([...make("multiple_choice", 12), ...make("true_false", 4)]).map((part) => part.key)).toEqual(["p1", "p2"]);
   });
 });

@@ -146,6 +146,14 @@ export function countQuestionsByPart(questions: Array<{ type: string }>): Struct
   return counts;
 }
 
+/** Các phần có câu trong đề, kèm số câu, theo thứ tự Phần I → IV (màn bìa đề). */
+export function examPartSummary(questions: Array<{ type: string }>): Array<{ key: ExamPart; label: string; count: number }> {
+  const counts = countQuestionsByPart(questions);
+  return (["p1", "p2", "p3", "p4"] as ExamPart[])
+    .filter((key) => counts[key] > 0)
+    .map((key) => ({ key, label: PART_LABELS[key], count: counts[key] }));
+}
+
 export interface StructureCounts { p1: number; p2: number; p3: number; p4: number }
 
 /** Câu thuộc phần không có trong cấu trúc, hoặc đề 4 phần chưa có câu tự luận. */

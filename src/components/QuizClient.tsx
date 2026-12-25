@@ -11,7 +11,7 @@ import ReviewMode from "@/components/ReviewMode";
 import EssayUploadPanel from "@/components/essay/EssayUploadPanel";
 import EssayUploadStage from "@/components/essay/EssayUploadStage";
 import { FitCard, FitStage } from "@/components/QuizFit";
-import { examMaxScore, hasEssayPart, isEssayOnly, type ExamStructure } from "@/utils/examStructure";
+import { ESSAY_UPLOAD_GRACE_MINUTES, examMaxScore, examPartSummary, hasEssayPart, isEssayOnly, type ExamPart, type ExamStructure } from "@/utils/examStructure";
 import { answersToDisplay, answersToOriginal, buildExamVersion } from "@/utils/examVersions";
 import { db } from "@/lib/firebase";
 import {
@@ -1354,6 +1354,15 @@ export default function QuizClient({
 
 // ── IntroScreen ───────────────────────────────────────────────────────────────
 
+const INTRO_PART_GRADIENT: Record<ExamPart, string> = {
+  p1: "from-sky-400 to-indigo-500",
+  p2: "from-violet-500 to-fuchsia-500",
+  p3: "from-emerald-400 to-teal-500",
+  p4: "from-amber-400 to-orange-500",
+};
+/** Bốn phần: điện thoại xếp 2×2, màn rộng một hàng. */
+const INTRO_PART_COLUMNS = ["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-2 sm:grid-cols-4"];
+
 function IntroScreen({
   title,
   questions,
@@ -1378,9 +1387,8 @@ function IntroScreen({
   const alreadyClosed = !!(timing.endTime   && now > new Date(timing.endTime));
   const canStart = !notYetOpen && !alreadyClosed && !retryLimitReached;
 
-  const p1Count = questions.filter((q) => q.type === "multiple_choice").length;
-  const p2Count = questions.filter((q) => q.type === "true_false").length;
-  const p3Count = questions.filter((q) => q.type === "short_answer").length;
+  const parts = examPartSummary(questions);
+  const hasEssay = parts.some((part) => part.key === "p4");
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-10 sm:py-14">
@@ -1412,14 +1420,10 @@ function IntroScreen({
         </div>
 
         <div className="space-y-5 px-5 py-6 sm:px-8 sm:py-8">
-          <div className="grid grid-cols-3 gap-3 text-center">
-            {[
-              { label: "Trắc nghiệm",  count: p1Count, gradient: "from-sky-400 to-indigo-500" },
-              { label: "Đúng/Sai",     count: p2Count, gradient: "from-violet-500 to-fuchsia-500" },
-              { label: "Trả lời ngắn", count: p3Count, gradient: "from-emerald-400 to-teal-500" },
-            ].map(({ label, count, gradient }) => (
-              <div key={label} className="rounded-2xl border border-gray-200 bg-gray-50/60 p-3 sm:p-4">
-                <p className={`bg-gradient-to-br bg-clip-text font-display text-3xl font-extrabold text-transparent ${gradient}`}>{count}</p>
+          <div className={`grid gap-3 text-center ${INTRO_PART_COLUMNS[parts.length]}`}>
+            {parts.map(({ key, label, count }) => (
+              <div key={key} className="rounded-2xl border border-gray-200 bg-gray-50/60 p-3 sm:p-4">
+                <p className={`bg-gradient-to-br bg-clip-text font-display text-3xl font-extrabold text-transparent ${INTRO_PART_GRADIENT[key]}`}>{count}</p>
                 <p className="mt-0.5 text-xs font-medium text-gray-500">{label}</p>
               </div>
             ))}
@@ -1477,6 +1481,7 @@ function IntroScreen({
               "Đồng hồ bắt đầu đếm ngay khi bạn nhấn Bắt đầu.",
               "Khi hết giờ bài sẽ tự động được nộp.",
               "Không thể quay lại làm bài sau khi nộp.",
+              ...(hasEssay ? [`Phần tự luận làm ra giấy rồi chụp ảnh nộp; sau khi nộp bài có thêm ${ESSAY_UPLOAD_GRACE_MINUTES} phút để gửi ảnh.`] : []),
               ...(maxRetries > 0 ? [`Số lượt làm bài: ${submissionCount ?? "…"}/${maxRetries}.`] : []),
             ].map((rule) => (
               <li key={rule} className="flex items-start gap-2.5">
