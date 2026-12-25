@@ -48,6 +48,11 @@ export default function ClassOverview({
   announcements: ReactNode;
 }) {
   const now = useMinuteNow();
+  // Học sinh: chương chưa có bài thì chưa học được; chương đang học dở lên trước.
+  const inProgress = (course: OverviewCourse) => Number(course.progressPercent > 0 && course.progressPercent < 100);
+  const shownCourses = (isStudent
+    ? courses.filter((course) => course.lessonCount > 0).sort((a, b) => inProgress(b) - inProgress(a))
+    : courses).slice(0, 4);
 
   const todo: TodoItem[] = [
     ...exams
@@ -163,11 +168,11 @@ export default function ClassOverview({
             <h2 id="continue-heading" className="font-display text-base font-extrabold text-gray-900">{isStudent ? "Tiếp tục học" : "Khóa học của lớp"}</h2>
             {courses.length > 0 && <button type="button" onClick={() => selectClassTab("courses")} className="inline-flex items-center gap-0.5 text-xs font-semibold text-brand-700 hover:underline">Tất cả<ChevronRight size={14} aria-hidden="true" /></button>}
           </div>
-          {courses.length === 0 ? (
-            <p className="mt-4 rounded-2xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">Chưa có khóa học nào.</p>
+          {shownCourses.length === 0 ? (
+            <p className="mt-4 rounded-2xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">{isStudent ? "Chưa có bài học nào để học." : "Chưa có khóa học nào."}</p>
           ) : (
             <ul className="mt-3 space-y-2">
-              {(isStudent ? [...courses].sort((a, b) => Number(b.progressPercent > 0 && b.progressPercent < 100) - Number(a.progressPercent > 0 && a.progressPercent < 100)) : courses).slice(0, 4).map((course) => (
+              {shownCourses.map((course) => (
                 <li key={course.id}>
                   <Link href={course.href} className="group flex items-center gap-3 rounded-2xl p-2 transition hover:bg-brand-50/60">
                     <span className="relative h-12 w-20 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500">

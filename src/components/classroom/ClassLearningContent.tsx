@@ -1056,10 +1056,6 @@ export default function ClassLearningContent({
               const activeCompleted = activeResource ? completedIds.has(activeResource.id) : false;
               const prevResource = activeIndex > 0 ? resources[activeIndex - 1] : null;
               const nextResource = activeIndex >= 0 ? resources[activeIndex + 1] ?? null : null;
-              const blocker = resources.find((resource) => !completedIds.has(resource.id));
-              const unlockHint = !blocker ? "" : blocker.type === "exam" && blocker.passScore
-                ? `Mở khi đạt ${String(blocker.passScore).replace(".", ",")} điểm: ${blocker.title}`
-                : `Mở khi xong: ${blocker.title}`;
               const nextUnlocked = Boolean(nextResource) && (!isStudentViewer || activeCompleted);
               const showCurriculumDesktop = !courseId || curriculumOpen;
               const backHref = teacherMode ? `/teacher/classes/${classId}` : `/student/classes/${classId}`;
@@ -1099,6 +1095,11 @@ export default function ClassLearningContent({
                             const globalIndex = resources.findIndex((item) => item.id === resource.id);
                             const completed = completedIds.has(resource.id);
                             const locked = isStudentViewer && !resources.slice(0, globalIndex).every((item) => completedIds.has(item.id));
+                            // Mở lần lượt: mục khóa chờ đúng mục đứng ngay trước nó.
+                            const before = resources[globalIndex - 1];
+                            const hint = before?.type === "exam" && before.passScore
+                              ? `Mở khi đạt ${String(before.passScore).replace(".", ",")} điểm: ${before.title}`
+                              : `Mở khi xong: ${before?.title ?? ""}`;
                             const active = activeResourceId === resource.id;
                             const Icon = completed ? Check : locked ? Lock : RESOURCE_META[resource.type].icon;
                             return (
@@ -1108,7 +1109,7 @@ export default function ClassLearningContent({
                                   type="button"
                                   disabled={locked}
                                   aria-current={active ? "step" : undefined}
-                                  title={locked ? unlockHint : undefined}
+                                  title={locked ? hint : undefined}
                                   onClick={() => selectResource(resource.id)}
                                   className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 text-left disabled:cursor-not-allowed"
                                 >
@@ -1116,7 +1117,7 @@ export default function ClassLearningContent({
                                   <span className="min-w-0 flex-1">
                                     <span className={`line-clamp-2 text-sm leading-5 ${active ? "font-bold text-brand-900" : locked ? "font-medium text-gray-500" : "font-semibold text-gray-800"}`}>{resource.title}</span>
                                     <span className="mt-0.5 block truncate text-xs text-gray-500">
-                                      {locked ? unlockHint : `${globalIndex + 1}/${resources.length} · ${RESOURCE_META[resource.type].label}${canEdit ? ` · ${resource.source === "upload" || resource.storageKey ? "R2" : "Liên kết"}` : ""}`}
+                                      {locked ? hint : `${globalIndex + 1}/${resources.length} · ${RESOURCE_META[resource.type].label}${canEdit ? ` · ${resource.source === "upload" || resource.storageKey ? "R2" : "Liên kết"}` : ""}`}
                                     </span>
                                   </span>
                                 </button>
