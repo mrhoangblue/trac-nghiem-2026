@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
 import { after, NextRequest, NextResponse } from "next/server";
+import { sweepExpiredAttempts } from "@/lib/attemptSubmission";
 import { sweepAutoGrades } from "@/lib/essayGrading";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { notifyUsers } from "@/lib/notifications";
@@ -22,6 +23,7 @@ function authorized(request: NextRequest): boolean {
 export async function GET(request: NextRequest) {
   if (!authorized(request)) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   try {
+    after(() => sweepExpiredAttempts().then(() => undefined).catch((error) => console.error("Attempt sweep failed:", error)));
     after(() => sweepAutoGrades(5).then(() => undefined).catch((error) => console.error("Auto grade sweep failed:", error)));
     const now = Date.now();
     const snapshot = await adminDb.collection("class_assignments")

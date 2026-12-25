@@ -54,6 +54,11 @@ interface Submission {
   part2Results: number[];
   part3Results: boolean[];
   cheatCount?: number;
+  /** Nộp sau hạn bao nhiêu giây; máy chủ chấm theo đáp án lưu trước hạn. */
+  lateSeconds: number;
+  autoSubmitted: boolean;
+  /** Điểm Phần I–III nếu tính cả đáp án gửi sau hạn; null khi không khác. */
+  lateTotal: number | null;
   totalElapsedSeconds?: number;
   idleBeforeSubmitSeconds?: number;
   /** Điểm Phần IV đã chấm; null khi chưa chấm hoặc đề không có tự luận. */
@@ -493,6 +498,9 @@ export default function ExamDetailPage() {
             part2Results: Array.isArray(s.part2Results) ? s.part2Results as number[] : [],
             part3Results: Array.isArray(s.part3Results) ? s.part3Results as boolean[] : [],
             cheatCount: Number(s.cheatCount ?? 0),
+            lateSeconds: Number(s.lateSeconds ?? 0),
+            autoSubmitted: s.autoSubmitted === true,
+            lateTotal: typeof s.lateTotal === "number" ? s.lateTotal : null,
             totalElapsedSeconds: Number(s.totalElapsedSeconds ?? 0),
             idleBeforeSubmitSeconds: Number(s.idleBeforeSubmitSeconds ?? 0),
             p4: typeof (s.scores as { p4?: unknown } | undefined)?.p4 === "number" ? (s.scores as { p4: number }).p4 : null,
@@ -1002,6 +1010,12 @@ export default function ExamDetailPage() {
                           {row.bestScore.total}
                         </span>
                         {row.bestSub.gradingStatus === "pending" && <span className="mt-1 block text-[10px] font-bold text-violet-700">Tự luận chờ chấm</span>}
+                        {(row.bestSub.autoSubmitted || row.bestSub.lateSeconds > 0) && (
+                          <span className="mt-1 block text-[10px] font-bold text-amber-800" title="Điểm tính theo đáp án máy chủ lưu được trước khi hết giờ.">
+                            {row.bestSub.autoSubmitted ? "Máy tự nộp khi hết giờ" : `Nộp trễ ${Math.max(1, Math.round(row.bestSub.lateSeconds / 60))} phút`}
+                            {row.bestSub.lateTotal !== null && ` · tính cả phần gửi trễ: ${row.bestSub.lateTotal.toLocaleString("vi-VN")}`}
+                          </span>
+                        )}
                       </td>
 
                       <td className="whitespace-nowrap px-2 py-3 text-xs text-gray-500">{formatDateTime(row.latestSubmittedAt)}</td>

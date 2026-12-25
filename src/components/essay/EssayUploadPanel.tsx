@@ -53,6 +53,7 @@ export default function EssayUploadPanel({
   getToken,
   locked = false,
   onFilesChange,
+  onFilePicker,
   onStateLoaded,
 }: {
   submissionId: string | null;
@@ -60,6 +61,8 @@ export default function EssayUploadPanel({
   /** Hết giờ hoặc đã bấm Hoàn tất: chỉ xem, không sửa. */
   locked?: boolean;
   onFilesChange?: (count: number) => void;
+  /** Sắp mở máy ảnh hoặc thư viện ảnh. */
+  onFilePicker?: () => void;
   onStateLoaded?: (state: EssayUploadState) => void;
 }) {
   const [files, setFiles] = useState<EssayFileView[]>([]);
@@ -178,10 +181,10 @@ export default function EssayUploadPanel({
 
       {!locked && (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => cameraRef.current?.click()} disabled={Boolean(busy)} className="edu-btn inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold text-white disabled:opacity-60">
+          <button type="button" onClick={() => { onFilePicker?.(); cameraRef.current?.click(); }} disabled={Boolean(busy)} className="edu-btn inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold text-white disabled:opacity-60">
             <Camera size={18} aria-hidden="true" />Chụp ảnh
           </button>
-          <button type="button" onClick={() => pickerRef.current?.click()} disabled={Boolean(busy)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-violet-200 bg-white px-3 text-sm font-semibold text-violet-700 transition hover:border-violet-300 disabled:opacity-60">
+          <button type="button" onClick={() => { onFilePicker?.(); pickerRef.current?.click(); }} disabled={Boolean(busy)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-violet-200 bg-white px-3 text-sm font-semibold text-violet-700 transition hover:border-violet-300 disabled:opacity-60">
             <ImagePlus size={18} aria-hidden="true" />Chọn ảnh/PDF
           </button>
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} onChange={(event) => { void handleFiles(event.target.files); event.target.value = ""; }} />

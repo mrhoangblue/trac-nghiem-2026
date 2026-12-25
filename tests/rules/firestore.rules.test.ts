@@ -73,8 +73,8 @@ describe("bài nộp", () => {
     await assertFails(getDoc(doc(as("member", "m@example.com"), "submissions/s1")));
     await assertFails(getDoc(doc(as("outsider", "o@example.com"), "submissions/s1")));
   });
-  it("chính chủ vẫn lưu được tiến độ trong khi làm bài", async () => {
-    await assertSucceeds(updateDoc(doc(as("member", "m@example.com"), "submissions/active"), { answersJson: "{}" }));
+  it("máy khách không ghi thẳng tiến độ (phải qua API có kiểm tra hạn nộp)", async () => {
+    await assertFails(updateDoc(doc(as("member", "m@example.com"), "submissions/active"), { answersJson: "{}" }));
     await assertFails(updateDoc(doc(as("outsider", "o@example.com"), "submissions/active"), { answersJson: "{}" }));
   });
   it("client không tự tạo bài nộp hay sửa điểm", async () => {

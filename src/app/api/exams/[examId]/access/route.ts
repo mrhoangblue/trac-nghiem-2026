@@ -8,6 +8,7 @@ import {
   verifyExamPassword,
   type PasswordSecret,
 } from "@/lib/examAccess";
+import { submissionDeadline } from "@/lib/attemptSubmission";
 import { loadOwnSubmissions } from "@/lib/ownSubmissions";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { studentExamView } from "@/lib/examAnswerKey";
@@ -43,10 +44,17 @@ async function earlySubmitTeacher(exam: FirebaseFirestore.DocumentData): Promise
   }
 }
 
-async function hasOpenEssayUpload(examId: string, email: string | null | undefined): Promise<boolean> {
+/** Lượt làm dở được vào lại trong 7 ngày sau hạn, để nộp phần đã làm. */
+const UNFINISHED_REOPEN_MS = 7 * 24 * 60 * 60 * 1000;
+
+async function hasOpenWork(examId: string, exam: FirebaseFirestore.DocumentData, email: string | null | undefined): Promise<boolean> {
   const own = await loadOwnSubmissions(examId, String(email ?? ""));
   return own.some((document) => {
     const data = document.data();
+    if (data.status === "IN_PROGRESS") {
+      const deadline = submissionDeadline(exam, data);
+      return deadline !== null && Date.now() < deadline + UNFINISHED_REOPEN_MS;
+    }
     return data.status === "COMPLETED"
       && (uploadWindow(data).open || pendingEssayReopen(data, Date.now()) !== null);
   });
@@ -92,15 +100,17 @@ export async function POST(
       return NextResponse.json({ error: "NOT_OPEN", metadata }, { status: 403 });
     }
     const closed = Boolean(closesAt && now >= closesAt);
+    // Học sinh có lượt làm dở (sập nguồn, lỡ đóng trang): vào lại để nộp; máy chủ vẫn
+    // chấm theo đáp án lưu trước hạn (xem /api/submissions).
     // Học sinh còn khung nộp ảnh tự luận (vừa nộp, hoặc được giáo viên reset phần
     // tự luận và còn hạn mở bài) vẫn vào được màn hình nộp ảnh dù đề đã đóng hay có mật khẩu.
-    const essayUploadOpen = !isTeacher && (closed || metadata.requiresPassword)
-      && await hasOpenEssayUpload(examId, authUser.email);
-    if (closed && !essayUploadOpen) {
+    const openWork = !isTeacher && (closed || metadata.requiresPassword)
+      && await hasOpenWork(examId, exam, authUser.email);
+    if (closed && !openWork) {
       return NextResponse.json({ error: "CLOSED", metadata }, { status: 403 });
     }
 
-    if (metadata.requiresPassword && !essayUploadOpen) {
+    if (metadata.requiresPassword && !openWork) {
       const body = (await request.json().catch(() => ({}))) as { password?: string };
       if (!body.password) {
         return NextResponse.json({ error: "PASSWORD_REQUIRED", metadata }, { status: 423 });

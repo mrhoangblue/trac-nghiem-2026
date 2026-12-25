@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { autoSubmitAttempt } from "@/lib/attemptSubmission";
 import { GRADING_DRAFTS_COLLECTION } from "@/lib/essaySubmission";
 import { aiGradingConfigured } from "@/lib/aiGrading";
 import { sweepAutoGradesInBackground } from "@/lib/essayGrading";
@@ -83,7 +84,18 @@ export async function GET(
       }
     };
 
-    const snapshot = await adminDb.collection("submissions").where("examId", "==", examId).get();
+    const loadSubmissions = () => adminDb.collection("submissions").where("examId", "==", examId).get();
+    let snapshot = await loadSubmissions();
+    // Lượt bỏ dở đã quá hạn: nộp thay ngay để giáo viên thấy, không đợi lượt quét hằng ngày.
+    const expired = snapshot.docs.filter((document) => {
+      const due = document.data().autoSubmitAt;
+      return due instanceof Timestamp && due.toMillis() <= Date.now();
+    }).slice(0, 50);
+    if (expired.length > 0) {
+      const done = await Promise.all(expired.map((document) => autoSubmitAttempt(document.ref, exam)
+        .catch((error) => { console.error("Auto submit failed:", document.id, error); return false; })));
+      if (done.some(Boolean)) snapshot = await loadSubmissions();
+    }
     const submissions = snapshot.docs
       .map((document) => ({ id: document.id, ...document.data() } as Record<string, unknown> & { id: string }))
       .filter((submission) => (
@@ -109,6 +121,9 @@ export async function GET(
         part2Results: Array.isArray(submission.part2Results) ? submission.part2Results : [],
         part3Results: Array.isArray(submission.part3Results) ? submission.part3Results : [],
         cheatCount: Number(submission.cheatCount ?? 0),
+        lateSeconds: Number(submission.lateSeconds ?? 0),
+        autoSubmitted: submission.autoSubmitted === true,
+        lateTotal: typeof submission.lateTotal === "number" ? submission.lateTotal : null,
         totalElapsedSeconds: Number(submission.totalElapsedSeconds ?? 0),
         idleBeforeSubmitSeconds: Number(submission.idleBeforeSubmitSeconds ?? 0),
         gradingStatus: submission.gradingStatus === "pending" || submission.gradingStatus === "graded" ? submission.gradingStatus : null,

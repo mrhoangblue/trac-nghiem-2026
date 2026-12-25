@@ -27,6 +27,11 @@
     },
     {
       "collectionGroup": "submissions",
+      "fieldPath": "lateAnswersJson",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "submissions",
       "fieldPath": "activityLog",
       "indexes": []
     },

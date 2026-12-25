@@ -102,16 +102,9 @@ service cloud.firestore {
       // Client không được tạo, sửa điểm/trạng thái hay xóa.
       allow create, delete: if false;
 
-      // Client chỉ được ghi TIẾN ĐỘ khi bài còn IN_PROGRESS và là của chính chủ.
-      // Không có status, scores, part*Results, studentEmail, examId... trong danh sách.
-      allow update: if isSignedIn()
-        && resource.data.studentEmail == request.auth.token.email
-        && resource.data.status == "IN_PROGRESS"
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'answersJson', 'activityLog', 'questionTimings', 'totalElapsedSeconds',
-          'lastInteractionAtSeconds', 'idleBeforeSubmitSeconds',
-          'currentQuestionIndex', 'lastActivityAt'
-        ]);
+      // Tiến độ lưu qua /api/submissions/{id}/progress, nơi kiểm tra hạn nộp: bài quá hạn
+      // chấm theo đáp án đã lưu nên client không được ghi thẳng.
+      allow update: if false;
     }
 
     // ── Lớp học ────────────────────────────────────────────────────────────────

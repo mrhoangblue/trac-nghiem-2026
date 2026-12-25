@@ -26,10 +26,16 @@ export function examProgress({ answered, total, essayCount, essayPages }: { answ
   };
 }
 
+/** Câu Đúng/Sai chỉ tính là làm xong khi đã chọn đủ 4 ý. */
+export function trueFalseState(row: Array<boolean | null> | undefined): "empty" | "partial" | "done" {
+  const chosen = (row ?? []).filter((value) => value === true || value === false).length;
+  return chosen === 0 ? "empty" : chosen < 4 ? "partial" : "done";
+}
+
 /** Phần còn thiếu khi bấm nộp; null khi không thiếu gì. */
 export function missingWorkText(progress: ExamProgress): string | null {
   const parts = [
-    ...(progress.missing > 0 ? [`${progress.missing} câu chưa làm`] : []),
+    ...(progress.missing > 0 ? [`${progress.missing} câu chưa làm xong`] : []),
     ...(progress.essayCount > 0 && progress.essayPages === 0 ? ["chưa có ảnh bài tự luận"] : []),
   ];
   return parts.length ? parts.join(" và ") : null;

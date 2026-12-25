@@ -3,12 +3,12 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { attemptLimits, autoSubmitAt, essayStageFields, finiteNumber, gradeAnswers, submissionDeadline } from "@/lib/attemptSubmission";
 import { recordSubmission } from "@/lib/examResults";
 import { loadOwnSubmissions } from "@/lib/ownSubmissions";
 import { verifyAuth } from "@/lib/verifyAuth";
-import { normalizeAnswer } from "@/utils/examTypes";
-import { ESSAY_UPLOAD_GRACE_MINUTES, hasEssayPart } from "@/utils/examStructure";
-import { ESSAY_ATTACH_GRACE_MS, autoGradeSchedule, startPendingEssayReopen, uploadWindow } from "@/lib/essaySubmission";
+import { attemptClock, essayWindowEnd, isLateAttempt } from "@/utils/attemptDeadline";
+import { startPendingEssayReopen, uploadWindow } from "@/lib/essaySubmission";
 import { pendingEssayReopen } from "@/utils/essayReset";
 import { pickVersionCode, versionCodes } from "@/utils/examVersions";
 import { isClassOnly } from "@/utils/examAudience";
@@ -16,8 +16,6 @@ import { parseExamDateTime, verifyExamPassword, type PasswordSecret } from "@/li
 import { resolveExamQuestions } from "@/lib/examAnswerKey";
 
 export const runtime = "nodejs";
-
-type AnswerMap = Record<string, unknown>;
 
 // Kiểm tra kiểu và độ dài của body trước khi dùng; giá trị số còn được kẹp lại ở phía dưới.
 const SubmitExamBody = z.object({
@@ -42,15 +40,15 @@ function timestampMillis(value: unknown): number | null {
   return (value as { toMillis?: () => number } | null)?.toMillis?.() ?? null;
 }
 
-function asRecord(value: unknown): AnswerMap {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as AnswerMap
-    : {};
+/** Đáp án gửi sau hạn, chỉ lưu khi khác bản đã chấm; kèm điểm Phần I–III nếu tính theo bản này. */
+function lateAnswerFields(sent: ReturnType<typeof gradeAnswers>, gradedJson: string): { lateAnswersJson?: string; lateTotal?: number } {
+  return sent.fields.answersJson === gradedJson ? {} : { lateAnswersJson: sent.fields.answersJson, lateTotal: sent.scores.total };
 }
 
-function finiteNumber(value: unknown, fallback = 0): number {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
+/** Giờ còn lại tính ở máy chủ, để đồng hồ sai trên máy học sinh không ảnh hưởng. */
+function clockOf(exam: FirebaseFirestore.DocumentData, submission: FirebaseFirestore.DocumentData) {
+  const now = Date.now();
+  return attemptClock(attemptLimits(exam), timestampMillis(submission.examStartTime) ?? now, now);
 }
 
 function clampInteger(value: unknown, min: number, max: number): number {
@@ -159,6 +157,10 @@ export async function GET(request: NextRequest) {
       if (started && uploadWindow(started).open) essayStage = { id: pendingReopen.id, data: started };
     }
 
+    const inProgressExam = inProgress
+      ? (await adminDb.getAll(adminDb.collection("exams").doc(examId), { fieldMask: ["duration", "endTime"] }))[0]?.data() ?? {}
+      : {};
+
     return NextResponse.json({
       completedCount,
       essayUpload: essayStage ? {
@@ -168,7 +170,7 @@ export async function GET(request: NextRequest) {
       inProgress: inProgress ? {
         id: inProgress.id,
         answersJson: typeof inProgress.data.answersJson === "string" ? inProgress.data.answersJson : "{}",
-        examStartTimeMillis: timestampMillis(inProgress.data.examStartTime),
+        ...clockOf(inProgressExam, inProgress.data),
         activityLog: safeEvents(inProgress.data.activityLog),
         questionTimings: safeEvents(inProgress.data.questionTimings),
         lastInteractionAtSeconds: clampInteger(inProgress.data.lastInteractionAtSeconds, 0, 7 * 24 * 60 * 60),
@@ -215,7 +217,7 @@ export async function POST(request: NextRequest) {
       });
       if (existing) {
         const examCode = existing.data().examCode;
-        return NextResponse.json({ id: existing.id, resumed: true, examCode: typeof examCode === "string" ? examCode : null });
+        return NextResponse.json({ id: existing.id, resumed: true, examCode: typeof examCode === "string" ? examCode : null, ...clockOf(exam, existing.data()) });
       }
       if (!isStaff) {
         const completedCount = ownSubmissions.filter((document) => {
@@ -245,6 +247,7 @@ export async function POST(request: NextRequest) {
         examId,
         examTitle: String(exam.title ?? "Bài thi"),
         studentName: String(body.studentName ?? "Học sinh").slice(0, 160),
+        uid: authUser.uid,
         studentEmail: authUser.email,
         studentAvatar: String(body.studentAvatar ?? "").slice(0, 1000),
         status: "IN_PROGRESS",
@@ -254,15 +257,16 @@ export async function POST(request: NextRequest) {
         lastInteractionAtSeconds: 0,
         currentQuestionIndex: 0,
         ...(examCode ? { examCode } : {}),
-        ...(isTeacherPreview ? { isTeacherPreview: true } : {}),
+        ...(isTeacherPreview ? { isTeacherPreview: true } : { autoSubmitAt: autoSubmitAt(exam, Date.now()) }),
       });
-      return NextResponse.json({ id: sessionRef.id, resumed: false, examCode }, { status: 201 });
+      return NextResponse.json({ id: sessionRef.id, resumed: false, examCode, ...attemptClock(attemptLimits(exam), Date.now(), Date.now()) }, { status: 201 });
     }
 
     const callerIsStaff = ["admin", "mod"].includes(authUser.role);
     // Bài nộp phải gắn với một phiên đã bắt đầu qua action "start" (đã qua kiểm tra
     // giờ/lớp/mật khẩu/lượt làm). Giáo viên xem thử thì được tạo mới như trước.
     let sessionRef: FirebaseFirestore.DocumentReference | null = null;
+    let sessionData: FirebaseFirestore.DocumentData | null = null;
     const requestedId = body.submissionId?.trim();
     if (requestedId) {
       const candidate = adminDb.collection("submissions").doc(requestedId);
@@ -274,6 +278,15 @@ export async function POST(request: NextRequest) {
         && candidateData?.examId === examId;
       if (ownedByCaller && candidateData?.status === "COMPLETED") {
         // Gửi lại do mạng chập chờn: trả kết quả đã chấm, không chấm/ghi đè lần hai.
+        // Máy chủ đã nộp thay lúc em mất mạng: giữ đáp án gửi trễ để giáo viên đối chiếu.
+        if (candidateData.autoSubmitted === true && !candidateData.lateAnswersJson && body.answersJson) {
+          try {
+            const fields = lateAnswerFields(gradeAnswers(exam, body.answersJson, questions), String(candidateData.answersJson ?? ""));
+            if (fields.lateAnswersJson) await candidate.update(fields);
+          } catch (error) {
+            console.error("Keep late answers failed:", error);
+          }
+        }
         const savedUpload = uploadWindow(candidateData);
         if (savedUpload.open) {
           return NextResponse.json({ id: candidate.id, essayUpload: { uploadDeadlineMillis: savedUpload.deadline } });
@@ -281,71 +294,32 @@ export async function POST(request: NextRequest) {
         // Đề tự luận chưa chấm xong thì chưa công bố điểm tạm tính.
         return NextResponse.json(await submissionReceipt(candidate.id, exam, candidateData));
       }
-      if (ownedByCaller && candidateData?.status === "IN_PROGRESS") sessionRef = candidate;
+      if (ownedByCaller && candidateData?.status === "IN_PROGRESS") {
+        sessionRef = candidate;
+        sessionData = candidateData;
+      }
     }
     if (!sessionRef && !callerIsStaff) {
       return NextResponse.json({ error: "SESSION_NOT_FOUND" }, { status: 409 });
     }
 
-    let parsedAnswers: Record<string, AnswerMap> = {};
+    // Quá hạn (đã bù 2 phút cho mạng chậm): chấm theo đáp án máy chủ lưu được trước hạn,
+    // đáp án gửi trễ giữ riêng để giáo viên đối chiếu.
+    const deadline = sessionData ? submissionDeadline(exam, sessionData) : null;
+    const now = Date.now();
+    const late = !callerIsStaff && isLateAttempt(deadline, now);
+    const sentAnswers = body.answersJson ?? "{}";
+    const storedAnswers = typeof sessionData?.answersJson === "string" ? sessionData.answersJson : "{}";
+    let graded: ReturnType<typeof gradeAnswers>;
+    let sent: ReturnType<typeof gradeAnswers>;
     try {
-      parsedAnswers = asRecord(JSON.parse(body.answersJson ?? "{}")) as Record<string, AnswerMap>;
+      sent = gradeAnswers(exam, sentAnswers, questions);
+      graded = late ? gradeAnswers(exam, storedAnswers, questions) : sent;
     } catch {
       return NextResponse.json({ error: "INVALID_ANSWERS" }, { status: 400 });
     }
-    const p1Ans = asRecord(parsedAnswers.p1Ans);
-    const p2Ans = asRecord(parsedAnswers.p2Ans);
-    const p3Ans = asRecord(parsedAnswers.p3Ans);
-    const p1Questions = questions.filter((question) => question?.type === "multiple_choice");
-    const p2Questions = questions.filter((question) => question?.type === "true_false");
-    const p3Questions = questions.filter((question) => question?.type === "short_answer");
-
-    const p1Results = p1Questions.map((question) => (
-      finiteNumber(p1Ans[String(question.id)], Number.NaN) === finiteNumber(question.correctAnswer, Number.NaN)
-    ));
-    const part1TotalScore = finiteNumber(exam.scoringConfig?.part1TotalScore, 3);
-    const p1 = p1Questions.length > 0
-      ? p1Results.filter(Boolean).length * part1TotalScore / p1Questions.length
-      : 0;
-
-    const p2Results = p2Questions.map((question) => {
-      const correct = Array.isArray(question.correctAnswer) ? question.correctAnswer as unknown[] : [];
-      const storedAnswer = p2Ans[String(question.id)];
-      const student = Array.isArray(storedAnswer) ? storedAnswer as unknown[] : [];
-      return correct.filter((answer: unknown, index: number) => answer === student[index]).length;
-    });
-    const p2Table = [0, 0.1, 0.25, 0.5, 1];
-    const p2 = p2Results.reduce((sum, matches) => sum + (p2Table[matches] ?? 0), 0);
-
-    const p3Results = p3Questions.map((question) => {
-      const studentAnswer = normalizeAnswer(p3Ans[String(question.id)]);
-      return studentAnswer.length > 0 && studentAnswer === normalizeAnswer(question.correctAnswer);
-    });
-    const part3TotalScore = finiteNumber(exam.scoringConfig?.part3TotalScore, 3);
-    const p3 = p3Questions.length > 0
-      ? p3Results.filter(Boolean).length * part3TotalScore / p3Questions.length
-      : 0;
-    const rounded = (value: number) => Math.round(value * 100) / 100;
-    // Đề có tự luận: Phần IV chờ giáo viên chấm, tổng tạm tính chỉ gồm Phần I–III.
-    const essayExam = hasEssayPart(exam.structure) && questions.some((question) => question?.type === "essay");
-    const uploadDeadline = essayExam ? Timestamp.fromMillis(Date.now() + ESSAY_UPLOAD_GRACE_MINUTES * 60 * 1000) : null;
-    const scores = {
-      p1: rounded(p1),
-      p2: rounded(p2),
-      p3: rounded(p3),
-      ...(essayExam ? { p4: null } : {}),
-      total: rounded(p1 + p2 + p3),
-      part1: { correct: p1Results.filter(Boolean).length, total: p1Questions.length, score: rounded(p1) },
-      part2: {
-        details: p2Results.map((matches, index) => ({
-          match: matches,
-          maxMatch: Array.isArray(p2Questions[index]?.correctAnswer) ? p2Questions[index].correctAnswer.length : 4,
-          score: p2Table[matches] ?? 0,
-        })),
-        totalScore: rounded(p2),
-      },
-      part3: { correct: p3Results.filter(Boolean).length, total: p3Questions.length, score: rounded(p3) },
-    };
+    const { scores } = graded;
+    const uploadDeadline = graded.essayExam ? Timestamp.fromMillis(essayWindowEnd(late ? deadline : null, now)) : null;
 
     const isStaff = ["admin", "mod"].includes(authUser.role);
     const isTeacherPreview = Boolean(body.isTeacherPreview && isStaff);
@@ -358,11 +332,9 @@ export async function POST(request: NextRequest) {
       studentAvatar: String(body.studentAvatar ?? "").slice(0, 1000),
       status: "COMPLETED",
       submittedAt: FieldValue.serverTimestamp(),
-      part1Results: p1Results,
-      part2Results: p2Results,
-      part3Results: p3Results,
-      scores,
-      answersJson: JSON.stringify({ p1Ans, p2Ans, p3Ans }),
+      ...graded.fields,
+      ...(sessionRef ? { autoSubmitAt: FieldValue.delete() } : {}),
+      ...(late ? { lateSeconds: Math.round((now - deadline!) / 1000), ...lateAnswerFields(sent, graded.fields.answersJson) } : {}),
       cheatCount: clampInteger(body.cheatCount, 0, 10_000),
       activityLog: safeEvents(body.activityLog),
       questionTimings: safeEvents(body.questionTimings),
@@ -371,7 +343,7 @@ export async function POST(request: NextRequest) {
       lastInteractionAtSeconds: clampInteger(body.lastInteractionAtSeconds, 0, 7 * 24 * 60 * 60),
       ...(isTeacherPreview ? { isTeacherPreview: true } : {}),
       ...(body.exitedEarly ? { exitedEarly: true } : {}),
-      ...(uploadDeadline ? { gradingStatus: "pending", essay: { uploadDeadline }, ...autoGradeSchedule(exam, uploadDeadline.toMillis() + ESSAY_ATTACH_GRACE_MS) } : {}),
+      ...(uploadDeadline ? essayStageFields(exam, uploadDeadline) : {}),
     };
 
     const submissionRef = sessionRef ?? adminDb.collection("submissions").doc();

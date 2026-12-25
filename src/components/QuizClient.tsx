@@ -14,12 +14,6 @@ import ConnectionNotice from "@/components/ConnectionNotice";
 import { FitCard, FitStage } from "@/components/QuizFit";
 import { ESSAY_UPLOAD_GRACE_MINUTES, examMaxScore, examPartSummary, hasEssayPart, isEssayOnly, type ExamPart, type ExamStructure } from "@/utils/examStructure";
 import { answersToDisplay, answersToOriginal, buildExamVersion } from "@/utils/examVersions";
-import { db } from "@/lib/firebase";
-import {
-  doc,
-  updateDoc,
-  serverTimestamp,
-} from "firebase/firestore";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentMode } from "@/lib/StudentModeContext";
 import { resolveUserSettings } from "@/utils/userSettings";
@@ -35,8 +29,8 @@ import {
 } from "@/utils/examTypes";
 import { saveDraft, loadDraft, clearDraft } from "@/utils/examDraft";
 import { answerReleaseMessage } from "@/utils/examAnswerRelease";
-import { earlySubmitHeadline, isEarlySubmit, remainingExamSeconds } from "@/utils/earlySubmitWarning";
-import { examProgress, missingWorkText } from "@/utils/examProgress";
+import { earlySubmitHeadline, isEarlySubmit } from "@/utils/earlySubmitWarning";
+import { examProgress, missingWorkText, trueFalseState } from "@/utils/examProgress";
 import { useExamSession } from "@/hooks/useExamSession";
 
 // ── WakeLock type (may not be present in all TS lib configurations) ────────────
@@ -51,7 +45,8 @@ interface StudentSubmissionState {
   inProgress: {
     id: string;
     answersJson: string;
-    examStartTimeMillis: number | null;
+    elapsedSeconds: number;
+    remainingSeconds: number;
     activityLog: ExamActivityEvent[];
     questionTimings: QuestionTimingStat[];
     lastInteractionAtSeconds: number;
@@ -174,41 +169,55 @@ export const SECTION_META: Record<string, { roman: string; label: string; note: 
 // when the student actually interacts (navigation, answer selection).
 // KaTeX and TikZ content are completely unaffected by the ticking clock.
 
+/** Hết giờ mà chưa nộp được (mất mạng) thì thử lại sau mỗi khoảng này. */
+const EXPIRE_RETRY_MS = 10_000;
+/** Gom các lần chọn liên tiếp thành một lần lưu. */
+const SAVE_DELAY_MS = 1500;
+/** Máy ảnh/thư viện ảnh mở ra trong khoảng này sau khi bấm nút thì không tính rời màn hình. */
+const FILE_PICKER_MS = 5000;
+
 interface CountdownTimerProps {
-  totalSeconds: number;
+  /** Mốc hết giờ theo đồng hồ của máy này (đã quy đổi từ số giây máy chủ trả về). */
+  endsAtMillis: number;
   onExpire: () => void;
 }
 
 const CountdownTimer = memo(function CountdownTimer({
-  totalSeconds,
+  endsAtMillis,
   onExpire,
 }: CountdownTimerProps) {
-  const [timeLeft, setTimeLeft] = useState(totalSeconds);
+  const secondsLeft = useCallback(() => Math.max(0, Math.ceil((endsAtMillis - Date.now()) / 1000)), [endsAtMillis]);
+  const [timeLeft, setTimeLeft] = useState(secondsLeft);
   // Always call the latest version of onExpire even if it was re-created
   const onExpireRef = useRef(onExpire);
   useEffect(() => { onExpireRef.current = onExpire; }, [onExpire]);
 
-  // Single stable interval — mounts once, never re-created
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Tính lại từ mốc hết giờ mỗi nhịp, không trừ dần: khóa máy hay chuyển app làm
+  // interval ngủ, đồng hồ trừ dần sẽ chạy chậm hơn giờ thật.
   useEffect(() => {
-    intervalRef.current = setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          if (intervalRef.current) clearInterval(intervalRef.current);
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
+    const tick = () => setTimeLeft(secondsLeft());
+    tick();
+    const timer = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
     };
-  }, []); // ← empty: mount once only, never recreated
+  }, [secondsLeft]);
 
-  // Fire expiry callback when timer hits 0
+  // Hết giờ: nộp ngay; chưa nộp được thì thử lại định kỳ và khi có mạng.
+  const expired = timeLeft === 0;
   useEffect(() => {
-    if (timeLeft === 0) onExpireRef.current();
-  }, [timeLeft]);
+    if (!expired) return;
+    const fire = () => onExpireRef.current();
+    fire();
+    const timer = setInterval(fire, EXPIRE_RETRY_MS);
+    window.addEventListener("online", fire);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", fire);
+    };
+  }, [expired]);
 
   const isWarning = timeLeft <= 300 && timeLeft > 0;
   const isDanger  = timeLeft <= 60  && timeLeft > 0;
@@ -309,9 +318,10 @@ export default function QuizClient({
   // Blocks ALL UI until the Firestore IN_PROGRESS check resolves on mount.
   // Prevents the Start screen from flashing before we know a session exists.
   const [isCheckingSession, setIsCheckingSession] = useState(true);
-  // Remaining seconds derived from server-side examStartTime on page reload.
-  // null on a fresh start → timer uses the full exam duration.
-  const [remainingSecondsOverride, setRemainingSecondsOverride] = useState<number | null>(null);
+  // Mốc hết giờ: máy chủ trả số giây còn lại, quy đổi sang đồng hồ của máy này.
+  const [endsAtMillis, setEndsAtMillis] = useState<number | null>(null);
+  // Hết giờ mà chưa nộp được: khóa màn làm bài và tự thử lại.
+  const [expiredUnsent, setExpiredUnsent] = useState(false);
   // Tracks the IN_PROGRESS submission doc ID so handleSubmit can UPDATE it
   // (rather than creating a duplicate completed record).
   const inProgressDocIdRef = useRef<string | null>(null);
@@ -368,6 +378,54 @@ export default function QuizClient({
   //   4. Set manuallyStarted=true → bypass the Start screen entirely.
   //
   // IF no IN_PROGRESS doc is found → reveal the Start screen normally.
+  const applyClock = useCallback((clock: { elapsedSeconds: number; remainingSeconds: number }) => {
+    const now = Date.now();
+    attemptStartedAtRef.current = now - clock.elapsedSeconds * 1000;
+    setEndsAtMillis(now + clock.remainingSeconds * 1000);
+  }, []);
+
+  const restoreSession = useCallback((session: NonNullable<StudentSubmissionState["inProgress"]>, uid: string) => {
+    inProgressDocIdRef.current = session.id;
+    setSubmissionId(session.id);
+    setExamCode(session.examCode ?? null);
+    const sessionVersion = buildExamVersion(baseQuestions, versioning, session.examCode, examId);
+
+    // Hydrate saved answers from localStorage draft
+    const draft = loadDraft(sessionVersion.code ? `${examId}~${sessionVersion.code}` : examId, uid);
+    if (draft) {
+      if (Object.keys(draft.p1Ans).length) setP1Ans(draft.p1Ans);
+      if (Object.keys(draft.p2Ans).length) setP2Ans(draft.p2Ans);
+      if (Object.keys(draft.p3Ans).length) setP3Ans(draft.p3Ans);
+    } else if (typeof session.answersJson === "string") {
+      try {
+        const parsed = JSON.parse(session.answersJson);
+        const stored = answersToDisplay({ p1Ans: parsed.p1Ans ?? {}, p2Ans: parsed.p2Ans ?? {}, p3Ans: parsed.p3Ans ?? {} }, sessionVersion.orders);
+        setP1Ans(stored.p1Ans);
+        setP2Ans(stored.p2Ans);
+        setP3Ans(stored.p3Ans);
+      } catch {
+        // Bài cũ hoặc dữ liệu nháp lỗi: tiếp tục với đáp án rỗng.
+      }
+    }
+
+    applyClock(session);
+
+    activityLogRef.current = Array.isArray(session.activityLog) ? session.activityLog : [];
+    const storedTimings = Array.isArray(session.questionTimings) ? session.questionTimings : [];
+    questionTimingsRef.current = new Map(storedTimings.map((item) => [item.questionId, item]));
+    lastInteractionAtSecondsRef.current = Number(session.lastInteractionAtSeconds ?? 0);
+    const restoredIndex = Math.min(
+      Math.max(0, Number(session.currentQuestionIndex ?? 0)),
+      Math.max(0, questions.length - 1)
+    );
+    currentIdxRef.current = restoredIndex;
+    setCurrentIdx(restoredIndex);
+    questionEnteredAtRef.current = Date.now();
+
+    // Skip the Start screen — student is already mid-exam
+    setManuallyStarted(true);
+  }, [applyClock, baseQuestions, examId, questions.length, versioning]);
+
   useEffect(() => {
     if (!user?.uid || !user?.email) return;
 
@@ -382,58 +440,7 @@ export default function QuizClient({
         const session = state.inProgress;
 
         if (session) {
-          inProgressDocIdRef.current = session.id;
-          setSubmissionId(session.id);
-          setExamCode(session.examCode ?? null);
-          const sessionVersion = buildExamVersion(baseQuestions, versioning, session.examCode, examId);
-
-          // Hydrate saved answers from localStorage draft
-          const draft = loadDraft(sessionVersion.code ? `${examId}~${sessionVersion.code}` : examId, user.uid);
-          if (draft) {
-            if (Object.keys(draft.p1Ans).length) setP1Ans(draft.p1Ans);
-            if (Object.keys(draft.p2Ans).length) setP2Ans(draft.p2Ans);
-            if (Object.keys(draft.p3Ans).length) setP3Ans(draft.p3Ans);
-          } else if (typeof session.answersJson === "string") {
-            try {
-              const parsed = JSON.parse(session.answersJson);
-              const stored = answersToDisplay({ p1Ans: parsed.p1Ans ?? {}, p2Ans: parsed.p2Ans ?? {}, p3Ans: parsed.p3Ans ?? {} }, sessionVersion.orders);
-              setP1Ans(stored.p1Ans);
-              setP2Ans(stored.p2Ans);
-              setP3Ans(stored.p3Ans);
-            } catch {
-              // Bài cũ hoặc dữ liệu nháp lỗi: tiếp tục với đáp án rỗng.
-            }
-          }
-
-          // Calculate remaining seconds from the authoritative server timestamp
-          const startDate = session.examStartTimeMillis
-            ? new Date(session.examStartTimeMillis)
-            : null;
-          if (startDate) {
-            attemptStartedAtRef.current = startDate.getTime();
-            const elapsed = (Date.now() - startDate.getTime()) / 1000;
-            const durationRemaining = timing.duration * 60 - Math.floor(elapsed);
-            const closeRemaining = timing.endTime
-              ? Math.floor((new Date(timing.endTime).getTime() - Date.now()) / 1000)
-              : Number.POSITIVE_INFINITY;
-            const remaining = Math.max(0, Math.min(durationRemaining, closeRemaining));
-            setRemainingSecondsOverride(remaining);
-          }
-
-          activityLogRef.current = Array.isArray(session.activityLog) ? session.activityLog : [];
-          const storedTimings = Array.isArray(session.questionTimings) ? session.questionTimings : [];
-          questionTimingsRef.current = new Map(storedTimings.map((item) => [item.questionId, item]));
-          lastInteractionAtSecondsRef.current = Number(session.lastInteractionAtSeconds ?? 0);
-          const restoredIndex = Math.min(
-            Math.max(0, Number(session.currentQuestionIndex ?? 0)),
-            Math.max(0, questions.length - 1)
-          );
-          currentIdxRef.current = restoredIndex;
-          setCurrentIdx(restoredIndex);
-          questionEnteredAtRef.current = Date.now();
-
-          // Skip the Start screen — student is already mid-exam
-          setManuallyStarted(true);
+          restoreSession(session, user.uid);
         }
       } catch (err) {
         console.error("Session restore failed:", err);
@@ -563,20 +570,69 @@ export default function QuizClient({
     };
   }, [elapsedSeconds]);
 
-  const persistActivitySnapshot = useCallback((currentQuestionIndex: number) => {
-    if (!inProgressDocIdRef.current) return;
-    const summary = getActivitySummary();
-    void updateDoc(doc(db, "submissions", inProgressDocIdRef.current), {
-      ...summary,
-      currentQuestionIndex,
-      answersJson: JSON.stringify(answersToOriginal({
-        p1Ans: p1AnsRef.current,
-        p2Ans: p2AnsRef.current,
-        p3Ans: p3AnsRef.current,
-      }, versionOrders)),
-      lastActivityAt: serverTimestamp(),
-    }).catch((error) => console.warn("Không thể lưu nhật ký làm bài:", error));
-  }, [getActivitySummary, versionOrders]);
+  // ── Lưu tiến độ lên máy chủ ───────────────────────────────────────────────
+  // Bài quá hạn được chấm theo bản lưu này nên lưu cả sau mỗi lần chọn, không chỉ
+  // khi chuyển câu. Mỗi lúc một yêu cầu để bản cũ không ghi đè bản mới.
+  const savingRef = useRef(false);
+  const pendingSaveRef = useRef<"answers" | "full" | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushProgress = useCallback(async () => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    if (savingRef.current || !user) return;
+    savingRef.current = true;
+    try {
+      while (pendingSaveRef.current && inProgressDocIdRef.current) {
+        const scope = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        try {
+          const response = await fetch(`/api/submissions/${encodeURIComponent(inProgressDocIdRef.current)}/progress`, {
+            method: "PUT",
+            keepalive: scope === "answers",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken()}` },
+            body: JSON.stringify({
+              ...(scope === "full" ? getActivitySummary() : {}),
+              currentQuestionIndex: currentIdxRef.current,
+              answersJson: JSON.stringify(answersToOriginal({
+                p1Ans: p1AnsRef.current,
+                p2Ans: p2AnsRef.current,
+                p3Ans: p3AnsRef.current,
+              }, versionOrders)),
+            }),
+          });
+          if (response.status >= 500) throw new Error("SAVE_FAILED");
+        } catch (error) {
+          // Mất mạng: giữ lại, lưu khi có mạng hoặc ở lần chọn kế tiếp.
+          pendingSaveRef.current = pendingSaveRef.current ?? scope;
+          console.warn("Không thể lưu tiến độ làm bài:", error);
+          break;
+        }
+      }
+    } finally {
+      savingRef.current = false;
+    }
+  }, [getActivitySummary, user, versionOrders]);
+
+  const flushProgressRef = useRef(flushProgress);
+  useEffect(() => { flushProgressRef.current = flushProgress; }, [flushProgress]);
+  const queueSave = useCallback(() => {
+    pendingSaveRef.current = pendingSaveRef.current ?? "answers";
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => void flushProgressRef.current(), SAVE_DELAY_MS);
+  }, []);
+  useEffect(() => {
+    const retry = () => void flushProgressRef.current();
+    window.addEventListener("online", retry);
+    return () => {
+      window.removeEventListener("online", retry);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, []);
+
+  const persistActivitySnapshot = useCallback(() => {
+    pendingSaveRef.current = "full";
+    void flushProgress();
+  }, [flushProgress]);
 
   // saveDraftRef stays stable (empty-dep callbacks read it via ref).
   const saveDraftRef = useRef<(
@@ -597,16 +653,11 @@ export default function QuizClient({
   // 3. Transitions to the active quiz UI.
   const handleStartExam = useCallback(async () => {
     if (!user?.email || !user?.uid) return;
-    const now = Date.now();
-    attemptStartedAtRef.current = now;
+    attemptStartedAtRef.current = Date.now();
     activityLogRef.current = [];
     questionTimingsRef.current = new Map();
     lastInteractionAtSecondsRef.current = 0;
     enterQuestion(0);
-    const closeRemaining = timing.endTime
-      ? Math.floor((new Date(timing.endTime).getTime() - now) / 1000)
-      : Number.POSITIVE_INFINITY;
-    setRemainingSecondsOverride(Math.max(0, Math.min(timing.duration * 60, closeRemaining)));
     // Create the IN_PROGRESS record through the authenticated server API so
     // session tracking does not depend on client Firestore indexes or rules.
     try {
@@ -625,8 +676,16 @@ export default function QuizClient({
           ...(accessPassword ? { password: accessPassword } : {}),
         }),
       });
-      const payload = await response.json().catch(() => null) as { id?: string; error?: string; examCode?: string | null } | null;
+      const payload = await response.json().catch(() => null) as { id?: string; error?: string; examCode?: string | null; resumed?: boolean; elapsedSeconds?: number; remainingSeconds?: number } | null;
       if (!response.ok || !payload?.id) throw new Error(payload?.error ?? "SESSION_START_FAILED");
+      if (payload.resumed) {
+        // Lúc mở trang chưa đọc được lượt làm dở: khôi phục đáp án thay vì bắt đầu với bài trống.
+        const session = (await fetchStudentSubmissionState(user, examId)).inProgress;
+        if (!session) throw new Error("SESSION_START_FAILED");
+        restoreSession(session, user.uid);
+        return;
+      }
+      applyClock({ elapsedSeconds: payload.elapsedSeconds ?? 0, remainingSeconds: payload.remainingSeconds ?? timing.duration * 60 });
       inProgressDocIdRef.current = payload.id;
       setSubmissionId(payload.id);
       setExamCode(payload.examCode ?? null);
@@ -640,7 +699,7 @@ export default function QuizClient({
     }
     startSession(); // sessionStorage fallback for timer reference
     setManuallyStarted(true);
-  }, [isStudentMode, examId, user, userProfile, startSession, enterQuestion, timing, accessPassword]);
+  }, [isStudentMode, examId, user, userProfile, startSession, enterQuestion, timing, accessPassword, applyClock, restoreSession]);
 
   const [scoreResult, setScoreResult] = useState<ScoreResult | null>(null);
   const [submittedTotalScore, setSubmittedTotalScore] = useState<number | null>(null);
@@ -690,11 +749,18 @@ export default function QuizClient({
   const [cheatCount, setCheatCount] = useState(0);
   const [showCheatWarning, setShowCheatWarning] = useState(false);
   const cheatCountRef = useRef(0);
+  const filePickerAtRef = useRef(0);
+  const onFilePicker = useCallback(() => { filePickerAtRef.current = Date.now(); }, []);
 
   useEffect(() => {
     if (!started || isSubmitted) return;
     const handleVisibility = () => {
       if (document.hidden) {
+        void flushProgressRef.current();
+        // Mở máy ảnh/thư viện để nộp ảnh tự luận: bỏ qua đúng một lần rời trang.
+        const pickedAt = filePickerAtRef.current;
+        filePickerAtRef.current = 0;
+        if (Date.now() - pickedAt < FILE_PICKER_MS) return;
         // Student left the exam tab — only count when NOT in preview mode
         if (!isStudentMode) {
           cheatCountRef.current += 1;
@@ -721,9 +787,9 @@ export default function QuizClient({
   const [earlySubmitMinutes, setEarlySubmitMinutes] = useState<number | null>(null);
   const [earlyExitMinutes, setEarlyExitMinutes] = useState<number | null>(null);
   const earlyMinutesLeft = useCallback((): number | null => {
-    const remaining = remainingExamSeconds(timing, attemptStartedAtRef.current, Date.now());
+    const remaining = endsAtMillis === null ? timing.duration * 60 : Math.max(0, Math.floor((endsAtMillis - Date.now()) / 1000));
     return isEarlySubmit(warnEarlySubmit, timing.duration, remaining) ? Math.max(1, Math.floor(remaining / 60)) : null;
-  }, [timing, warnEarlySubmit]);
+  }, [endsAtMillis, timing, warnEarlySubmit]);
   const openExitConfirm = useCallback((href: string) => {
     setEarlyExitMinutes(earlyMinutesLeft());
     setExitConfirmHref(href);
@@ -780,9 +846,7 @@ export default function QuizClient({
   const hasEssay = hasEssayPart(structure) && questions.some((q) => q.type === "essay");
   const essayCount = hasEssay ? questions.filter((q) => q.type === "essay").length : 0;
 
-  const p2AnsweredCount = Object.values(p2Ans).filter((arr) =>
-    arr.some((v) => v !== null && v !== undefined)
-  ).length;
+  const p2AnsweredCount = Object.values(p2Ans).filter((row) => trueFalseState(row) === "done").length;
 
   const totalAnswered =
     Object.keys(p1Ans).length +
@@ -795,7 +859,7 @@ export default function QuizClient({
 
   // ── Submit ────────────────────────────────────────────────────────────────
   const handleSubmit = useCallback(
-    async (force = false) => {
+    async (force = false, expired = false) => {
       if (isSubmitted || submitting) return;
 
       // Bảng nhắc nộp sớm đã ghi số câu chưa làm nên thay luôn hộp hỏi bên dưới.
@@ -877,7 +941,8 @@ export default function QuizClient({
         clearSession();
       } catch (err) {
         console.error("Lỗi lưu bài nộp:", err);
-        window.alert("Không thể lưu bài nộp lên máy chủ. Đáp án vẫn được giữ trên thiết bị; vui lòng kiểm tra mạng và bấm Nộp bài lại.");
+        if (expired) setExpiredUnsent(true);
+        else window.alert("Không thể lưu bài nộp lên máy chủ. Đáp án vẫn được giữ trên thiết bị; vui lòng kiểm tra mạng và bấm Nộp bài lại.");
         setSubmitting(false);
         return;
       }
@@ -995,7 +1060,7 @@ export default function QuizClient({
 
   // Stable callback passed to CountdownTimer — empty deps because it reads
   // handleSubmit through the ref, never needs to be recreated.
-  const onExpire = useCallback(() => handleSubmitRef.current(true), []);
+  const onExpire = useCallback(() => handleSubmitRef.current(true, true), []);
 
   // ── Stable answer handlers (useCallback with empty deps) ───────────────────
   // Using functional updater form (setX(prev => ...)) means no external deps.
@@ -1008,8 +1073,9 @@ export default function QuizClient({
       setP1Ans(next);
       saveDraftRef.current(next, p2AnsRef.current, p3AnsRef.current);
       recordAnswer(qId, String.fromCharCode(65 + optIdx));
+      queueSave();
     },
-    [recordAnswer]
+    [recordAnswer, queueSave]
   );
   const onP2 = useCallback(
     (qId: number, stmtIdx: number, value: boolean) => {
@@ -1021,8 +1087,9 @@ export default function QuizClient({
       setP2Ans(next);
       saveDraftRef.current(p1AnsRef.current, next, p3AnsRef.current);
       recordAnswer(qId, `${String.fromCharCode(97 + stmtIdx)}:${value ? "Đ" : "S"}`);
+      queueSave();
     },
-    [recordAnswer]
+    [recordAnswer, queueSave]
   );
   const onP3 = useCallback(
     (qId: number, val: string) => {
@@ -1030,6 +1097,7 @@ export default function QuizClient({
       p3AnsRef.current = next;
       setP3Ans(next);
       saveDraftRef.current(p1AnsRef.current, p2AnsRef.current, next);
+      queueSave();
       lastInteractionAtSecondsRef.current = elapsedSeconds();
       const previousTiming = questionTimingsRef.current.get(qId);
       if (previousTiming) {
@@ -1039,7 +1107,7 @@ export default function QuizClient({
         });
       }
     },
-    [elapsedSeconds]
+    [elapsedSeconds, queueSave]
   );
 
   const onNavigate = useCallback((index: number) => {
@@ -1047,7 +1115,7 @@ export default function QuizClient({
     finalizeCurrentQuestion("leave");
     setCurrentIdx(index);
     enterQuestion(index);
-    persistActivitySnapshot(index);
+    persistActivitySnapshot();
   }, [enterQuestion, finalizeCurrentQuestion, persistActivitySnapshot, questions.length, setCurrentIdx]);
 
   // ── Auth guard ────────────────────────────────────────────────────────────
@@ -1191,6 +1259,21 @@ export default function QuizClient({
     <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-3 py-3 sm:px-5 lg:py-4">
       {CheatWarningModal}
 
+      {/* ── Hết giờ nhưng chưa gửi được bài ───────────────────────────────────── */}
+      {expiredUnsent && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-indigo-950/50 p-4 backdrop-blur-md">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="expired-title" aria-describedby="expired-detail" className="result-pop w-full max-w-md rounded-[2rem] border border-gray-100 bg-white p-7 text-center shadow-2xl sm:p-8">
+            <h2 id="expired-title" className="mb-3 font-display text-xl font-extrabold text-gray-900">Hết giờ, bài chưa gửi được</h2>
+            <p id="expired-detail" className="mb-6 text-sm leading-relaxed text-gray-600">
+              Đáp án của em vẫn giữ trên máy này. Em đừng đóng trang, có mạng lại bài sẽ tự nộp.
+            </p>
+            <button autoFocus onClick={onExpire} disabled={submitting} className="edu-btn min-h-12 w-full rounded-2xl px-4 text-sm font-semibold text-white disabled:opacity-60">
+              {submitting ? "Đang nộp…" : "Nộp lại ngay"}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── Nhắc nộp bài sớm ──────────────────────────────────────────────────── */}
       {earlySubmitMinutes !== null && (
         <div
@@ -1315,7 +1398,7 @@ export default function QuizClient({
             />
             {currentQ.type === "essay" && hasEssay && (
               <div className="mt-5">
-                <EssayUploadPanel submissionId={submissionId} getToken={getIdToken} onFilesChange={setEssayFileCount} />
+                <EssayUploadPanel onFilePicker={onFilePicker} submissionId={submissionId} getToken={getIdToken} onFilesChange={setEssayFileCount} />
               </div>
             )}
           </FitCard>
@@ -1346,7 +1429,7 @@ export default function QuizClient({
 
         {/* Điện thoại: đồng hồ và dãy số câu chung một hàng để dành chỗ cho đề. */}
         <aside className="order-first flex min-w-0 items-stretch gap-2 lg:sticky lg:top-20 lg:order-last lg:block lg:space-y-4">
-          <CountdownTimer totalSeconds={remainingSecondsOverride ?? timing.duration * 60} onExpire={onExpire} />
+          {endsAtMillis !== null && <CountdownTimer endsAtMillis={endsAtMillis} onExpire={onExpire} />}
           <div className="min-w-0 flex-1 rounded-2xl border border-gray-200 bg-white p-1.5 shadow-[var(--shadow-soft)] lg:rounded-3xl lg:p-4">
             <div className="mb-3 hidden items-center justify-between lg:flex">
               <p className="text-sm font-bold text-gray-900">Danh sách câu</p>
@@ -1836,15 +1919,16 @@ const QuestionPalette = memo(
             q.type === "multiple_choice"
               ? p1Ans[q.id] !== undefined
               : q.type === "true_false"
-              ? (p2Ans[q.id]?.some((v) => v !== null && v !== undefined) ?? false)
+              ? trueFalseState(p2Ans[q.id]) === "done"
               : q.type === "essay"
               ? false
               : (p3Ans[q.id] ?? "").trim() !== "";
+          const partial = q.type === "true_false" && trueFalseState(p2Ans[q.id]) === "partial";
           return (
             <button
               key={q.id}
               onClick={() => onNavigate(i)}
-              title={q.type === "essay" ? `Câu ${i + 1} · tự luận, ${essayPages > 0 ? `đã nộp chung ${essayPages} trang` : "chưa có ảnh"}` : `Câu ${i + 1}`}
+              title={q.type === "essay" ? `Câu ${i + 1} · tự luận, ${essayPages > 0 ? `đã nộp chung ${essayPages} trang` : "chưa có ảnh"}` : `Câu ${i + 1}${partial ? " · chưa chọn đủ 4 ý" : ""}`}
               aria-current={i === currentIdx ? "step" : undefined}
               className={`h-10 w-10 shrink-0 rounded-xl text-sm font-semibold transition-all duration-200 lg:w-full ${
                 i === currentIdx
@@ -1853,6 +1937,8 @@ const QuestionPalette = memo(
                   ? "bg-violet-50 text-violet-700 ring-1 ring-violet-300"
                   : answered
                   ? "bg-brand-100 text-brand-700 ring-1 ring-brand-200 hover:bg-brand-200"
+                  : partial
+                  ? "bg-amber-50 text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100"
                   : "bg-white text-gray-500 ring-1 ring-gray-200 hover:-translate-y-0.5 hover:text-brand-600 hover:ring-brand-200"
               }`}
             >
