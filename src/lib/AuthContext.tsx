@@ -17,6 +17,7 @@ import {
 } from "firebase/auth";
 import { auth } from "@/lib/firebaseAuth";
 import { clearViews } from "@/lib/viewCache";
+import { clearReturnPath, readReturnPath, rememberReturnPath } from "@/utils/returnPath";
 import { useRouter, usePathname } from "next/navigation";
 import { EXAM_FONT_SCALE, resolveUserSettings, type UserSettings } from "@/utils/userSettings";
 
@@ -262,16 +263,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (pathname.startsWith("/system")) return; // khu quản trị hệ thống không cần hồ sơ học sinh/giáo viên
     if (profileError) return; // lỗi mạng không có nghĩa là chưa có hồ sơ
     if (!userProfile) {
+      rememberReturnPath(pathname);
       router.replace("/onboarding");
     }
   }, [loading, user, userProfile, pathname, router, isSystemAdmin, profileError]);
 
-  // ── Route guard: profile complete + on /onboarding → redirect home ─────────
+  // ── Route guard: profile complete + on /onboarding → về chỗ đang dở, hoặc trang chủ ─
   useEffect(() => {
     if (loading) return;
     if (!user || !userProfile) return;
     if (pathname === "/onboarding") {
-      router.replace("/");
+      router.replace(readReturnPath() ?? "/");
+    } else {
+      clearReturnPath();
     }
   }, [loading, user, userProfile, pathname, router]);
 
@@ -294,6 +298,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    clearReturnPath();
     try { window.sessionStorage.removeItem("system-admin-landed"); } catch { /* bỏ qua */ }
     signOut(auth).catch((err) => console.error("signOut error:", err));
   };

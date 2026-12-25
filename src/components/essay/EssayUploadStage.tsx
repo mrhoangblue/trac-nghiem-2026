@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, Clock3, Hourglass, Loader2, Lock } from "lucide-react";
 import EssayUploadPanel from "@/components/essay/EssayUploadPanel";
 import type { EssayUploadState } from "@/utils/essayTypes";
+import { essayFinalizeQuestion } from "@/utils/examProgress";
 
 /** Máy chủ nhận ảnh trễ tối đa 90 giây sau hạn; hoàn tất sau mốc đó để không bỏ sót trang. */
 const AUTO_FINALIZE_DELAY_MS = 95_000;
@@ -25,6 +26,7 @@ export default function EssayUploadStage({
   deadlineMillis,
   getToken,
   essayOnly = false,
+  essayCount,
 }: {
   title: string;
   submissionId: string;
@@ -32,6 +34,7 @@ export default function EssayUploadStage({
   getToken: () => Promise<string>;
   /** Đề chỉ có tự luận: không có phần trắc nghiệm nào để khóa. */
   essayOnly?: boolean;
+  essayCount: number;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [finalized, setFinalized] = useState(false);
@@ -86,7 +89,7 @@ export default function EssayUploadStage({
   }, []);
 
   const finalize = async () => {
-    if (fileCount === 0 && !window.confirm("Bạn chưa nộp trang nào cho phần tự luận. Vẫn hoàn tất?")) return;
+    if (!window.confirm(essayFinalizeQuestion(fileCount, essayCount))) return;
     setFinalizing(true);
     try {
       const response = await post();

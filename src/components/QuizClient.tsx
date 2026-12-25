@@ -10,6 +10,7 @@ import TikzRenderer from "@/components/TikzRenderer";
 import ReviewMode from "@/components/ReviewMode";
 import EssayUploadPanel from "@/components/essay/EssayUploadPanel";
 import EssayUploadStage from "@/components/essay/EssayUploadStage";
+import ConnectionNotice from "@/components/ConnectionNotice";
 import { FitCard, FitStage } from "@/components/QuizFit";
 import { ESSAY_UPLOAD_GRACE_MINUTES, examMaxScore, examPartSummary, hasEssayPart, isEssayOnly, type ExamPart, type ExamStructure } from "@/utils/examStructure";
 import { answersToDisplay, answersToOriginal, buildExamVersion } from "@/utils/examVersions";
@@ -35,6 +36,7 @@ import {
 import { saveDraft, loadDraft, clearDraft } from "@/utils/examDraft";
 import { answerReleaseMessage } from "@/utils/examAnswerRelease";
 import { earlySubmitHeadline, isEarlySubmit, remainingExamSeconds } from "@/utils/earlySubmitWarning";
+import { examProgress, missingWorkText } from "@/utils/examProgress";
 import { useExamSession } from "@/hooks/useExamSession";
 
 // ── WakeLock type (may not be present in all TS lib configurations) ────────────
@@ -331,6 +333,12 @@ export default function QuizClient({
   // `started` is true once the student clicks "Bắt đầu" OR when a Firestore
   // IN_PROGRESS session is found on reload (both paths set manuallyStarted=true).
   const started = manuallyStarted;
+
+  // Đổi màn (vào bài, sang bước nộp ảnh, xem kết quả) thì lên đầu trang, nếu không
+  // vị trí cuộn của màn trước làm đồng hồ và tiêu đề bị khuất trên điện thoại.
+  useLayoutEffect(() => {
+    if (manuallyStarted || essayStage || isSubmitted) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [manuallyStarted, essayStage, isSubmitted]);
 
   // ── Student answers ───────────────────────────────────────────────────────
   const [p1Ans, setP1Ans] = useState<Record<number, number>>({});
@@ -779,10 +787,11 @@ export default function QuizClient({
   const totalAnswered =
     Object.keys(p1Ans).length +
     p2AnsweredCount +
-    Object.keys(p3Ans).filter((k) => (p3Ans[Number(k)] ?? "").trim() !== "").length +
-    (essayFileCount > 0 ? essayCount : 0);
+    Object.keys(p3Ans).filter((k) => (p3Ans[Number(k)] ?? "").trim() !== "").length;
   const totalQuestions = questions.length;
-  const progress = totalQuestions > 0 ? (totalAnswered / totalQuestions) * 100 : 0;
+  const work = examProgress({ answered: totalAnswered, total: totalQuestions, essayCount, essayPages: essayFileCount });
+  const progress = work.percent;
+  const missingWork = missingWorkText(work);
 
   // ── Submit ────────────────────────────────────────────────────────────────
   const handleSubmit = useCallback(
@@ -794,9 +803,9 @@ export default function QuizClient({
       setEarlySubmitMinutes(minutesLeft);
       if (minutesLeft !== null) return;
 
-      if (!force && totalAnswered < totalQuestions) {
+      if (!force && missingWork) {
         const ok = window.confirm(
-          `Bạn chưa hoàn thành tất cả câu hỏi (${totalAnswered}/${totalQuestions}). Vẫn nộp bài?`
+          `Em còn ${missingWork}. Vẫn nộp bài?`
         );
         if (!ok) return;
       }
@@ -910,7 +919,7 @@ export default function QuizClient({
     },
     [
       draftId, versionOrders, earlyMinutesLeft,
-      isStudentMode, isSubmitted, submitting, totalAnswered, totalQuestions,
+      isStudentMode, isSubmitted, submitting, missingWork,
       p1Ans, p2Ans, p3Ans, examId, user, userProfile,
       clearSession, finalizeCurrentQuestion, getActivitySummary,
       // cheatCount intentionally OMITTED — read via cheatCountRef.current inside
@@ -1074,6 +1083,7 @@ export default function QuizClient({
         submissionId={essayStage.submissionId}
         deadlineMillis={essayStage.deadlineMillis}
         essayOnly={isEssayOnly(structure)}
+        essayCount={essayCount}
         getToken={getIdToken}
       />
     );
@@ -1194,7 +1204,7 @@ export default function QuizClient({
             <h2 id="early-submit-title" className="mb-3 text-balance font-display text-xl font-extrabold leading-snug text-gray-900">{earlySubmitHeadline(teacherName, teacherHonorific)}</h2>
             <p id="early-submit-detail" className="mb-6 text-sm leading-relaxed text-gray-600">
               Em còn <strong className="font-bold text-orange-600">{earlySubmitMinutes} phút</strong>
-              {totalAnswered < totalQuestions && <> và <strong className="font-bold text-orange-600">{totalQuestions - totalAnswered} câu chưa làm</strong></>}.
+              {missingWork && <>, <strong className="font-bold text-orange-600">{missingWork}</strong></>}.
               {" "}Hãy kiểm tra lại bài trước khi nộp.
             </p>
             <div className="flex flex-col gap-3 sm:flex-row-reverse">
@@ -1228,7 +1238,7 @@ export default function QuizClient({
             )}
             <p className="mb-6 text-xs text-gray-400">
               Đã trả lời:{" "}
-              <span className="font-bold text-gray-700">{totalAnswered}/{totalQuestions}</span> câu
+              <span className="font-bold text-gray-700">{work.answered}/{work.total}</span> câu{work.essayLabel && <> · {work.essayLabel}</>}
             </p>
             <div className="flex gap-3">
               <button
@@ -1257,6 +1267,8 @@ export default function QuizClient({
         </div>
       )}
 
+      <ConnectionNotice />
+
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-7">
         <FitStage className="flex min-w-0 flex-col">
           <div className="mb-3 shrink-0 rounded-2xl border border-gray-200 bg-white/90 px-3.5 py-2.5 shadow-[var(--shadow-soft)] backdrop-blur-xl">
@@ -1268,7 +1280,8 @@ export default function QuizClient({
                   <span aria-hidden="true" className="hidden text-gray-300 sm:inline">·</span>
                   <span>Câu <span className="font-semibold text-gray-800">{currentIdx + 1}</span>/{totalQuestions}</span>
                   <span aria-hidden="true" className="text-gray-300">·</span>
-                  <span>Đã trả lời <span className="font-semibold text-brand-700">{totalAnswered}/{totalQuestions}</span></span>
+                  {work.total > 0 && <span>Đã trả lời <span className="font-semibold text-brand-700">{work.answered}/{work.total}</span></span>}
+                  {work.essayLabel && <span className={essayFileCount > 0 ? "font-semibold text-brand-700" : undefined}>{work.essayLabel}</span>}
                   {version.code && <span className="inline-flex items-center rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-bold text-brand-700 ring-1 ring-brand-100">Mã đề {version.code}</span>}
                   {isStudentMode && <span title="Bài làm được lưu và chỉ hiển thị cho giáo viên và admin." className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-bold text-violet-700 ring-1 ring-violet-200"><GraduationCap size={12} aria-hidden="true" />Chế độ học sinh</span>}
                 </p>
@@ -1337,9 +1350,9 @@ export default function QuizClient({
           <div className="min-w-0 flex-1 rounded-2xl border border-gray-200 bg-white p-1.5 shadow-[var(--shadow-soft)] lg:rounded-3xl lg:p-4">
             <div className="mb-3 hidden items-center justify-between lg:flex">
               <p className="text-sm font-bold text-gray-900">Danh sách câu</p>
-              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">{totalAnswered}/{totalQuestions}</span>
+              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">{work.total > 0 ? `${work.answered}/${work.total}` : `${essayFileCount} trang`}</span>
             </div>
-            <QuestionPalette questions={questions} currentIdx={currentIdx} p1Ans={p1Ans} p2Ans={p2Ans} p3Ans={p3Ans} essayDone={essayFileCount > 0} onNavigate={onNavigate} />
+            <QuestionPalette questions={questions} currentIdx={currentIdx} p1Ans={p1Ans} p2Ans={p2Ans} p3Ans={p3Ans} essayPages={essayFileCount} onNavigate={onNavigate} />
             <div className="mt-4 hidden flex-wrap gap-x-3 gap-y-2 border-t border-gray-100 pt-3 text-xs text-gray-500 lg:flex">
               <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded bg-gradient-to-br from-indigo-500 to-violet-500" />Đang xem</span>
               <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded bg-brand-100 ring-1 ring-brand-200" />Đã làm</span>
@@ -1809,12 +1822,13 @@ interface PaletteProps {
   p1Ans: Record<number, number>;
   p2Ans: Record<number, (boolean | null)[]>;
   p3Ans: Record<number, string>;
-  essayDone: boolean;
+  /** Số trang ảnh đã nộp, chung cho mọi câu tự luận. */
+  essayPages: number;
   onNavigate: (i: number) => void;
 }
 
 const QuestionPalette = memo(
-  function QuestionPalette({ questions, currentIdx, p1Ans, p2Ans, p3Ans, essayDone, onNavigate }: PaletteProps) {
+  function QuestionPalette({ questions, currentIdx, p1Ans, p2Ans, p3Ans, essayPages, onNavigate }: PaletteProps) {
     return (
       <div className="no-scrollbar flex max-w-full gap-1.5 overflow-x-auto lg:grid lg:grid-cols-5 lg:gap-2 lg:overflow-visible lg:pb-1">
         {questions.map((q, i) => {
@@ -1824,17 +1838,19 @@ const QuestionPalette = memo(
               : q.type === "true_false"
               ? (p2Ans[q.id]?.some((v) => v !== null && v !== undefined) ?? false)
               : q.type === "essay"
-              ? essayDone
+              ? false
               : (p3Ans[q.id] ?? "").trim() !== "";
           return (
             <button
               key={q.id}
               onClick={() => onNavigate(i)}
-              title={`Câu ${i + 1}`}
+              title={q.type === "essay" ? `Câu ${i + 1} · tự luận, ${essayPages > 0 ? `đã nộp chung ${essayPages} trang` : "chưa có ảnh"}` : `Câu ${i + 1}`}
               aria-current={i === currentIdx ? "step" : undefined}
               className={`h-10 w-10 shrink-0 rounded-xl text-sm font-semibold transition-all duration-200 lg:w-full ${
                 i === currentIdx
                   ? "scale-105 bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-md shadow-indigo-500/30"
+                  : q.type === "essay" && essayPages > 0
+                  ? "bg-violet-50 text-violet-700 ring-1 ring-violet-300"
                   : answered
                   ? "bg-brand-100 text-brand-700 ring-1 ring-brand-200 hover:bg-brand-200"
                   : "bg-white text-gray-500 ring-1 ring-gray-200 hover:-translate-y-0.5 hover:text-brand-600 hover:ring-brand-200"
@@ -1850,6 +1866,7 @@ const QuestionPalette = memo(
   (prev, next) => {
     // Re-render if active question changed
     if (prev.currentIdx !== next.currentIdx) return false;
+    if (prev.essayPages !== next.essayPages) return false;
     // Re-render if any answer state changed (affects button colour)
     for (const q of prev.questions) {
       const id = q.id;

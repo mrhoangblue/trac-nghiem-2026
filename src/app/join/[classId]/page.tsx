@@ -22,7 +22,7 @@ function Spinner() {
 export default function JoinClassByLinkPage() {
   const { classId } = useParams<{ classId: string }>();
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, login } = useAuth();
 
   const [classData, setClassData] = useState<PublicClassInfo | null>(null);
   const [pageLoading, setPageLoading] = useState(true);
@@ -77,7 +77,8 @@ export default function JoinClassByLinkPage() {
     }
   };
 
-  if (authLoading || pageLoading) return <Spinner />;
+  // Vừa đăng nhập ngay tại trang này: chờ tải xong thông tin lớp rồi mới hiện.
+  if (authLoading || pageLoading || (user && !classData && !notFound)) return <Spinner />;
 
   if (!user) {
     return (
@@ -85,13 +86,14 @@ export default function JoinClassByLinkPage() {
         <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-10 max-w-sm w-full text-center">
           <StateIcon icon="lock" className="mb-4" />
           <h1 className="text-xl font-extrabold text-gray-900 mb-2">Cần đăng nhập</h1>
-          <p className="text-gray-500 text-sm mb-6">Bạn cần đăng nhập để tham gia lớp học.</p>
-          <Link
-            href="/"
-            className="inline-block px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition-all"
+          <p className="text-gray-500 text-sm mb-6">Đăng nhập xong em sẽ quay lại đúng lớp này để gửi yêu cầu tham gia.</p>
+          <button
+            type="button"
+            onClick={login}
+            className="min-h-12 px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition-all"
           >
-            Đăng nhập
-          </Link>
+            Đăng nhập bằng Google
+          </button>
         </div>
       </div>
     );
