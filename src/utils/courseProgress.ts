@@ -39,3 +39,27 @@ export function bestPublishedScore(submissions: Array<{ gradingStatus?: unknown;
   }
   return best;
 }
+
+/** Địa chỉ nhúng YouTube có bật API để biết video đang phát; null với trang nhúng khác. */
+export function trackedEmbedUrl(embedUrl: string, origin: string): string | null {
+  if (!/^https:\/\/(www\.)?youtube(-nocookie)?\.com\/embed\//.test(embedUrl)) return null;
+  const url = new URL(embedUrl);
+  url.searchParams.set("enablejsapi", "1");
+  url.searchParams.set("playsinline", "1");
+  url.searchParams.set("origin", origin);
+  return url.toString();
+}
+
+/** Tin nhắn của trình phát YouTube → đang phát hay không; null khi tin không nói về trạng thái. */
+export function youtubePlaying(data: unknown): boolean | null {
+  if (typeof data !== "string") return null;
+  try {
+    const { event, info } = JSON.parse(data) as { event?: unknown; info?: unknown };
+    const state = event === "onStateChange" ? info
+      : (event === "infoDelivery" || event === "initialDelivery") && info && typeof info === "object" ? (info as { playerState?: unknown }).playerState
+      : undefined;
+    return typeof state === "number" && state !== 3 ? state === 1 : null; // 3 = đang tải thêm, giữ trạng thái cũ
+  } catch {
+    return null;
+  }
+}

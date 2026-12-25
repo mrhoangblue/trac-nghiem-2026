@@ -14,13 +14,11 @@ interface StudentAggregate {
   hidden: boolean;
   completedExamIds: Set<string>;
   bestScoreByExam: Map<string, number>;
-  totalExamSeconds: number;
   attemptCount: number;
 }
 
 /** Bài nộp rất nặng (nhật ký làm bài, đáp án); bảng thi đua chỉ cần các trường này. */
-const SUBMISSION_FIELDS = ["status", "isTeacherPreview", "gradingStatus", "examId", "classId", "studentId", "studentEmail", "studentAvatar", "scores", "totalElapsedSeconds", "actualTimeSpent", "examStartTime", "submittedAt"];
-const MAX_ATTEMPT_SECONDS = 7 * 24 * 60 * 60;
+const SUBMISSION_FIELDS = ["status", "isTeacherPreview", "gradingStatus", "examId", "classId", "studentId", "studentEmail", "studentAvatar", "scores", "submittedAt"];
 
 function normalizedEmail(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -40,19 +38,6 @@ function timestampMillis(value: unknown): number | null {
     return Number.isNaN(parsed) ? null : parsed;
   }
   return null;
-}
-
-function attemptSeconds(submission: FirebaseFirestore.DocumentData): number {
-  const stored = finiteNumber(submission.totalElapsedSeconds)
-    ?? finiteNumber(submission.actualTimeSpent);
-  if (stored !== null) {
-    return Math.min(MAX_ATTEMPT_SECONDS, Math.max(0, Math.trunc(stored)));
-  }
-
-  const startedAt = timestampMillis(submission.examStartTime);
-  const submittedAt = timestampMillis(submission.submittedAt);
-  if (startedAt === null || submittedAt === null || submittedAt < startedAt) return 0;
-  return Math.min(MAX_ATTEMPT_SECONDS, Math.max(0, Math.trunc((submittedAt - startedAt) / 1000)));
 }
 
 function submissionScore(submission: FirebaseFirestore.DocumentData): number | null {
@@ -77,13 +62,8 @@ function studentView(student: StudentAggregate): ClassLeaderboardStudent {
     avatarUrl: student.hidden ? "" : student.avatarUrl,
     completedExamCount: student.completedExamIds.size,
     bestScoreAverage: Math.round(average * 100) / 100,
-    totalExamSeconds: student.totalExamSeconds,
     attemptCount: student.attemptCount,
   };
-}
-
-function byName(left: ClassLeaderboardStudent, right: ClassLeaderboardStudent): number {
-  return left.fullName.localeCompare(right.fullName, "vi");
 }
 
 async function loadExamSubmissions(examIds: string[]): Promise<FirebaseFirestore.QueryDocumentSnapshot[]> {
@@ -144,13 +124,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         hidden: !isTeacher && snapshot.id !== authUser.uid && profile.settings?.hideOnLeaderboard === true,
         completedExamIds: new Set(),
         bestScoreByExam: new Map(),
-        totalExamSeconds: 0,
         attemptCount: 0,
       };
       aggregateById.set(snapshot.id, aggregate);
       if (email) aggregateByEmail.set(email, aggregate);
     });
 
+    // Riêng người xem: điểm từng đề theo thời gian, để so với chính mình.
+    const examTitles = new Map(examDocuments.map((document) => [document.id, String(document.data().title ?? "Bài thi")]));
+    const viewerScores = new Map<string, { title: string; score: number; atMillis: number }>();
     const submissions = examIds.length ? await loadExamSubmissions(examIds) : [];
     submissions.forEach((document) => {
       const submission = document.data();
@@ -165,43 +147,27 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
       student.completedExamIds.add(examId);
       student.attemptCount += 1;
-      student.totalExamSeconds += attemptSeconds(submission);
       if (!student.avatarUrl && !student.hidden && typeof submission.studentAvatar === "string") {
         student.avatarUrl = submission.studentAvatar;
       }
       const score = submissionScore(submission);
       if (score !== null && score > (student.bestScoreByExam.get(examId) ?? -1)) {
         student.bestScoreByExam.set(examId, score);
+        if (student.studentId === authUser.uid) {
+          viewerScores.set(examId, { title: examTitles.get(examId) ?? "Bài thi", score, atMillis: timestampMillis(submission.submittedAt) ?? 0 });
+        }
       }
     });
 
     const students = [...aggregateById.values()].map(studentView);
     const participatingStudentCount = students.filter((student) => student.completedExamCount > 0).length;
-    const completion = [...students].sort((left, right) => (
-      right.completedExamCount - left.completedExamCount
-      || right.bestScoreAverage - left.bestScoreAverage
-      || right.totalExamSeconds - left.totalExamSeconds
-      || byName(left, right)
-    ));
-    const score = [...students].sort((left, right) => (
-      right.bestScoreAverage - left.bestScoreAverage
-      || right.completedExamCount - left.completedExamCount
-      || byName(left, right)
-    ));
-    const studyTime = [...students].sort((left, right) => (
-      right.totalExamSeconds - left.totalExamSeconds
-      || right.completedExamCount - left.completedExamCount
-      || byName(left, right)
-    ));
-
     const response: ClassLeaderboardView = {
       assignedExamCount: examIds.length,
       studentCount: studentIds.length,
       participatingStudentCount,
       viewerStudentId: isStudent ? authUser.uid : null,
-      completion,
-      score,
-      studyTime,
+      students,
+      viewerHistory: [...viewerScores.values()].sort((a, b) => a.atMillis - b.atMillis),
     };
     return NextResponse.json(response, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

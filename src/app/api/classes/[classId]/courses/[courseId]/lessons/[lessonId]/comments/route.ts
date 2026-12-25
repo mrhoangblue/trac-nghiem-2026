@@ -1,7 +1,9 @@
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
+import { notifyUsers } from "@/lib/notifications";
 import { verifyAuth, type AuthContextData } from "@/lib/verifyAuth";
+import { courseStepHref } from "@/utils/courseReturn";
 
 export const runtime = "nodejs";
 
@@ -16,6 +18,9 @@ interface DiscussionAccess {
   lessonKey: string;
   discussionKey: string;
   resourceId: string | null;
+  teacherId: string;
+  studentIds: string[];
+  stepTitle: string;
 }
 
 function toIso(value: unknown): string | null {
@@ -47,7 +52,7 @@ async function getAccess(
   const isTeacher = classData.teacherId === authUser.uid || authUser.role === "admin";
   const isStudent = Array.isArray(classData.studentIds) && classData.studentIds.includes(authUser.uid);
   const lesson = Array.isArray(courseData.lessons)
-    ? (courseData.lessons as Array<{ id?: unknown; resources?: Array<{ id?: unknown }> }>)
+    ? (courseData.lessons as Array<{ id?: unknown; title?: unknown; resources?: Array<{ id?: unknown; title?: unknown }> }>)
       .find((candidate) => candidate?.id === lessonId)
     : null;
   const resourceExists = !resourceId || (lesson && Array.isArray(lesson.resources)
@@ -71,7 +76,27 @@ async function getAccess(
     lessonKey,
     discussionKey: resourceId ? `${lessonKey}:${resourceId}` : lessonKey,
     resourceId,
+    teacherId: String(classData.teacherId ?? ""),
+    studentIds: Array.isArray(classData.studentIds) ? classData.studentIds.filter((id): id is string => typeof id === "string") : [],
+    stepTitle: String(lesson.resources?.find((resource) => resource?.id === resourceId)?.title ?? lesson.title ?? "bài học"),
   };
+}
+
+/** Học sinh hỏi: báo giáo viên. Có người trả lời: báo các bạn đã hỏi ở nội dung này và còn trong lớp. */
+async function notifyDiscussion(access: DiscussionAccess, classId: string, courseId: string, body: string): Promise<void> {
+  const snapshot = await adminDb.collection("class_lesson_comments").where("discussionKey", "==", access.discussionKey).limit(200).get();
+  const members = new Set(access.studentIds);
+  const askers = [...new Set(snapshot.docs.map((item) => String(item.data().authorId ?? "")))]
+    .filter((id) => members.has(id) && id !== access.authUser.uid);
+  const step = { classId, courseId, resourceId: access.resourceId ?? "" };
+  await Promise.all([
+    access.isTeacher ? null : notifyUsers([access.teacherId], {
+      type: "lesson_question", title: `${access.authorName} hỏi ở “${access.stepTitle}”`, body, url: courseStepHref(step, "teacher"), classId,
+    }),
+    askers.length ? notifyUsers(askers, {
+      type: "lesson_reply", title: `${access.isTeacher ? "Giáo viên" : access.authorName} vừa trả lời ở “${access.stepTitle}”`, body, url: courseStepHref(step), classId,
+    }) : null,
+  ]);
 }
 
 function serializeComment(document: FirebaseFirestore.QueryDocumentSnapshot | FirebaseFirestore.DocumentSnapshot) {
@@ -133,6 +158,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    after(() => notifyDiscussion(access, classId, courseId, body).catch((error) => console.error("Notify discussion failed:", error)));
     const created = await commentRef.get();
     return NextResponse.json({ comment: serializeComment(created) }, { status: 201 });
   } catch (error) {

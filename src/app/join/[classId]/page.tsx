@@ -57,16 +57,16 @@ export default function JoinClassByLinkPage() {
         res = await joinClassById(classId, await user.getIdToken(true));
       }
       if (res.success) {
-        setResult({ success: true, message: `Đã gửi yêu cầu vào lớp “${res.className}”. Giáo viên sẽ duyệt yêu cầu của bạn.` });
+        setResult({ success: true, message: `Đã gửi yêu cầu vào lớp “${res.className}”. Giáo viên sẽ duyệt yêu cầu của em.` });
         setTimeout(() => router.push("/student/classes"), 1800);
       } else {
         const msgs: Record<string, string> = {
           NOT_FOUND: "Liên kết lớp không còn hợp lệ.",
           INACTIVE: "Lớp này đã đóng. Liên hệ giáo viên để biết thêm.",
           FULL: "Lớp đã đầy. Liên hệ giáo viên để được xét duyệt.",
-          ALREADY_JOINED: "Bạn đã là thành viên của lớp này rồi.",
-          ALREADY_PENDING: "Yêu cầu của bạn đang chờ giáo viên duyệt.",
-          SUSPENDED: "Tài khoản của bạn đang bị tạm dừng trong lớp này.",
+          ALREADY_JOINED: "Em đã là thành viên của lớp này rồi.",
+          ALREADY_PENDING: "Yêu cầu của em đang chờ giáo viên duyệt.",
+          SUSPENDED: "Tài khoản của em đang bị tạm dừng trong lớp này.",
         };
         setResult({ success: false, message: msgs[res.error ?? ""] ?? "Có lỗi xảy ra. Vui lòng thử lại." });
       }

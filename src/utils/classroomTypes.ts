@@ -119,7 +119,6 @@ export interface ClassLeaderboardStudent {
   avatarUrl: string;
   completedExamCount: number;
   bestScoreAverage: number;
-  totalExamSeconds: number;
   attemptCount: number;
 }
 
@@ -128,9 +127,9 @@ export interface ClassLeaderboardView {
   studentCount: number;
   participatingStudentCount: number;
   viewerStudentId: string | null;
-  completion: ClassLeaderboardStudent[];
-  score: ClassLeaderboardStudent[];
-  studyTime: ClassLeaderboardStudent[];
+  students: ClassLeaderboardStudent[];
+  /** Điểm cao nhất từng đề của chính người xem, cũ trước mới sau. */
+  viewerHistory: Array<{ title: string; score: number; atMillis: number }>;
 }
 
 export interface ClassAnnouncementView {

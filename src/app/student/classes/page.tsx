@@ -87,7 +87,7 @@ export default function StudentClassesPage() {
     return (
       <div className="mx-auto max-w-md px-4 py-24 text-center">
         <h2 className="text-2xl font-extrabold text-gray-800">Cần đăng nhập</h2>
-        <p className="mt-3 text-gray-500">Vui lòng đăng nhập để xem lớp học của bạn.</p>
+        <p className="mt-3 text-gray-500">Vui lòng đăng nhập để xem lớp học của em.</p>
         <Link href="/" className="mt-7 inline-flex rounded-xl bg-brand-600 px-8 py-3 font-bold text-white">Về trang chủ</Link>
       </div>
     );

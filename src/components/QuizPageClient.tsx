@@ -188,7 +188,7 @@ export default function QuizPageClient({ examId }: { examId: string }) {
           <LogIn className="h-8 w-8" aria-hidden="true" />
         </div>
         <h1 className="text-2xl font-extrabold font-display text-gray-900">Đăng nhập để làm bài</h1>
-        <p className="mt-3 text-gray-600">Đề thi được bảo vệ để lưu tiến độ và kết quả đúng tài khoản của bạn.</p>
+        <p className="mt-3 text-gray-600">Đề thi được bảo vệ để lưu tiến độ và kết quả đúng tài khoản của em.</p>
         <button
           type="button"
           onClick={login}
@@ -248,7 +248,7 @@ export default function QuizPageClient({ examId }: { examId: string }) {
           : error === "closed"
             ? `Đề thi đã hết hạn${metadata?.endTime ? ` từ ${formatDateTime(metadata.endTime)}` : ""}. Giáo viên có thể gia hạn để mở lại.`
         : error === "permission"
-          ? "Tài khoản của bạn chưa được cấp quyền đọc đề thi này."
+          ? "Tài khoản của em chưa được cấp quyền đọc đề thi này."
         : error === "not-in-class"
           ? "Đề này chỉ giao cho học sinh của lớp được chọn. Hãy tham gia lớp bằng mã giáo viên gửi, hoặc liên hệ giáo viên."
           : error === "auth"

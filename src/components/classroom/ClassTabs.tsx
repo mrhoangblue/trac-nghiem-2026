@@ -41,6 +41,8 @@ export default function ClassTabs({ tabs, label }: { tabs: ClassTab[]; label: st
   const active = tabs.some((tab) => tab.id === urlTab) ? urlTab! : tabs[0].id;
   const [visited, setVisited] = useState<string[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
+  // Ít mục (màn học sinh): chia đều trên điện thoại để không mục nào bị khuất.
+  const compact = tabs.length <= 5;
   const mounted = new Set([...visited, active]);
 
   // Tab vừa chọn luôn nằm trong vùng nhìn thấy của thanh cuộn ngang trên điện thoại.
@@ -64,10 +66,10 @@ export default function ClassTabs({ tabs, label }: { tabs: ClassTab[]; label: st
               const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
               if (next < 0) return;
               event.preventDefault(); select(tabs[next].id); document.getElementById(`${prefix}-${tabs[next].id}`)?.focus();
-            }} className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 text-sm font-semibold transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:flex-1 ${selected ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/25" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}>
+            }} className={`relative inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-xl font-semibold ${compact ? "min-w-0 flex-1 flex-col gap-0.5 px-0.5 py-1.5 text-[11px] sm:flex-row sm:gap-2 sm:px-3.5 sm:text-sm" : "shrink-0 gap-2 px-3.5 text-sm"} transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:flex-1 ${selected ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/25" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}>
             <Icon size={17} aria-hidden="true" className={selected ? "" : "text-gray-400"} />
             {tab.label}
-            {Boolean(tab.badge) && <span className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[11px] font-bold leading-none tabular-nums ${selected ? "bg-white/25 text-white" : "bg-rose-500 text-white"}`} aria-label={`${tab.badge} mục cần chú ý`}>{tab.badge}</span>}
+            {Boolean(tab.badge) && <span className={`${compact ? "absolute right-1 top-1 sm:static" : ""} min-w-5 rounded-full px-1.5 py-0.5 text-center text-[11px] font-bold leading-none tabular-nums ${selected ? "bg-white text-brand-700" : "bg-rose-500 text-white"}`} aria-label={`${tab.badge} mục cần chú ý`}>{tab.badge}</span>}
           </button>;
         })}
       </div>

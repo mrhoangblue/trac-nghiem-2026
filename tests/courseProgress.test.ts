@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestPublishedScore, heartbeatCredit, requiredWatchSeconds } from "@/utils/courseProgress";
+import { bestPublishedScore, heartbeatCredit, requiredWatchSeconds, trackedEmbedUrl, youtubePlaying } from "@/utils/courseProgress";
 
 describe("thời gian xem tối thiểu", () => {
   it("dùng mặc định theo loại, giáo viên đặt riêng thì theo giáo viên", () => {
@@ -51,5 +51,23 @@ describe("sổ điểm", () => {
     const columns = [{ max: 10 }, { max: 20 }, { max: 10 }];
     expect(gradebookAverage([{ state: "scored", score: 8 }, { state: "scored", score: 10 }, { state: "pending" }], columns)).toBe(6.5);
     expect(gradebookAverage([{ state: "none" }, { state: "pending" }], columns)).toBeNull();
+  });
+});
+
+describe("trình phát YouTube trong bài học", () => {
+  it("bật được API theo dõi, giữ nguyên trang nhúng khác", () => {
+    expect(trackedEmbedUrl("https://www.youtube.com/embed/abc", "https://x.vn")).toBe("https://www.youtube.com/embed/abc?enablejsapi=1&playsinline=1&origin=https%3A%2F%2Fx.vn");
+    expect(trackedEmbedUrl("https://player.vimeo.com/video/1", "https://x.vn")).toBeNull();
+    expect(trackedEmbedUrl("https://evil.com/www.youtube.com/embed/abc", "https://x.vn")).toBeNull();
+    expect(trackedEmbedUrl("", "https://x.vn")).toBeNull();
+  });
+  it("đọc trạng thái phát từ tin nhắn của trình phát", () => {
+    expect(youtubePlaying(JSON.stringify({ event: "onStateChange", info: 1 }))).toBe(true);
+    expect(youtubePlaying(JSON.stringify({ event: "onStateChange", info: 2 }))).toBe(false);
+    expect(youtubePlaying(JSON.stringify({ event: "infoDelivery", info: { playerState: 1 } }))).toBe(true);
+    expect(youtubePlaying(JSON.stringify({ event: "infoDelivery", info: { currentTime: 3 } }))).toBeNull();
+    expect(youtubePlaying(JSON.stringify({ event: "onStateChange", info: 3 }))).toBeNull();
+    expect(youtubePlaying("rác")).toBeNull();
+    expect(youtubePlaying({ a: 1 })).toBeNull();
   });
 });

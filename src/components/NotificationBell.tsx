@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, BellRing, CheckCheck } from "lucide-react";
+import { Bell, BellRing, CheckCheck, CheckCircle2, ClipboardList, FileQuestion, Hourglass, Megaphone, MessagesSquare, UserPlus, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { usePush } from "@/lib/usePush";
 
@@ -24,6 +24,24 @@ interface Feed {
 }
 
 const POLL_MS = 60_000;
+
+const TYPE_META: Record<string, { label: string; icon: LucideIcon; tone: string }> = {
+  exam_new: { label: "Bài thi", icon: FileQuestion, tone: "bg-indigo-50 text-indigo-600" },
+  assignment_new: { label: "Bài tập", icon: ClipboardList, tone: "bg-amber-50 text-amber-700" },
+  assignment_due: { label: "Sắp hết hạn", icon: Hourglass, tone: "bg-rose-50 text-rose-600" },
+  exam_graded: { label: "Đã có điểm", icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-700" },
+  assignment_graded: { label: "Đã có điểm", icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-700" },
+  lesson_question: { label: "Hỏi bài", icon: MessagesSquare, tone: "bg-sky-50 text-sky-700" },
+  lesson_reply: { label: "Trả lời", icon: MessagesSquare, tone: "bg-sky-50 text-sky-700" },
+  announcement: { label: "Tin của lớp", icon: Megaphone, tone: "bg-violet-50 text-violet-700" },
+  join_request: { label: "Vào lớp", icon: UserPlus, tone: "bg-gray-100 text-gray-600" },
+  join_approved: { label: "Vào lớp", icon: UserPlus, tone: "bg-gray-100 text-gray-600" },
+  assignment_submitted: { label: "Bài nộp", icon: ClipboardList, tone: "bg-amber-50 text-amber-700" },
+  essay_review_needed: { label: "Chờ chấm", icon: ClipboardList, tone: "bg-amber-50 text-amber-700" },
+};
+const FALLBACK_META = { label: "Thông báo", icon: Bell, tone: "bg-gray-100 text-gray-600" };
+/** Việc được giao xếp riêng lên trên khi chưa đọc, để không lẫn với tin tức. */
+const WORK_TYPES = new Set(["exam_new", "assignment_new", "assignment_due"]);
 
 function ago(iso: string | null): string {
   if (!iso) return "";
@@ -89,6 +107,10 @@ export default function NotificationBell() {
 
   if (!user) return null;
   const unread = feed?.unread ?? 0;
+  const isWork = (item: NotificationItem) => !item.read && WORK_TYPES.has(item.type);
+  const work = feed?.items.filter(isWork) ?? [];
+  const rest = feed?.items.filter((item) => !isWork(item)) ?? [];
+  const sections = [{ title: "Bài mới được giao", items: work }, { title: work.length ? "Tin khác" : "", items: rest }].filter((section) => section.items.length > 0);
 
   return (
     <div ref={box} className="relative">
@@ -128,16 +150,25 @@ export default function NotificationBell() {
               <li className="px-4 py-10 text-center text-sm text-gray-500">Đang tải…</li>
             ) : feed.items.length === 0 ? (
               <li className="px-4 py-10 text-center text-sm text-gray-500">Chưa có thông báo nào.</li>
-            ) : feed.items.map((item) => (
-              <li key={item.id} className="border-b border-gray-50 last:border-0">
-                <button type="button" onClick={() => openItem(item)} className={`flex w-full gap-3 px-4 py-3 text-left transition hover:bg-brand-50/60 ${item.read ? "" : "bg-brand-50/40"}`}>
-                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read ? "bg-transparent" : "bg-brand-600"}`} aria-hidden="true" />
-                  <span className="min-w-0 flex-1">
-                    <span className={`block text-sm leading-5 text-gray-900 ${item.read ? "font-medium" : "font-bold"}`}>{item.title}</span>
-                    {item.body && <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-gray-600">{item.body}</span>}
-                    <span className="mt-0.5 block text-[11px] text-gray-400">{ago(item.createdAt)}</span>
-                  </span>
-                </button>
+            ) : sections.map((section) => (
+              <li key={section.title}>
+                {section.title && <p className="bg-gray-50 px-4 py-1.5 text-xs font-bold text-gray-600">{section.title}</p>}
+                <ul>{section.items.map((item) => {
+                  const meta = TYPE_META[item.type] ?? FALLBACK_META;
+                  return (
+                    <li key={item.id} className="border-b border-gray-50 last:border-0">
+                      <button type="button" onClick={() => openItem(item)} className={`flex w-full gap-3 px-4 py-3 text-left transition hover:bg-brand-50/60 ${item.read ? "" : "bg-brand-50/40"}`}>
+                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${meta.tone}`}><meta.icon size={17} aria-hidden="true" /></span>
+                        <span className="min-w-0 flex-1">
+                          <span className={`line-clamp-2 text-sm leading-5 text-gray-900 ${item.read ? "font-medium" : "font-bold"}`}>{item.title}</span>
+                          {item.body && <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-gray-600">{item.body}</span>}
+                          <span className="mt-0.5 block text-[11px] text-gray-500">{meta.label} · {ago(item.createdAt)}</span>
+                        </span>
+                        {!item.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-600" aria-label="Chưa đọc" />}
+                      </button>
+                    </li>
+                  );
+                })}</ul>
               </li>
             ))}
           </ul>

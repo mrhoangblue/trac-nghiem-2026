@@ -225,7 +225,7 @@ export default function EssayUploadPanel({
           ))}
         </ol>
       ) : !loading && (
-        <p className="mt-3 rounded-xl border border-dashed border-violet-200 bg-white px-3 py-5 text-center text-xs text-gray-500">Chưa có trang nào. {locked ? "" : "Bạn có thể nộp ngay hoặc sau khi bấm Nộp bài (có thêm 5 phút)."}</p>
+        <p className="mt-3 rounded-xl border border-dashed border-violet-200 bg-white px-3 py-5 text-center text-xs text-gray-500">Chưa có trang nào. {locked ? "" : "Em có thể nộp ngay hoặc sau khi bấm Nộp bài (có thêm 5 phút)."}</p>
       )}
     </section>
   );

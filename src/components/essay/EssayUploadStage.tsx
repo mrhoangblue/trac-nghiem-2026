@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import CourseReturnBar from "@/components/classroom/CourseReturnBar";
 import { CheckCircle2, Clock3, Hourglass, Loader2, Lock } from "lucide-react";
 import EssayUploadPanel from "@/components/essay/EssayUploadPanel";
 import type { EssayUploadState } from "@/utils/essayTypes";
@@ -104,7 +105,8 @@ export default function EssayUploadStage({
 
   if (!open) {
     return (
-      <div className="flex flex-1 items-center justify-center p-4">
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
+        <CourseReturnBar />
         <div className="result-pop w-full max-w-md overflow-hidden rounded-[2rem] border border-gray-200 bg-white text-center shadow-[var(--shadow-lift)]">
           <div className="relative overflow-hidden bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 px-8 py-9 text-white">
             <div aria-hidden="true" className="edu-dots absolute inset-0 opacity-50 mix-blend-overlay" />

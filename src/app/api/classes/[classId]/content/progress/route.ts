@@ -15,6 +15,7 @@ interface ProgressBody {
   resourceId?: unknown;
   /** true: nhịp báo học sinh đang xem tài nguyên (cộng thời gian xem thật). */
   heartbeat?: unknown;
+  mode?: unknown;
 }
 
 function courseResources(data: FirebaseFirestore.DocumentData): ClassCourseResource[] {
@@ -86,11 +87,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         if (completedSet.has(resourceId) || resource.type === "exam") {
           return NextResponse.json({ success: true, watchedSeconds: seconds, requiredSeconds: required });
         }
+        // "peek": chỉ hỏi đã xem bao lâu. "start": bấm phát, đặt lại mốc để quãng nghỉ trước đó không được cộng.
+        if (body.mode === "peek") return NextResponse.json({ success: true, watchedSeconds: seconds, requiredSeconds: required });
+        const starting = body.mode === "start";
         const now = Date.now();
-        const credit = heartbeatCredit(typeof beats[resourceId] === "number" ? beats[resourceId] : null, now);
+        const credit = starting ? 0 : heartbeatCredit(typeof beats[resourceId] === "number" ? beats[resourceId] : null, now);
         const total = seconds + credit;
         // Chỉ ghi khi có thay đổi có nghĩa để tránh ghi liên tục.
-        if (credit > 0 || typeof beats[resourceId] !== "number") {
+        if (credit > 0 || starting || typeof beats[resourceId] !== "number") {
           transaction.set(progressRef, {
             classId, courseId, studentId: authUser.uid,
             watchSeconds: { [resourceId]: total },

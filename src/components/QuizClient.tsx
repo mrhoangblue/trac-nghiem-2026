@@ -32,6 +32,7 @@ import { answerReleaseMessage } from "@/utils/examAnswerRelease";
 import { earlySubmitHeadline, isEarlySubmit } from "@/utils/earlySubmitWarning";
 import { examProgress, missingWorkText, trueFalseState } from "@/utils/examProgress";
 import { useExamSession } from "@/hooks/useExamSession";
+import CourseReturnBar from "@/components/classroom/CourseReturnBar";
 
 // ── WakeLock type (may not be present in all TS lib configurations) ────────────
 
@@ -113,7 +114,7 @@ function SubmittedSummary({ title, loading, message, totalScore, reviewHref }: {
         <p className="mt-4 text-sm text-gray-500">
           {loading
             ? "Đang tải đáp án và lời giải…"
-            : message ?? "Chưa tải được đáp án lúc này. Bạn có thể xem lại trong lịch sử làm bài."}
+            : message ?? "Chưa tải được đáp án lúc này. Em có thể xem lại trong lịch sử làm bài."}
         </p>
         {!loading && (
           <a href={reviewHref} className="edu-btn mt-6 inline-flex min-h-11 items-center justify-center rounded-2xl px-6 font-semibold text-white">Xem lại bài làm</a>
@@ -255,7 +256,7 @@ const START_ERROR_MESSAGES: Record<string, string> = {
   NOT_IN_CLASS: "Đề này chỉ dành cho học sinh trong lớp được giao.",
   PASSWORD_REQUIRED: "Đề cần mật khẩu. Vui lòng tải lại trang và nhập mật khẩu.",
   INVALID_PASSWORD: "Mật khẩu đề chưa đúng. Vui lòng tải lại trang và nhập lại.",
-  MAX_RETRIES_REACHED: "Bạn đã hết số lượt làm bài cho phép.",
+  MAX_RETRIES_REACHED: "Em đã hết số lượt làm bài cho phép.",
 };
 
 export interface QuizClientProps {
@@ -1131,7 +1132,7 @@ export default function QuizClient({
           <div className="px-8 py-8 text-center">
             <h3 className="mb-2 font-display text-xl font-bold text-gray-900">Vui lòng đăng nhập</h3>
             <p className="mb-6 text-sm leading-relaxed text-gray-500">
-              Đăng nhập bằng Gmail để tham gia làm bài thi và lưu kết quả của bạn.
+              Đăng nhập bằng Gmail để tham gia làm bài thi và lưu kết quả của em.
             </p>
             <button onClick={login} className="edu-btn flex min-h-12 w-full items-center justify-center gap-2.5 rounded-2xl font-semibold text-white">
               <LogIn size={18} aria-hidden="true" />
@@ -1162,18 +1163,23 @@ export default function QuizClient({
   if (isSubmitted) {
     if (reviewState.status === "ready" && scoreResult) {
       return (
-        <ReviewMode
-          title={title}
-          questions={reviewState.questions}
-          p1Ans={p1Ans}
-          p2Ans={p2Ans}
-          p3Ans={p3Ans}
-          scoreResult={scoreResult}
-          maxScore={examMaxScore(reviewState.questions, scoringConfig)}
-        />
+        <>
+          <CourseReturnBar />
+          <ReviewMode
+            title={title}
+            questions={reviewState.questions}
+            p1Ans={p1Ans}
+            p2Ans={p2Ans}
+            p3Ans={p3Ans}
+            scoreResult={scoreResult}
+            maxScore={examMaxScore(reviewState.questions, scoringConfig)}
+          />
+        </>
       );
     }
     return (
+      <>
+      <CourseReturnBar />
       <SubmittedSummary
         title={title}
         loading={reviewState.status === "loading"}
@@ -1181,6 +1187,7 @@ export default function QuizClient({
         totalScore={submittedTotalScore}
         reviewHref={submittedId ? `/student/review/${submittedId}` : "/student/history"}
       />
+      </>
     );
   }
 
@@ -1238,9 +1245,9 @@ export default function QuizClient({
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-rose-950/70 p-4 backdrop-blur-md">
       <div role="alertdialog" aria-modal="true" aria-labelledby="cheat-title" className="result-pop w-full max-w-sm rounded-[2rem] border border-rose-100 bg-white p-8 text-center shadow-2xl">
         <span className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-lg shadow-rose-500/30"><AlertTriangle size={30} aria-hidden="true" /></span>
-        <h2 id="cheat-title" className="mb-2 font-display text-2xl font-extrabold text-gray-900">Bạn vừa rời màn hình</h2>
+        <h2 id="cheat-title" className="mb-2 font-display text-2xl font-extrabold text-gray-900">Em vừa rời màn hình</h2>
         <p className="mb-1 text-sm leading-relaxed text-gray-600">
-          Hệ thống đã ghi nhận bạn <strong>rời khỏi màn hình bài thi</strong>.
+          Hệ thống đã ghi nhận em <strong>rời khỏi màn hình bài thi</strong>.
         </p>
         <p className="mb-6 text-sm text-gray-500">
           Số lần vi phạm: <strong className="text-lg text-rose-600">{cheatCount}</strong>
@@ -1311,7 +1318,7 @@ export default function QuizClient({
             </span>
             <h2 id="exit-title" className="mb-2 font-display text-xl font-extrabold text-gray-900">Thoát khỏi bài thi?</h2>
             <p className="mb-1 text-sm leading-relaxed text-gray-600">
-              Bài làm của bạn đến thời điểm này sẽ được{" "}
+              Bài làm của em đến thời điểm này sẽ được{" "}
               <strong className="font-bold text-orange-600">ghi nhận và lưu lại</strong>.
             </p>
             {earlyExitMinutes !== null && (
@@ -1566,7 +1573,7 @@ function IntroScreen({
               <div>
                 <p className="text-sm font-bold">Hết lượt làm bài</p>
                 <p className="mt-0.5 text-xs opacity-80">
-                  Bạn đã hết số lượt làm bài cho phép (Đã làm {submissionCount}/{maxRetries} lần).
+                  Em đã hết số lượt làm bài cho phép (Đã làm {submissionCount}/{maxRetries} lần).
                 </p>
               </div>
             </div>
@@ -1574,7 +1581,7 @@ function IntroScreen({
 
           <ul className="space-y-2.5 text-sm text-gray-600">
             {[
-              "Đồng hồ bắt đầu đếm ngay khi bạn nhấn Bắt đầu.",
+              "Đồng hồ bắt đầu đếm ngay khi em nhấn Bắt đầu.",
               "Khi hết giờ bài sẽ tự động được nộp.",
               "Không thể quay lại làm bài sau khi nộp.",
               ...(hasEssay ? [`Phần tự luận làm ra giấy rồi chụp ảnh nộp; sau khi nộp bài có thêm ${ESSAY_UPLOAD_GRACE_MINUTES} phút để gửi ảnh.`] : []),
@@ -2063,7 +2070,7 @@ function ShortAnswerInput({ value, onChange }: { value: string; onChange: (v: st
 
   return (
     <div className="mt-3 rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50/60 to-teal-50/30 p-4 font-sans sm:p-5">
-      <p className="mb-3 text-sm font-semibold text-gray-800">Nhập đáp án của bạn</p>
+      <p className="mb-3 text-sm font-semibold text-gray-800">Nhập đáp án của em</p>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <button

@@ -76,19 +76,17 @@ export default function ClassOverview({
 
   const openExams = exams.filter((exam) => exam.status === "open").length;
   const openAssignments = (assignments ?? []).filter((item) => item.status === "open").length;
-  const doneExams = exams.filter((exam) => exam.submitted).length;
   const stats = [
     { label: "Bài thi đang mở", value: openExams, icon: FileQuestion, tone: "from-indigo-500 to-violet-500", tab: "exams" },
     { label: "Bài tập đang nhận", value: assignments ? openAssignments : "…", icon: ClipboardList, tone: "from-amber-400 to-orange-500", tab: "assignments" },
     { label: "Khóa học", value: courses.length, icon: BookOpen, tone: "from-sky-400 to-cyan-500", tab: "courses" },
-    isStudent
-      ? { label: "Bài thi đã làm", value: `${doneExams}/${exams.length}`, icon: CheckCircle2, tone: "from-emerald-400 to-teal-500", tab: "exams" }
-      : { label: "Bài thi đã giao", value: exams.length, icon: Users, tone: "from-emerald-400 to-teal-500", tab: "exams" },
+    { label: "Bài thi đã giao", value: exams.length, icon: Users, tone: "from-emerald-400 to-teal-500", tab: "exams" },
   ];
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* Học sinh: số liệu đã có ở đầu trang và trên thanh mục, để Việc cần làm lên trước. */}
+      {!isStudent && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map((stat) => (
           <button key={stat.label} type="button" onClick={() => selectClassTab(stat.tab)} className="group flex items-center gap-3 rounded-2xl border border-gray-200 bg-white p-3.5 text-left shadow-[var(--shadow-soft)] transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-[var(--shadow-lift)]">
             <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm ${stat.tone}`}><stat.icon size={19} aria-hidden="true" /></span>
@@ -98,7 +96,7 @@ export default function ClassOverview({
             </span>
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
@@ -120,7 +118,7 @@ export default function ClassOverview({
                 <div className="px-5 py-10 text-center">
                   <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600"><CheckCircle2 size={24} aria-hidden="true" /></span>
                   <p className="mt-3 font-semibold text-gray-800">{isStudent ? "Không còn việc nào cần làm" : "Chưa có bài thi hay bài tập nào đang mở"}</p>
-                  <p className="mt-1 text-sm text-gray-500">{isStudent ? "Bạn đã hoàn thành mọi bài được giao. Có thể ôn lại ở tab Khóa học." : "Giao bài ở tab Bài tập hoặc gán đề vào lớp khi tạo đề."}</p>
+                  <p className="mt-1 text-sm text-gray-500">{isStudent ? "Em đã làm xong mọi bài được giao. Học tiếp ở mục Khóa học nhé." : "Giao bài ở tab Bài tập hoặc gán đề vào lớp khi tạo đề."}</p>
                 </div>
               )
             ) : (

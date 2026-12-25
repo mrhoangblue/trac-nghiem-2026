@@ -16,7 +16,8 @@ import { resolveUserSettings } from "@/utils/userSettings";
 
 export type NotificationType =
   | "assignment_new" | "assignment_graded" | "assignment_due" | "assignment_submitted"
-  | "announcement" | "exam_new" | "exam_graded" | "essay_review_needed" | "join_request" | "join_approved";
+  | "announcement" | "exam_new" | "exam_graded" | "essay_review_needed" | "join_request" | "join_approved"
+  | "lesson_question" | "lesson_reply";
 
 export interface NotificationInput {
   type: NotificationType;
@@ -76,6 +77,8 @@ const PUSH_TEXT: Record<NotificationType, { title: string; body: string }> = {
   join_approved: { title: "Em đã được vào lớp", body: "Bấm để mở lớp học." },
   assignment_submitted: { title: "Có bài nộp mới", body: "Bấm để xem bài làm." },
   essay_review_needed: { title: "Có bài cần thầy cô chấm", body: "Bấm để mở màn chấm." },
+  lesson_question: { title: "Học sinh vừa hỏi bài", body: "Bấm để xem và trả lời." },
+  lesson_reply: { title: "Câu hỏi của em có trả lời", body: "Bấm để đọc." },
   join_request: { title: "Có yêu cầu vào lớp", body: "Bấm để duyệt." },
 };
 

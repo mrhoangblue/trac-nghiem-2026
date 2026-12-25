@@ -349,13 +349,14 @@ export async function POST(request: NextRequest) {
     // Đề giao riêng cho lớp: báo cho học sinh của các lớp đó.
     if (normalizeTargetType(body.targetType) !== "all") {
       const classIds = sanitizeTargetClassIds(body.targetType, body.targetClassIds) ?? [];
+      const closesAt = parseExamDateTime(body.endTime);
       await Promise.all(classIds.slice(0, 10).map(async (classId) => {
         const ids = await classStudentIds(classId, authUser);
         await notifyUsers(ids, {
           type: "exam_new",
           title: `Bài thi mới: ${String(body.title ?? "").trim()}`,
-          body: "Giáo viên vừa giao một bài thi cho lớp.",
-          url: `/student/classes/${classId}`,
+          body: closesAt ? `Làm trước ${closesAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}` : "Giáo viên vừa giao một bài thi cho lớp.",
+          url: `/student/classes/${classId}?tab=exams`,
           classId,
         });
       })).catch((error) => console.error("Notify new exam failed:", error));

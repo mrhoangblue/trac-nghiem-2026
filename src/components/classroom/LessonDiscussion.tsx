@@ -133,7 +133,7 @@ export default function LessonDiscussion({ classId, courseId, lessonId, resource
         <div className={`border-t border-gray-100 ${persistent ? "flex min-h-0 flex-1 flex-col" : "space-y-3 px-4 py-4 sm:px-5"}`}>
           <div className={persistent ? "min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 sm:px-5" : "contents"}>
             {loading && <p className="text-sm text-gray-400">Đang tải trao đổi…</p>}
-            {!loading && comments.length === 0 && <p className="rounded-xl bg-white px-4 py-3 text-sm text-gray-400">Chưa có câu hỏi. Bạn có thể bắt đầu trao đổi về nội dung này.</p>}
+            {!loading && comments.length === 0 && <p className="rounded-xl bg-white px-4 py-3 text-sm text-gray-400">Chưa có câu hỏi nào về nội dung này. Có câu mới, người liên quan sẽ được báo.</p>}
             {comments.map((comment) => (
               <article key={comment.id} className="rounded-2xl border border-gray-100 bg-white p-3.5">
                 <div className="flex items-start justify-between gap-3">

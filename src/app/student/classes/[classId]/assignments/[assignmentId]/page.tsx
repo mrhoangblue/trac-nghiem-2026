@@ -64,7 +64,10 @@ export default function StudentAssignmentResultPage() {
       {back}
       <h1 className="mt-5 font-display text-2xl font-extrabold text-gray-900">{assignment.title}</h1>
       {!current ? (
-        <p className="mt-6 rounded-2xl border border-gray-200 bg-white px-5 py-10 text-center text-gray-600">Em chưa nộp bài tập này.</p>
+        <div className="mt-6 rounded-2xl border border-gray-200 bg-white px-5 py-10 text-center">
+          <p className="text-gray-600">Em chưa nộp bài tập này.</p>
+          <Link href={`/student/classes/${classId}?tab=assignments`} className="edu-btn mt-5 inline-flex min-h-11 items-center rounded-xl px-5 text-sm font-semibold text-white">Mở phần nộp bài</Link>
+        </div>
       ) : (
         <>
           {current.grade ? (

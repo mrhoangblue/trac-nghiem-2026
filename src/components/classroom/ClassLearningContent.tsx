@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentMode } from "@/lib/StudentModeContext";
 const LessonDiscussion = dynamic(() => import("@/components/classroom/LessonDiscussion"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
@@ -12,7 +12,8 @@ import ClassTabs from "@/components/classroom/ClassTabs";
 const ClassGradebook = dynamic(() => import("@/components/classroom/ClassGradebook"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 const ClassLeaderboard = dynamic(() => import("@/components/classroom/ClassLeaderboard"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 import { readView, writeView } from "@/lib/viewCache";
-import { flattenCourseResources } from "@/utils/courseProgress";
+import { flattenCourseResources, trackedEmbedUrl, youtubePlaying } from "@/utils/courseProgress";
+import { courseExamHref } from "@/utils/courseReturn";
 import type {
   ClassCourseLesson,
   ClassCourseResource,
@@ -170,7 +171,32 @@ function useIsDesktop(): boolean {
   return useSyncExternalStore(subscribeDesktop, () => window.matchMedia(DESKTOP_QUERY).matches, () => false);
 }
 
-function ResourceViewer({ resource, fillViewport = false, contained = false }: { resource: ClassCourseResource; fillViewport?: boolean; contained?: boolean }) {
+type PlayerState = "playing" | "paused" | "untracked";
+/** Trình phát không trả lời sau chừng này (bị chặn, mạng chậm) thì tính giờ theo thời gian mở trang như trước. */
+const PLAYER_REPLY_MS = 15_000;
+
+function ResourceViewer({ resource, fillViewport = false, contained = false, onPlayer }: { resource: ClassCourseResource; fillViewport?: boolean; contained?: boolean; onPlayer?: (resourceId: string, state: PlayerState) => void }) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const trackedUrl = resource.type === "video" && onPlayer ? trackedEmbedUrl(resource.embedUrl, window.location.origin) : null;
+  const resourceId = resource.id;
+  useEffect(() => {
+    if (!trackedUrl || !onPlayer) return;
+    let answered = false;
+    const receive = (event: MessageEvent) => {
+      if (!frameRef.current || event.source !== frameRef.current.contentWindow || event.origin !== new URL(trackedUrl).origin) return;
+      answered = true;
+      const playing = youtubePlaying(event.data);
+      if (playing !== null) onPlayer(resourceId, playing ? "playing" : "paused");
+    };
+    window.addEventListener("message", receive);
+    // Trình phát chỉ báo trạng thái sau khi được "bắt tay"; gọi lại tới khi nó trả lời.
+    const hello = window.setInterval(() => {
+      if (answered) return window.clearInterval(hello);
+      frameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: resourceId, channel: "widget" }), new URL(trackedUrl).origin);
+    }, 500);
+    const giveUp = window.setTimeout(() => { if (!answered) onPlayer(resourceId, "untracked"); }, PLAYER_REPLY_MS);
+    return () => { window.removeEventListener("message", receive); window.clearInterval(hello); window.clearTimeout(giveUp); };
+  }, [onPlayer, resourceId, trackedUrl]);
   const extension = resourceExtension(resource);
   const contentType = resource.contentType?.toLowerCase() ?? "";
   const isImage = contentType.startsWith("image/")
@@ -209,7 +235,8 @@ function ResourceViewer({ resource, fillViewport = false, contained = false }: {
 
   return (
     <iframe
-      src={resource.embedUrl}
+      ref={frameRef}
+      src={trackedUrl ?? resource.embedUrl}
       title={resource.title}
       className={resource.type === "video"
         ? `aspect-video w-full bg-black ${fillViewport ? "lg:aspect-auto lg:h-full" : ""}`
@@ -259,6 +286,11 @@ export default function ClassLearningContent({
   const { user } = useAuth();
   const { isStudentMode } = useStudentMode();
   const router = useRouter();
+  // ?muc=… : mở đúng nội dung khi quay lại từ bài kiểm tra hoặc bấm thông báo hỏi đáp.
+  const requestedResourceId = useSearchParams().get("muc");
+  const openedRequestRef = useRef<string | null>(null);
+  /** Đã tự chọn nội dung: dữ liệu mới về thì không bị kéo sang mục khác. */
+  const [picked, setPicked] = useState(false);
   const [rawData, setData] = useState<ContentResponse | null>(null);
   // Giáo viên bật Chế độ học sinh ở trang lớp của học sinh: hiện đúng như học
   // sinh (ẩn khóa học nháp, khóa bài theo thứ tự) và chỉ giữ tiến độ tạm thời.
@@ -295,6 +327,7 @@ export default function ClassLearningContent({
   }, []);
 
   const selectResource = useCallback((resourceId: string) => {
+    setPicked(true);
     setActiveResourceId(resourceId);
     setMobileListOpen(false);
     revealViewer();
@@ -322,7 +355,7 @@ export default function ClassLearningContent({
       if (!response.ok || !payload || !("courses" in payload)) {
         // Bị rời lớp thì không để lại bản cũ trên màn hình.
         if (response.status === 403 || response.status === 404) setData(null);
-        throw new Error(response.status === 403 ? "Bạn không có quyền xem nội dung lớp này." : "Không thể tải nội dung lớp học.");
+        throw new Error(response.status === 403 ? "Tài khoản này không có quyền xem nội dung lớp." : "Không thể tải nội dung lớp học.");
       }
       // Giữ nguyên tham chiếu khi không có gì đổi, để bài đang xem không bị nhảy về bài đầu.
       setData((previous) => (previous && JSON.stringify(previous) === JSON.stringify(payload) ? previous : payload));
@@ -679,11 +712,20 @@ export default function ClassLearningContent({
     const firstAvailable = resources.find((resource, index) =>
       !completed.has(resource.id) && resources.slice(0, index).every((item) => completed.has(item.id)),
     );
+    const usable = (id: string | null) => {
+      const index = resources.findIndex((resource) => resource.id === id);
+      return index >= 0 && (data.viewerRole === "teacher" || resources.slice(0, index).every((item) => completed.has(item.id)));
+    };
+    const openRequested = requestedResourceId !== openedRequestRef.current && usable(requestedResourceId);
+    if (openRequested) openedRequestRef.current = requestedResourceId;
     queueMicrotask(() => {
       setSelectedCourseId(course.id);
-      setActiveResourceId(firstAvailable?.id ?? resources[0]?.id ?? null);
+      if (openRequested) setPicked(true);
+      setActiveResourceId((current) => openRequested ? requestedResourceId
+        : picked && usable(current) ? current
+        : firstAvailable?.id ?? resources[0]?.id ?? null);
     });
-  }, [courseId, data]);
+  }, [courseId, data, picked, requestedResourceId]);
 
   const completeResource = async (course: CourseView, resource: ClassCourseResource) => {
     if (!user) return;
@@ -719,7 +761,7 @@ export default function ClassLearningContent({
         const detail = payload as { error?: string; best?: number; passScore?: number; watchedSeconds?: number; requiredSeconds?: number } | null;
         const score = (value?: number) => String(value ?? 0).replace(".", ",");
         const messages: Record<string, string> = {
-          PREREQUISITE_REQUIRED: "Bạn cần hoàn thành tài nguyên trước đó.",
+          PREREQUISITE_REQUIRED: "Em cần học xong mục trước đó.",
           WATCH_MORE: `Em cần xem thêm ${Math.max(1, (detail?.requiredSeconds ?? 0) - (detail?.watchedSeconds ?? 0))} giây nữa mới hoàn thành được nội dung này.`,
           EXAM_NOT_TAKEN: "Em chưa làm bài kiểm tra này. Bấm \"Làm bài kiểm tra\", nộp bài rồi quay lại đây.",
           EXAM_AWAITING_GRADING: "Bài của em đang chờ giáo viên chấm. Có điểm rồi em quay lại để mở bài tiếp.",
@@ -763,27 +805,36 @@ export default function ClassLearningContent({
   const heartbeatResourceId = activeResource && activeResource.embedUrl && activeResource.type !== "exam" ? activeResource.id : null;
   const heartbeatDone = Boolean(heartbeatCourseId && heartbeatResourceId && (data?.progress[heartbeatCourseId] ?? []).includes(heartbeatResourceId));
   const heartbeatActive = Boolean(user && data?.viewerRole === "student" && !previewAsStudent && heartbeatCourseId && heartbeatResourceId && !heartbeatDone);
+  // Video YouTube: chỉ tính giờ khi đang phát. Tài liệu và video nơi khác: tính khi trang đang mở.
+  const [player, setPlayer] = useState<{ resourceId: string; state: PlayerState } | null>(null);
+  const reportPlayer = useCallback((resourceId: string, state: PlayerState) => {
+    setPlayer((current) => current?.resourceId === resourceId && current.state === state ? current : { resourceId, state });
+  }, []);
+  const playerState = player && player.resourceId === heartbeatResourceId ? player.state : null;
+  const waitingForPlay = Boolean(heartbeatActive && activeResource?.type === "video" && trackedEmbedUrl(activeResource.embedUrl, "https://x")
+    && playerState !== "playing" && playerState !== "untracked");
   useEffect(() => {
     if (!heartbeatActive || !user || !heartbeatCourseId || !heartbeatResourceId) return;
-    let cancelled = false;
-    const beat = async () => {
+    const beat = async (mode?: "peek" | "start") => {
       if (document.visibilityState !== "visible") return;
       try {
         const response = await fetch(`/api/classes/${encodeURIComponent(classId)}/content/progress`, {
           method: "PUT",
           headers: { Authorization: `Bearer ${await user.getIdToken()}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ courseId: heartbeatCourseId, resourceId: heartbeatResourceId, heartbeat: true }),
+          body: JSON.stringify({ courseId: heartbeatCourseId, resourceId: heartbeatResourceId, heartbeat: true, mode }),
         });
         const payload = await response.json().catch(() => null) as { watchedSeconds?: number; requiredSeconds?: number } | null;
-        if (!cancelled && response.ok && typeof payload?.watchedSeconds === "number") {
+        if (response.ok && typeof payload?.watchedSeconds === "number") {
           setWatch({ resourceId: heartbeatResourceId, seconds: payload.watchedSeconds, required: payload.requiredSeconds ?? 0 });
         }
       } catch { /* mất mạng: nhịp sau sẽ thử lại */ }
     };
-    void beat();
+    if (waitingForPlay) { void beat("peek"); return; }
+    void beat("start");
     const timer = window.setInterval(() => void beat(), 10_000);
-    return () => { cancelled = true; window.clearInterval(timer); };
-  }, [classId, heartbeatActive, heartbeatCourseId, heartbeatResourceId, user]);
+    // Dừng video hoặc chuyển nội dung: cộng nốt quãng vừa xem.
+    return () => { window.clearInterval(timer); void beat(); };
+  }, [classId, heartbeatActive, heartbeatCourseId, heartbeatResourceId, user, waitingForPlay]);
 
   const visibleExams = useMemo(() => {
     const filtered = (data?.exams ?? []).filter((exam) => examFilter === "all" || exam.status === examFilter);
@@ -1005,6 +1056,10 @@ export default function ClassLearningContent({
               const activeCompleted = activeResource ? completedIds.has(activeResource.id) : false;
               const prevResource = activeIndex > 0 ? resources[activeIndex - 1] : null;
               const nextResource = activeIndex >= 0 ? resources[activeIndex + 1] ?? null : null;
+              const blocker = resources.find((resource) => !completedIds.has(resource.id));
+              const unlockHint = !blocker ? "" : blocker.type === "exam" && blocker.passScore
+                ? `Mở khi đạt ${String(blocker.passScore).replace(".", ",")} điểm: ${blocker.title}`
+                : `Mở khi xong: ${blocker.title}`;
               const nextUnlocked = Boolean(nextResource) && (!isStudentViewer || activeCompleted);
               const showCurriculumDesktop = !courseId || curriculumOpen;
               const backHref = teacherMode ? `/teacher/classes/${classId}` : `/student/classes/${classId}`;
@@ -1053,15 +1108,15 @@ export default function ClassLearningContent({
                                   type="button"
                                   disabled={locked}
                                   aria-current={active ? "step" : undefined}
-                                  title={locked ? "Hoàn thành nội dung trước để mở khóa" : undefined}
+                                  title={locked ? unlockHint : undefined}
                                   onClick={() => selectResource(resource.id)}
                                   className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 text-left disabled:cursor-not-allowed"
                                 >
                                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${completed ? "bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-sm shadow-emerald-500/30" : locked ? "bg-gray-100 text-gray-400" : active ? "bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-sm shadow-indigo-500/30" : "bg-brand-50 text-brand-600 ring-1 ring-brand-100"}`}><Icon size={15} aria-hidden="true" /></span>
                                   <span className="min-w-0 flex-1">
-                                    <span className={`line-clamp-2 text-sm leading-5 ${active ? "font-bold text-brand-900" : locked ? "font-medium text-gray-400" : "font-semibold text-gray-800"}`}>{resource.title}</span>
-                                    <span className="mt-0.5 block truncate text-xs text-gray-400">
-                                      {locked ? "Đang khóa" : `${globalIndex + 1}/${resources.length} · ${RESOURCE_META[resource.type].label}${canEdit ? ` · ${resource.source === "upload" || resource.storageKey ? "R2" : "Liên kết"}` : ""}`}
+                                    <span className={`line-clamp-2 text-sm leading-5 ${active ? "font-bold text-brand-900" : locked ? "font-medium text-gray-500" : "font-semibold text-gray-800"}`}>{resource.title}</span>
+                                    <span className="mt-0.5 block truncate text-xs text-gray-500">
+                                      {locked ? unlockHint : `${globalIndex + 1}/${resources.length} · ${RESOURCE_META[resource.type].label}${canEdit ? ` · ${resource.source === "upload" || resource.storageKey ? "R2" : "Liên kết"}` : ""}`}
                                     </span>
                                   </span>
                                 </button>
@@ -1169,22 +1224,23 @@ export default function ClassLearningContent({
                               <StateIcon icon="book" size="sm" />
                               <div>
                                 <p className="font-display text-lg font-extrabold text-gray-900">Bài kiểm tra trong khóa học</p>
-                                <p className="mt-1 text-sm leading-6 text-gray-600">Cần đạt từ <b>{String(activeResource.passScore ?? 0).replace(".", ",")}</b> điểm để mở nội dung tiếp theo.</p>
+                                <p className="mt-1 text-sm leading-6 text-gray-600">{activeResource.passScore ? <>Cần đạt từ <b>{String(activeResource.passScore).replace(".", ",")}</b> điểm để mở nội dung tiếp theo.</> : "Nộp bài là mở được nội dung tiếp theo."}</p>
+                                {isStudentViewer && !activeCompleted && <p className="mt-1 text-sm leading-6 text-gray-600">Nộp bài xong, quay lại đây và bấm <b>Kiểm tra kết quả</b>.</p>}
                               </div>
                               {activeResource.embedUrl ? (
-                                <Link href={activeResource.embedUrl} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-white">{isStudentViewer ? "Làm bài kiểm tra" : "Xem đề"}</Link>
+                                <Link href={isStudentViewer ? courseExamHref(activeResource.embedUrl, { classId, courseId: selectedCourse.id, resourceId: activeResource.id }) : activeResource.embedUrl} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-white">{isStudentViewer ? "Làm bài kiểm tra" : "Xem đề"}</Link>
                               ) : (
                                 <p className="text-sm font-semibold text-gray-500">Hoàn thành nội dung trước để mở bài kiểm tra này.</p>
                               )}
                             </div>
                           ) : activeResource.embedUrl ? (
-                            <ResourceViewer key={activeResource.id} resource={activeResource} fillViewport={Boolean(courseId)} contained={isDesktop} />
+                            <ResourceViewer key={activeResource.id} resource={activeResource} fillViewport={Boolean(courseId)} contained={isDesktop} onPlayer={heartbeatActive ? reportPlayer : undefined} />
                           ) : (
                             <div className="flex h-64 flex-col items-center justify-center gap-3 px-5 text-center text-gray-500"><StateIcon icon="lock" tone="muted" size="sm" /><p className="text-sm font-semibold">Hoàn thành nội dung trước để mở tài liệu này.</p></div>
                           )}
                         </div>
 
-                        <div className="sticky bottom-0 z-10 flex shrink-0 items-center gap-2 rounded-b-3xl border-t border-gray-100 bg-white/95 px-3 py-2.5 pb-[max(.625rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-5 lg:static lg:border-t-0">
+                        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex shrink-0 flex-wrap items-center gap-2 rounded-b-3xl border-t border-gray-100 bg-white/95 px-3 py-2.5 backdrop-blur-md sm:px-5 md:bottom-0 lg:static lg:border-t-0">
                           <button type="button" disabled={!prevResource} onClick={() => prevResource && selectResource(prevResource.id)} aria-label="Nội dung trước" className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 transition hover:border-brand-300 hover:text-brand-700 disabled:opacity-40">
                             <ChevronLeft size={18} aria-hidden="true" /><span className="hidden sm:inline">Trước</span>
                           </button>
@@ -1196,7 +1252,7 @@ export default function ClassLearningContent({
                               const remaining = !isExamStep && !previewAsStudent && mine ? Math.max(0, mine.required - mine.seconds) : 0;
                               return (
                                 <>
-                                  {remaining > 0 && <span role="status" className="hidden text-xs font-semibold text-gray-500 sm:inline">Xem thêm {remaining} giây để hoàn thành</span>}
+                                  {remaining > 0 && <span role="status" className="order-first basis-full text-center text-xs font-semibold text-gray-600 sm:order-none sm:basis-auto">{waitingForPlay ? `Bấm phát video để tính giờ, còn ${remaining} giây` : `Xem thêm ${remaining} giây để hoàn thành`}</span>}
                                   <button type="button" disabled={saving || !activeResource.embedUrl || remaining > 0} onClick={() => void completeResource(selectedCourse, activeResource).then(revealViewer)} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60 sm:px-5">
                                     {saving ? <Loader2 size={16} aria-hidden="true" className="animate-spin" /> : <CheckCircle2 size={17} aria-hidden="true" />}
                                     <span>{saving ? "Đang lưu…" : remaining > 0 ? `Còn ${remaining}s` : isExamStep ? "Kiểm tra kết quả" : nextResource ? "Đã học xong, học tiếp" : "Hoàn thành khóa học"}</span>

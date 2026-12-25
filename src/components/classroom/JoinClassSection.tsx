@@ -36,7 +36,7 @@ export default function JoinClassSection({ user, onRequested }: Props) {
       if (res.success) {
         setResult({
           success: true,
-          message: `Đã gửi yêu cầu vào lớp “${res.className}”. Giáo viên sẽ duyệt trước khi bạn có thể truy cập.`,
+          message: `Đã gửi yêu cầu vào lớp “${res.className}”. Giáo viên sẽ duyệt trước khi em có thể truy cập.`,
         });
         setCode("");
         onRequested?.();
@@ -45,9 +45,9 @@ export default function JoinClassSection({ user, onRequested }: Props) {
           NOT_FOUND: "Mã lớp không tồn tại. Kiểm tra lại mã và thử lại.",
           INACTIVE: "Lớp này đã đóng. Liên hệ giáo viên để biết thêm.",
           FULL: "Lớp đã đầy. Liên hệ giáo viên để được xét duyệt.",
-          ALREADY_JOINED: "Bạn đã là thành viên của lớp này rồi.",
-          ALREADY_PENDING: "Yêu cầu của bạn đang chờ giáo viên duyệt.",
-          SUSPENDED: "Tài khoản của bạn đang bị tạm dừng trong lớp này.",
+          ALREADY_JOINED: "Em đã là thành viên của lớp này rồi.",
+          ALREADY_PENDING: "Yêu cầu của em đang chờ giáo viên duyệt.",
+          SUSPENDED: "Tài khoản của em đang bị tạm dừng trong lớp này.",
           STUDENT_ONLY: "Hãy chuyển sang tài khoản học sinh để tham gia lớp.",
         };
         setResult({
