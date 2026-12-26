@@ -515,13 +515,13 @@ function GradeWorkspace() {
   return (
     <div className="workspace-page mx-auto w-full max-w-[1600px] px-3 pb-36 pt-5 sm:px-5 lg:pb-8">
       <header className="mb-4 flex flex-wrap items-center gap-3">
-        <Link href={`/admin/exam/${examId}`} className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 hover:text-brand-700" aria-label="Về kết quả đề"><ArrowLeft size={18} aria-hidden="true" /></Link>
+        <Link href={`/admin/exam/${examId}`} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 hover:text-brand-700" aria-label="Về kết quả đề"><ArrowLeft size={18} aria-hidden="true" /></Link>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-brand-600">Chấm tự luận · còn {pendingCount}/{list.length} bài chờ chấm</p>
           <h1 className="truncate font-display text-lg font-extrabold text-gray-900 sm:text-xl">{exam.title}</h1>
         </div>
         {list.length > 0 && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap lg:w-auto">
             <div role="group" aria-label="Lọc bài" className="flex h-11 shrink-0 rounded-xl border border-gray-200 bg-white p-0.5 text-xs font-semibold">
               {([["all", `Tất cả ${list.length}`], ["pending", `Chờ chấm ${pendingCount}`]] as const).map(([value, label]) => (
                 <button key={value} type="button" onClick={() => setFilter(value)} aria-pressed={filter === value}
@@ -530,7 +530,7 @@ function GradeWorkspace() {
             </div>
             <button type="button" onClick={() => navRef.current(-1)} disabled={position <= 0} title="Bài trước ([)" aria-label="Bài trước"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 hover:text-brand-700 disabled:opacity-30"><ChevronLeft size={18} aria-hidden="true" /></button>
-            <label className="relative min-w-0 flex-1 sm:w-72 sm:flex-none">
+            <label className="relative min-w-0 flex-1 lg:w-72 lg:flex-none">
               <span className="sr-only">Chọn bài làm</span>
               <select value={selectedId ?? ""} onChange={(event) => void openSubmission(event.target.value)} className="h-11 w-full appearance-none truncate rounded-xl border border-gray-200 bg-white pl-3 pr-9 text-sm font-semibold text-gray-800 outline-none focus:border-brand-400">
                 {visibleList.map((item) => (

@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BookOpenCheck, GraduationCap, Plus, Trash2, UsersRound } from "lucide-react";
+import { Link2, PenLine, Plus, Trash2, UserPlus } from "lucide-react";
+import ActionMenu from "@/components/ActionMenu";
+import FormDialog from "@/components/FormDialog";
 import CreateClassModal from "./CreateClassModal";
 import { deleteClass } from "@/lib/classroomService";
 import { useAuth } from "@/lib/AuthContext";
@@ -17,17 +19,8 @@ interface ClassRow {
   studentCount: number;
   maxStudents?: number;
   isActive: boolean;
-}
-
-const THEMES = [
-  { gradient: "from-indigo-500 via-violet-500 to-fuchsia-500", pale: "bg-indigo-50", label: "text-indigo-700" },
-  { gradient: "from-sky-500 via-blue-500 to-indigo-500", pale: "bg-sky-50", label: "text-sky-700" },
-  { gradient: "from-emerald-500 via-teal-500 to-cyan-500", pale: "bg-emerald-50", label: "text-emerald-700" },
-  { gradient: "from-amber-400 via-orange-500 to-rose-500", pale: "bg-orange-50", label: "text-orange-700" },
-];
-
-function Skeleton() {
-  return <div className="h-72 animate-pulse rounded-[1.7rem] bg-white shadow-sm" />;
+  pendingMembers?: number;
+  ungradedAssignments?: number;
 }
 
 export default function TeacherClassPanel() {
@@ -36,6 +29,7 @@ export default function TeacherClassPanel() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ClassRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -108,79 +102,57 @@ export default function TeacherClassPanel() {
   };
 
   return (
-    <section className="mt-8">
-      <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-brand-600">Không gian giảng dạy</p>
-          <h2 className="mt-1 text-2xl font-black text-gray-950">Lớp học của tôi</h2>
-          <p className="mt-1 text-sm text-gray-500">{loading ? "Đang tải…" : `${classes.length} lớp học · Mã và link mời được đặt an toàn bên trong từng lớp.`}</p>
-        </div>
-        <button onClick={() => setShowModal(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-brand-700 hover:shadow-lg">
-          <Plus className="h-4 w-4" />Tạo lớp mới
-        </button>
+    <section aria-labelledby="classes-heading">
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <h1 id="classes-heading" className="font-display text-2xl font-extrabold text-gray-900 sm:text-3xl">Lớp học của tôi</h1>
+        <button type="button" onClick={() => setShowModal(true)} className="edu-btn inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white"><Plus size={17} aria-hidden="true" />Tạo lớp</button>
       </div>
 
       {loading ? (
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((item) => <Skeleton key={item} />)}</div>
+        <div role="status" aria-label="Đang tải danh sách lớp" className="space-y-3">{[0, 1, 2].map((item) => <div key={item} className="h-20 animate-pulse rounded-2xl bg-white" />)}</div>
       ) : loadError ? (
-        <div className="rounded-[2rem] border border-danger-200 bg-danger-50 px-6 py-10 text-center">
-          <p className="font-bold text-danger-700">{loadError}</p>
-          <button type="button" onClick={() => void loadClasses()} className="mt-4 rounded-xl bg-white px-4 py-2 text-sm font-bold text-danger-700 shadow-sm">Tải lại</button>
+        <div role="alert" className="rounded-2xl border border-danger-200 bg-danger-50 px-6 py-8 text-center">
+          <p className="font-semibold text-danger-700">{loadError}</p>
+          <button type="button" onClick={() => void loadClasses()} className="mt-4 min-h-11 rounded-xl border border-danger-200 bg-white px-4 text-sm font-semibold text-danger-700">Tải lại</button>
         </div>
       ) : classes.length === 0 ? (
-        <div className="rounded-[2rem] border-2 border-dashed border-gray-200 bg-white py-16 text-center">
-          <BookOpenCheck className="mx-auto h-12 w-12 text-brand-400" />
-          <h3 className="mt-4 text-lg font-extrabold text-gray-900">Bắt đầu với lớp học đầu tiên</h3>
-          <p className="mx-auto mt-2 max-w-md text-sm text-gray-500">Tạo lớp để giao đề, xây khóa học và quản lý tiến độ của học sinh.</p>
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-14 text-center">
+          <h2 className="font-display text-lg font-bold text-gray-900">Tạo lớp học đầu tiên</h2>
+          <p className="mx-auto mt-1.5 max-w-md text-sm leading-6 text-gray-600">Có lớp rồi thầy cô gửi link mời cho học sinh, giao bài tập, giao đề và theo dõi điểm ở cùng một chỗ.</p>
         </div>
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {classes.map((cls, index) => {
-            const theme = THEMES[index % THEMES.length];
-            const occupancy = cls.maxStudents ? Math.min(100, Math.round(cls.studentCount / cls.maxStudents * 100)) : 0;
+        <ul className="divide-y divide-gray-200 overflow-hidden rounded-2xl border border-gray-200 bg-white">
+          {classes.map((cls) => {
+            const grading = cls.ungradedAssignments ?? 0;
+            const joining = cls.pendingMembers ?? 0;
             return (
-              <article key={cls.id} className="group overflow-hidden rounded-[1.7rem] border border-gray-100 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
-                <div className={`relative min-h-36 bg-gradient-to-br ${theme.gradient} p-5 text-white`}>
-                  <div className="absolute -right-8 -top-10 h-32 w-32 rounded-full border-[20px] border-white/10" />
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-white/15 px-3 py-1 text-[10px] font-extrabold uppercase tracking-widest backdrop-blur">{cls.isActive ? "Đang hoạt động" : "Đã đóng"}</span>
-                    <GraduationCap className="h-6 w-6 text-white/75" />
-                  </div>
-                  <h3 className="mt-5 line-clamp-2 text-xl font-black leading-snug">{cls.name}</h3>
-                </div>
-                <div className="p-5">
-                  <p className="line-clamp-2 min-h-10 text-sm leading-5 text-gray-500">{cls.description || "Không gian học tập, học liệu và bài kiểm tra của lớp."}</p>
-                  <div className={`mt-4 rounded-2xl ${theme.pale} p-3`}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className={`flex items-center gap-1.5 font-bold ${theme.label}`}><UsersRound className="h-4 w-4" />{cls.studentCount} học sinh</span>
-                      {cls.maxStudents && <span className="text-gray-500">Tối đa {cls.maxStudents}</span>}
-                    </div>
-                    {cls.maxStudents && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white"><div className={`h-full bg-gradient-to-r ${theme.gradient}`} style={{ width: `${occupancy}%` }} /></div>}
-                  </div>
-                  <div className="mt-5 flex items-center justify-between">
-                    <Link href={`/teacher/classes/${cls.id}`} className="inline-flex items-center gap-1.5 text-sm font-extrabold text-brand-700">Mở lớp <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" /></Link>
-                    <button onClick={() => { setDeleteError(null); setPendingDelete(cls); }} className="rounded-lg p-2 text-gray-300 transition hover:bg-danger-50 hover:text-danger-600" aria-label={`Xóa lớp ${cls.name}`}><Trash2 className="h-4 w-4" /></button>
-                  </div>
-                </div>
-              </article>
+              <li key={cls.id} className="flex items-center pr-1.5">
+                <Link href={`/teacher/classes/${cls.id}`} className="group flex min-h-20 min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 py-3.5 pl-4 pr-2 hover:bg-gray-50 sm:pl-5">
+                  <span className="min-w-0 flex-1 basis-52">
+                    <span className="line-clamp-2 font-display text-lg font-bold leading-6 text-gray-900 group-hover:text-brand-700">{cls.name}</span>
+                    <span className="mt-0.5 block truncate text-sm text-gray-600">{cls.studentCount}{cls.maxStudents ? `/${cls.maxStudents}` : ""} học sinh{!cls.isActive && " · Đã đóng"}{cls.description && ` · ${cls.description}`}</span>
+                  </span>
+                  {(grading > 0 || joining > 0) && (
+                    <span className="flex flex-wrap gap-2 text-sm font-semibold">
+                      {grading > 0 && <span className="inline-flex items-center gap-1.5 rounded-lg bg-violet-50 px-2.5 py-1 text-violet-800"><PenLine size={14} aria-hidden="true" />{grading} bài tập chờ chấm</span>}
+                      {joining > 0 && <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-100 px-2.5 py-1 text-amber-900"><UserPlus size={14} aria-hidden="true" />{joining} chờ duyệt</span>}
+                    </span>
+                  )}
+                </Link>
+                <ActionMenu label={`Thao tác với lớp ${cls.name}`} items={[
+                  { label: copied === cls.id ? "Đã sao chép" : "Sao chép link mời", icon: Link2, onSelect: () => void navigator.clipboard.writeText(`${window.location.origin}/join/${cls.id}`).then(() => setCopied(cls.id)).catch(() => undefined) },
+                  { label: "Xóa lớp", icon: Trash2, danger: true, onSelect: () => { setDeleteError(null); setPendingDelete(cls); } },
+                ]} />
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
 
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-danger-50 text-danger-600"><Trash2 className="h-5 w-5" /></div>
-            <h3 className="mt-4 text-xl font-black text-gray-900">Xóa lớp “{pendingDelete.name}”?</h3>
-            <p className="mt-2 text-sm leading-6 text-gray-500">Học liệu, danh sách thành viên và tiến độ liên quan sẽ bị xóa. Hành động này không thể hoàn tác.</p>
-            {deleteError && <p className="mt-4 rounded-xl bg-danger-50 p-3 text-sm text-danger-700">{deleteError}</p>}
-            <div className="mt-6 flex justify-end gap-3">
-              <button disabled={deleting} onClick={() => setPendingDelete(null)} className="rounded-xl px-4 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-100">Hủy</button>
-              <button disabled={deleting} onClick={handleConfirmDelete} className="rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{deleting ? "Đang xóa…" : "Xóa lớp"}</button>
-            </div>
-          </div>
-        </div>
+        <FormDialog title={`Xóa lớp “${pendingDelete.name}”?`} size="sm" danger submitLabel="Xóa lớp" busyLabel="Đang xóa…" busy={deleting} error={deleteError} onClose={() => setPendingDelete(null)} onSubmit={() => void handleConfirmDelete()}>
+          <p className="text-sm leading-6 text-gray-700">Khóa học, danh sách {pendingDelete.studentCount} học sinh và tiến độ học của lớp sẽ mất hẳn, không lấy lại được.</p>
+        </FormDialog>
       )}
 
       {showModal && <CreateClassModal onClose={() => setShowModal(false)} onCreated={(result) => {
@@ -189,7 +161,6 @@ export default function TeacherClassPanel() {
           if (user) window.sessionStorage.setItem(`teacher-classes:${user.uid}`, JSON.stringify(nextClasses));
           return nextClasses;
         });
-        setShowModal(false);
       }} />}
     </section>
   );

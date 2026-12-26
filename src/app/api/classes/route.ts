@@ -48,8 +48,14 @@ export async function GET(request: NextRequest) {
     // read-only admin endpoint.
     const query = adminDb.collection("classes").where("teacherId", "==", authUser.uid);
     const snapshot = await query.get();
-    const classes = snapshot.docs.map((item) => {
+    const classes = await Promise.all(snapshot.docs.map(async (item) => {
       const data = item.data();
+      const studentIds = new Set(Array.isArray(data.studentIds) ? data.studentIds : []);
+      // Việc đang chờ trong lớp. Bài của em đã rời lớp không tính.
+      const [members, submissions] = await Promise.all([
+        adminDb.collection("class_members").where("classId", "==", item.id).where("status", "==", "pending").count().get(),
+        adminDb.collection("class_assignment_submissions").where("classId", "==", item.id).where("gradingStatus", "==", "pending").select("studentId").get(),
+      ]);
       return {
         id: item.id,
         name: typeof data.name === "string" ? data.name : "Lớp học",
@@ -60,8 +66,10 @@ export async function GET(request: NextRequest) {
         studentCount: Array.isArray(data.studentIds) ? data.studentIds.length : 0,
         maxStudents: typeof data.maxStudents === "number" ? data.maxStudents : undefined,
         isActive: data.isActive !== false,
+        pendingMembers: members.data().count,
+        ungradedAssignments: submissions.docs.filter((submission) => studentIds.has(submission.data().studentId)).length,
       };
-    });
+    }));
     classes.sort((a, b) => a.name.localeCompare(b.name, "vi"));
 
     return NextResponse.json(

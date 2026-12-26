@@ -230,13 +230,13 @@ function Workspace() {
   return (
     <main className="workspace-page mx-auto w-full max-w-[1500px] px-3 py-5 sm:px-5">
       <header className="mb-4 flex flex-wrap items-center gap-3">
-        <Link href={`/teacher/classes/${classId}`} aria-label="Về lớp học" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 hover:bg-gray-50"><ArrowLeft size={18} aria-hidden="true" /></Link>
+        <Link href={`/teacher/classes/${classId}?tab=assignments`} aria-label="Về lớp học" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 hover:bg-gray-50"><ArrowLeft size={18} aria-hidden="true" /></Link>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-brand-600">Chấm bài tập · còn {pending}/{data.roster.length} bài chờ chấm · thang {fmt(max)} điểm</p>
           <h1 className="truncate font-display text-lg font-extrabold text-gray-900 sm:text-xl">{data.assignment.title}</h1>
         </div>
         {data.roster.length > 0 && (
-          <label className="relative min-w-0 sm:w-80">
+          <label className="relative w-full min-w-0 lg:w-80">
             <span className="sr-only">Chọn bài nộp</span>
             <select value={selectedId ?? ""} onChange={(event) => openStudent(event.target.value)} className="h-11 w-full appearance-none truncate rounded-xl border border-gray-200 bg-white pl-3 pr-9 text-sm font-semibold text-gray-800 outline-none focus:border-brand-400">
               {data.roster.map((item) => (

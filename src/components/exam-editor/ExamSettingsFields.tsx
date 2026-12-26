@@ -5,7 +5,7 @@ import { finalWindowSeconds } from "@/utils/earlySubmitWarning";
 import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { AlertTriangle, Check, FileSignature, Globe2, ImagePlus, Layers, Layers3, ListChecks, ListTodo, Loader2, PenTool, School, Shuffle } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Globe2, ImagePlus, Layers, Loader2, School, Shuffle } from "lucide-react";
 import { assignsClasses, type ExamTargetType } from "@/utils/examAudience";
 import { EXAM_STRUCTURES, structureParts, type ExamStructure } from "@/utils/examStructure";
 import { VERSION_COUNT_MAX, VERSION_COUNT_MIN, versionCodes, type ExamVersioning } from "@/utils/examVersions";
@@ -24,17 +24,14 @@ export interface ScoringConfig {
 /** Chọn cấu trúc đề: quyết định phần nào được có câu và ô điểm nào hiện. */
 export function ExamStructurePicker({ value, onChange }: { value: ExamStructure; onChange: (value: ExamStructure) => void }) {
   return (
-    <ChoiceCards
-      name="Cấu trúc đề"
-      value={value}
-      onChange={onChange}
-      options={EXAM_STRUCTURES.map((item, index) => ({
-        value: item.value,
-        label: item.label,
-        description: item.description,
-        icon: [ListChecks, ListTodo, Layers3, PenTool, FileSignature][index],
-      }))}
-    />
+    <div>
+      <div role="radiogroup" aria-label="Cấu trúc đề" className="flex flex-wrap gap-2">
+        {EXAM_STRUCTURES.map((item) => (
+          <button key={item.value} type="button" role="radio" aria-checked={value === item.value} onClick={() => onChange(item.value)} className={`min-h-11 rounded-xl border px-3.5 text-sm font-semibold transition ${value === item.value ? "border-brand-400 bg-brand-50 text-brand-900" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"}`}>{item.label}</button>
+        ))}
+      </div>
+      <p className="mt-2 text-sm text-gray-600">{EXAM_STRUCTURES.find((item) => item.value === value)?.description}</p>
+    </div>
   );
 }
 
@@ -240,6 +237,44 @@ export function ExamRulesFields({
   return (
     <div className="space-y-7">
       <div>
+        <SubHeading>Ai được làm bài</SubHeading>
+        <ChoiceCards
+          name="Đối tượng làm bài"
+          value={targetType}
+          onChange={onTargetType}
+          columns={3}
+          options={[
+            { value: "all", label: "Công khai", description: "Hiện ở kho đề, ai có link đều làm được", icon: Globe2 },
+            { value: "classes", label: "Chỉ lớp được giao", description: "Ẩn khỏi kho đề, chỉ học sinh trong lớp làm được", icon: School },
+            { value: "both", label: "Công khai + giao lớp", description: "Ai có link đều làm được, đồng thời giao vào lớp", icon: Layers },
+          ]}
+        />
+        {assignsClasses(targetType) && (
+          <div className="mt-3 rounded-2xl border border-gray-200 p-3.5">
+            {classesLoading ? (
+              <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={15} className="animate-spin" aria-hidden="true" />Đang tải danh sách lớp…</p>
+            ) : classes.length === 0 ? (
+              <p className="text-sm text-gray-500">Bạn chưa có lớp nào. <Link href="/teacher/classes" className="font-semibold text-brand-700 underline">Tạo lớp</Link></p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {classes.map((cls) => {
+                    const selected = targetClassIds.includes(cls.id);
+                    return (
+                      <button key={cls.id} type="button" aria-pressed={selected} onClick={() => toggleClass(cls.id)} className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 text-sm font-semibold transition ${selected ? "border-brand-500 bg-brand-600 text-white shadow-sm" : "border-gray-200 bg-white text-gray-700 hover:border-brand-300"}`}>
+                        {selected && <Check size={14} aria-hidden="true" />}{cls.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                {targetClassIds.length === 0 && <p className="mt-2.5 flex items-center gap-1.5 text-xs font-semibold text-amber-700"><AlertTriangle size={13} aria-hidden="true" />Chọn ít nhất một lớp.</p>}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div>
         <SubHeading>Thời gian</SubHeading>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Thời lượng làm bài" htmlFor={`${idPrefix}-duration`}>
@@ -255,51 +290,7 @@ export function ExamRulesFields({
             <input id={`${idPrefix}-end`} type="datetime-local" value={endTime} onChange={(event) => onEndTime(event.target.value)} className={`${inputClass} h-11`} />
           </Field>
         </div>
-        <div className="mt-4">
-          <Toggle
-            checked={warnEarlySubmit}
-            onChange={onWarnEarlySubmit}
-            label="Cảnh báo nộp bài sớm"
-            description={warnEarlySubmit
-              ? `Học sinh bấm nộp khi còn trên ${Math.round(finalWindowSeconds(duration) / 60)} phút sẽ thấy lời nhắc mang tên giáo viên ra đề. Các em vẫn nộp được.`
-              : "Học sinh nộp bài lúc nào cũng được, không có lời nhắc."}
-          />
-        </div>
       </div>
-
-      <Field
-        label="Công bố đáp án và lời giải"
-        htmlFor={`${idPrefix}-answer-release`}
-        hint={answerRelease === "all_submitted"
-          ? "Chỉ dùng với đề giao riêng cho lớp. Tính một lần nộp hoàn tất cho mỗi học sinh có tên khi lưu danh sách lớp giao đề."
-          : answerRelease === "manual" ? "Sau khi lưu đề, mở trang sửa đề và bấm Công bố đáp án khi đã sẵn sàng." : undefined}
-      >
-        <select
-          id={`${idPrefix}-answer-release`}
-          value={answerRelease}
-          onChange={(event) => { if (isAnswerReleaseMode(event.target.value)) onAnswerRelease(event.target.value); }}
-          className={`${inputClass} h-11`}
-        >
-          <option value="on_submit">Ngay sau khi học sinh nộp bài</option>
-          <option value="all_submitted">Khi tất cả học sinh được giao đã nộp</option>
-          <option value="manual">Khi giáo viên bấm công bố</option>
-          {answerRelease === "after_close" && <option value="after_close">Sau giờ đóng đề (cấu hình hiện có)</option>}
-        </select>
-      </Field>
-
-      {parts.includes("p4") && (
-        <div>
-          <SubHeading>Chấm tự luận</SubHeading>
-          <Toggle
-            checked={aiAutoGrade}
-            onChange={onAiAutoGrade}
-            label="AI chấm và công bố điểm ngay"
-            description={aiAutoGrade
-              ? "Học sinh nộp ảnh xong, AI chấm theo đáp số và thang chấm của đề, công bố điểm rồi báo qua app và email. Bài mờ, AI không chắc hoặc câu chưa có đáp số sẽ chuyển cho thầy cô chấm. Thầy cô sửa điểm lúc nào cũng được."
-              : "Học sinh chờ thầy cô chấm hoặc duyệt điểm AI gợi ý rồi mới thấy điểm."}
-          />
-        </div>
-      )}
 
       <div>
         <SubHeading>Điểm số</SubHeading>
@@ -336,6 +327,46 @@ export function ExamRulesFields({
         )}
       </div>
 
+      <Field
+        label="Công bố đáp án và lời giải"
+        htmlFor={`${idPrefix}-answer-release`}
+        hint={answerRelease === "all_submitted"
+          ? "Chỉ dùng với đề giao riêng cho lớp. Tính một lần nộp hoàn tất cho mỗi học sinh có tên khi lưu danh sách lớp giao đề."
+          : answerRelease === "manual" ? "Sau khi lưu đề, mở trang sửa đề và bấm Công bố đáp án khi đã sẵn sàng." : undefined}
+      >
+        <select
+          id={`${idPrefix}-answer-release`}
+          value={answerRelease}
+          onChange={(event) => { if (isAnswerReleaseMode(event.target.value)) onAnswerRelease(event.target.value); }}
+          className={`${inputClass} h-11`}
+        >
+          <option value="on_submit">Ngay sau khi học sinh nộp bài</option>
+          <option value="all_submitted">Khi tất cả học sinh được giao đã nộp</option>
+          <option value="manual">Khi giáo viên bấm công bố</option>
+          {answerRelease === "after_close" && <option value="after_close">Sau giờ đóng đề (cấu hình hiện có)</option>}
+        </select>
+      </Field>
+
+      {parts.includes("p4") && (
+        <div>
+          <SubHeading>Chấm tự luận</SubHeading>
+          <Toggle
+            checked={aiAutoGrade}
+            onChange={onAiAutoGrade}
+            label="AI chấm và công bố điểm ngay"
+            description={aiAutoGrade
+              ? "Học sinh nộp ảnh xong, AI chấm theo đáp số và thang chấm của đề, công bố điểm rồi báo qua app và email. Bài mờ, AI không chắc hoặc câu chưa có đáp số sẽ chuyển cho thầy cô chấm. Thầy cô sửa điểm lúc nào cũng được."
+              : "Học sinh chờ thầy cô chấm hoặc duyệt điểm AI gợi ý rồi mới thấy điểm."}
+          />
+        </div>
+      )}
+
+      <details className="group rounded-2xl border border-gray-200">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 [&::-webkit-details-marker]:hidden">
+          <span><span className="block text-sm font-semibold text-gray-900">Tùy chọn thêm</span><span className="block text-sm text-gray-600">{[versioning?.enabled ? `${versioning.count} mã đề` : "Trộn đề", "nhắc nộp sớm", "mật khẩu", ...(share ? ["chia sẻ"] : [])].join(", ")}</span></span>
+          <ChevronDown size={18} aria-hidden="true" className="shrink-0 text-gray-500 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="space-y-6 border-t border-gray-100 p-4">
       {versioning && onVersioning && (
         <div>
           <SubHeading>Trộn đề</SubHeading>
@@ -343,44 +374,16 @@ export function ExamRulesFields({
         </div>
       )}
 
-      <div>
-        <SubHeading>Ai được làm bài</SubHeading>
-        <ChoiceCards
-          name="Đối tượng làm bài"
-          value={targetType}
-          onChange={onTargetType}
-          columns={3}
-          options={[
-            { value: "all", label: "Công khai", description: "Hiện ở kho đề, ai có link đều làm được", icon: Globe2 },
-            { value: "classes", label: "Chỉ lớp được giao", description: "Ẩn khỏi kho đề, chỉ học sinh trong lớp làm được", icon: School },
-            { value: "both", label: "Công khai + giao lớp", description: "Ai có link đều làm được, đồng thời giao vào lớp", icon: Layers },
-          ]}
-        />
-        {assignsClasses(targetType) && (
-          <div className="mt-3 rounded-2xl border border-gray-200 p-3.5">
-            {classesLoading ? (
-              <p className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={15} className="animate-spin" aria-hidden="true" />Đang tải danh sách lớp…</p>
-            ) : classes.length === 0 ? (
-              <p className="text-sm text-gray-500">Bạn chưa có lớp nào. <Link href="/teacher/classes" className="font-semibold text-brand-700 underline">Tạo lớp</Link></p>
-            ) : (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  {classes.map((cls) => {
-                    const selected = targetClassIds.includes(cls.id);
-                    return (
-                      <button key={cls.id} type="button" aria-pressed={selected} onClick={() => toggleClass(cls.id)} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold transition ${selected ? "border-brand-500 bg-brand-600 text-white shadow-sm" : "border-gray-200 bg-white text-gray-700 hover:border-brand-300"}`}>
-                        {selected && <Check size={14} aria-hidden="true" />}{cls.name}
-                      </button>
-                    );
-                  })}
-                </div>
-                {targetClassIds.length === 0 && <p className="mt-2.5 flex items-center gap-1.5 text-xs font-semibold text-amber-700"><AlertTriangle size={13} aria-hidden="true" />Chọn ít nhất một lớp.</p>}
-              </>
-            )}
-          </div>
-        )}
-      </div>
-
+        <div>
+          <Toggle
+            checked={warnEarlySubmit}
+            onChange={onWarnEarlySubmit}
+            label="Cảnh báo nộp bài sớm"
+            description={warnEarlySubmit
+              ? `Học sinh bấm nộp khi còn trên ${Math.round(finalWindowSeconds(duration) / 60)} phút sẽ thấy lời nhắc mang tên giáo viên ra đề. Các em vẫn nộp được.`
+              : "Học sinh nộp bài lúc nào cũng được, không có lời nhắc."}
+          />
+        </div>
       <div>
         <SubHeading>Bảo mật &amp; chia sẻ</SubHeading>
         <div className="grid gap-3">
@@ -395,6 +398,8 @@ export function ExamRulesFields({
           )}
         </div>
       </div>
+        </div>
+      </details>
     </div>
   );
 }

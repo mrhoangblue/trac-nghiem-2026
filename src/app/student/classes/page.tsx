@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowRight, BookOpen, Clock3, GraduationCap, UserRound } from "lucide-react";
+import { ArrowRight, Clock3, GraduationCap, Plus, UserRound } from "lucide-react";
+import MathCover from "@/components/MathCover";
 import JoinClassSection from "@/components/classroom/JoinClassSection";
 import SignInNotice from "@/components/student/SignInNotice";
 import { useAuth } from "@/lib/AuthContext";
@@ -22,13 +23,6 @@ interface MembershipClass {
   status: "pending" | "active" | "suspended" | "rejected";
   requestedAt: string | null;
 }
-
-const CARD_THEMES = [
-  "from-indigo-500 via-violet-500 to-fuchsia-500",
-  "from-sky-500 via-blue-500 to-indigo-500",
-  "from-emerald-500 via-teal-500 to-cyan-500",
-  "from-amber-400 via-orange-500 to-rose-500",
-];
 
 function Spinner() {
   return <div className="mx-auto my-14 h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600" />;
@@ -91,6 +85,13 @@ export default function StudentClassesPage() {
   const activeClasses = memberships.filter((item) => item.status === "active" && item.isActive);
   const pendingClasses = memberships.filter((item) => item.status === "pending");
 
+  const joinPanels = (
+    <div className="grid gap-5 xl:grid-cols-2">
+      <JoinClassSection user={user} onRequested={() => fetchMemberships(false)} />
+      <FindTeacherSection />
+    </div>
+  );
+
   return (
     <div className="workspace-page mx-auto w-full max-w-6xl space-y-7 px-4 py-6 sm:py-10">
       <header>
@@ -114,7 +115,7 @@ export default function StudentClassesPage() {
       )}
 
       <section>
-        <div className="mb-4 flex items-center gap-2"><BookOpen className="h-5 w-5 text-brand-700" /><h2 className="text-lg font-extrabold text-gray-900">Lớp đang tham gia</h2></div>
+        <h2 className="sr-only">Lớp đang tham gia</h2>
         {classesLoading ? <Spinner /> : loadError ? (
           <div className="rounded-2xl border border-danger-200 bg-danger-50 p-5 text-sm text-danger-700"><p>Chưa tải được danh sách lớp. Kiểm tra mạng rồi thử lại.</p><button type="button" onClick={() => void fetchMemberships()} className="mt-3 min-h-11 rounded-xl border border-danger-200 bg-white px-4 font-semibold">Thử lại</button></div>
         ) : activeClasses.length === 0 ? (
@@ -123,29 +124,30 @@ export default function StudentClassesPage() {
             <p className="text-sm text-gray-700">{pendingClasses.length > 0 ? "Được duyệt là lớp hiện ở đây." : "Em chưa vào lớp nào. Nhập mã lớp giáo viên gửi ở ngay bên dưới."}</p>
           </div>
         ) : (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {activeClasses.map((cls, index) => (
-              <Link key={cls.id} href={`/student/classes/${cls.id}`} className="group overflow-hidden rounded-[1.6rem] border border-gray-100 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
-                <div className={`relative min-h-24 bg-gradient-to-br ${CARD_THEMES[index % CARD_THEMES.length]} p-5 text-white`}>
-                  <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full border-[18px] border-white/10" />
-                  <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/65">Lớp học</p>
-                  <h3 className="mt-3 line-clamp-2 text-xl font-black leading-snug">{cls.name}</h3>
-                </div>
-                <div className="p-5">
-                  <p className="flex items-center gap-2 text-sm font-bold text-gray-800"><UserRound className="h-4 w-4 text-brand-600" />Giáo viên: {cls.teacherName}</p>
-                  <div className="mt-5 flex items-center justify-between text-xs text-gray-500"><span>{cls.studentCount} học sinh</span><span className="flex items-center gap-1 font-bold text-brand-700">Vào lớp <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" /></span></div>
-                </div>
-              </Link>
+          <ul className="grid gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
+            {activeClasses.map((cls) => (
+              <li key={cls.id}>
+                <Link href={`/student/classes/${cls.id}`} className="group relative flex min-h-32 flex-col justify-end overflow-hidden rounded-3xl p-5 text-white transition-shadow hover:shadow-[var(--shadow-lift)] sm:min-h-44">
+                  <MathCover seed={cls.id} place="top" />
+                  <span className="relative line-clamp-2 font-display text-xl font-extrabold leading-7 tracking-tight [text-shadow:0_1px_8px_rgb(0_0_0/.25)] sm:text-2xl sm:leading-8">{cls.name}</span>
+                  <span className="relative mt-1 flex items-center justify-between gap-3 text-sm">
+                    <span className="truncate">{cls.teacherName} · {cls.studentCount} học sinh</span>
+                    <ArrowRight size={20} aria-hidden="true" className="shrink-0 transition-transform group-hover:translate-x-1" />
+                  </span>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </section>
 
-      <div className="flex items-center gap-4"><div className="h-px flex-1 bg-gray-200" /><span className="text-xs font-extrabold uppercase tracking-[0.18em] text-gray-400">Tham gia lớp mới</span><div className="h-px flex-1 bg-gray-200" /></div>
-      <div className="grid gap-5 xl:grid-cols-2">
-        <JoinClassSection user={user} onRequested={() => fetchMemberships(false)} />
-        <FindTeacherSection />
-      </div>
+      {/* Đã có lớp thì phần vào lớp mới gập lại, đỡ chiếm chỗ. */}
+      {activeClasses.length > 0 ? (
+        <details className="group">
+          <summary className="inline-flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl border border-gray-300 bg-white px-5 text-sm font-semibold text-gray-800 hover:border-brand-300 hover:text-brand-700 [&::-webkit-details-marker]:hidden"><Plus size={17} aria-hidden="true" className="transition-transform group-open:rotate-45" />Vào lớp khác</summary>
+          <div className="mt-4">{joinPanels}</div>
+        </details>
+      ) : !classesLoading && joinPanels}
     </div>
   );
 }

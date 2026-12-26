@@ -170,6 +170,13 @@ function normalizeLessons(data: FirebaseFirestore.DocumentData): ClassCourseLess
   return lessons;
 }
 
+async function pendingEssayCount(examId: string): Promise<number> {
+  const snapshot = await adminDb.collection("submissions")
+    .where("examId", "==", examId).where("gradingStatus", "==", "pending")
+    .select("isTeacherPreview").get();
+  return snapshot.docs.filter((item) => item.data().isTeacherPreview !== true).length;
+}
+
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const { classId } = await params;
@@ -278,6 +285,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       const data = document.data();
       const result = results.get(document.id);
       const submission = result ? { id: result.latestSubmissionId, totalScore: result.latestTotal ?? undefined } : undefined;
+      const partCounts = partCountsFromDoc(data);
       return {
         id: document.id,
         title: String(data.title ?? "Bài kiểm tra chưa đặt tên"),
@@ -288,7 +296,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         endTime: typeof data.endTime === "string" ? data.endTime : null,
         createdAt: toIso(data.createdAt),
         status: examStatus(data.startTime, data.endTime),
-        partCounts: partCountsFromDoc(data),
+        partCounts,
+        // Giáo viên: chỉ đề có tự luận mới phải chấm tay, nên chỉ đọc bài của những đề đó.
+        ...(access.isTeacher && partCounts?.p4 ? { pendingEssays: await pendingEssayCount(document.id) } : {}),
         submitted: Boolean(submission),
         ...(submission && { submissionId: submission.id, totalScore: submission.totalScore }),
       };

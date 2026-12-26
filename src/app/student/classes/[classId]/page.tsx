@@ -23,7 +23,7 @@ export default function StudentClassDetailPage() {
   }
 
   return (
-    <div className="workspace-page mx-auto w-full max-w-6xl px-4 py-8 sm:py-10">
+    <div className="workspace-page mx-auto w-full max-w-6xl px-4 pb-8 pt-4 sm:pt-6">
       <ClassLearningContent classId={classId} showClassHeader back={{ href: "/student/classes", label: "Lớp học của tôi" }} />
     </div>
   );

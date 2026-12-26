@@ -24,4 +24,13 @@ describe("việc hôm nay của học sinh", () => {
     expect(today.recent.map((item) => [item.id, item.total])).toEqual([["x", 8.5], ["y", null], ["z", 7]]);
     expect(today.recent[0].href).toBe("/student/review/s-x");
   });
+  test("bảy ngày gần đây tính theo ngày Việt Nam, hôm nay đứng cuối", () => {
+    // 10 giờ sáng 24/12 giờ Việt Nam; 23 giờ hôm trước theo giờ quốc tế đã là 24/12 ở Việt Nam.
+    const at = (iso: string, id: string) => task(id, { submittedAtMillis: Date.parse(iso) });
+    const today = buildToday({ ...base, assignments: [at("2026-12-23T23:00:00Z", "a"), at("2026-12-23T16:59:00Z", "b"), at("2026-12-18T01:00:00Z", "c"), at("2026-12-17T01:00:00Z", "cu")] }, now);
+    expect(today.week).toEqual([1, 0, 0, 0, 0, 1, 1]);
+  });
+  test("việc cần làm kèm mã lớp để tô đúng màu lớp", () => {
+    expect(buildToday({ ...base, assignments: [task("t")] }, now).todos[0].classId).toBe("c");
+  });
 });

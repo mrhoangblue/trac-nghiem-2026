@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Check, Download, Link2, Loader2, Trash2 } from "lucide-react";
+import ActionMenu from "@/components/ActionMenu";
 import { useAuth } from "@/lib/AuthContext";
 import type { GradebookColumn, GradebookRow } from "@/utils/gradebook";
 
@@ -91,11 +92,10 @@ export default function ClassGradebook({ classId }: { classId: string }) {
 
   return (
     <section className="space-y-4" aria-labelledby="gradebook-title">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Toàn lớp</p>
-          <h2 id="gradebook-title" className="mt-1 text-2xl font-extrabold text-gray-900">Sổ điểm</h2>
-          <p className="mt-1 text-sm text-gray-500">Bài thi lấy điểm cao nhất đã công bố. Trung bình quy về thang 10, chỉ tính các bài đã có điểm.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 id="gradebook-title" className="font-display text-xl font-extrabold text-gray-900">Sổ điểm</h2>
+          <p className="mt-0.5 text-sm text-gray-600">Bài thi lấy điểm cao nhất. Trung bình tính trên các bài đã có điểm, thang 10.</p>
         </div>
         <button type="button" onClick={() => void exportExcel()} disabled={exporting || data.rows.length === 0} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 hover:border-brand-300 hover:text-brand-700 disabled:opacity-50">
           {exporting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}Xuất Excel
@@ -109,40 +109,38 @@ export default function ClassGradebook({ classId }: { classId: string }) {
         </p>
       )}
       {data.rows.length === 0 || data.columns.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-500">{data.rows.length === 0 ? "Lớp chưa có học sinh." : "Lớp chưa có bài thi hay bài tập nào."}</p>
+        <p className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-600">{data.rows.length === 0 ? "Lớp chưa có học sinh." : "Lớp chưa có bài thi hay bài tập nào."}</p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white">
           <table className="w-full min-w-max border-collapse text-sm">
             <thead>
               <tr className="bg-gray-50 text-left text-xs font-bold text-gray-600">
                 <th scope="col" className="sticky left-0 z-10 bg-gray-50 px-3 py-3">Học sinh</th>
+                <th scope="col" className="px-3 py-3 align-bottom">Trung bình</th>
                 {data.columns.map((column) => (
                   <th key={column.id} scope="col" className="max-w-40 px-3 py-3 align-bottom">
                     <span className="line-clamp-2">{column.title}</span>
                     <span className={`mt-1 inline-block rounded-full px-1.5 py-0.5 text-[10px] ${column.kind === "exam" ? "bg-brand-50 text-brand-700" : "bg-violet-50 text-violet-700"}`}>{column.kind === "exam" ? "Bài thi" : `Bài tập /${fmt(column.max)}`}</span>
                   </th>
                 ))}
-                <th scope="col" className="px-3 py-3">TB (10)</th>
                 <th scope="col" className="px-3 py-3">Phụ huynh</th>
               </tr>
             </thead>
             <tbody>
               {data.rows.map((row) => (
                 <tr key={row.studentId} className="border-t border-gray-100">
-                  <th scope="row" className="sticky left-0 z-10 bg-white px-3 py-2.5 text-left font-semibold text-gray-900"><span className="block max-w-44 truncate">{row.name}</span></th>
+                  <th scope="row" className="sticky left-0 z-10 bg-white px-3 py-2.5 text-left font-semibold text-gray-900"><span className="block max-w-32 truncate sm:max-w-44">{row.name}</span></th>
+                  <td className={`px-3 py-1 font-display text-base font-bold tabular-nums ${row.average !== null && row.average < 5 ? "text-danger-700" : "text-brand-700"}`}>{row.average === null ? <span className="text-sm font-normal text-gray-500">–</span> : fmt(row.average)}</td>
                   {row.cells.map((cell, index) => (
-                    <td key={data.columns[index].id} className="px-3 py-2.5 tabular-nums">
-                      {cell.state === "scored" ? <b className="text-gray-900">{fmt(cell.score)}</b> : cell.state === "pending" ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">Chờ chấm</span> : <span className="text-gray-300">—</span>}
+                    <td key={data.columns[index].id} className="px-3 py-1 tabular-nums">
+                      {cell.state === "scored" ? <b className="text-gray-900">{fmt(cell.score)}</b> : cell.state === "pending" ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">Chờ chấm</span> : <span className="text-gray-500">–</span>}
                     </td>
                   ))}
-                  <td className="px-3 py-2.5 font-display font-extrabold tabular-nums text-brand-700">{fmt(row.average)}</td>
-                  <td className="px-3 py-2.5">
-                    <span className="flex items-center gap-1">
-                      <button type="button" disabled={linkBusy === row.studentId} onClick={() => void parentLink(row.studentId, false)} aria-label={`Tạo link báo cáo cho phụ huynh của ${row.name}`} title="Tạo và sao chép link báo cáo cho phụ huynh" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-xs font-semibold text-gray-700 hover:border-brand-300 hover:text-brand-700 disabled:opacity-50">
-                        {linkBusy === row.studentId ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : linkNotice?.studentId === row.studentId && !linkNotice.url && linkNotice.text.startsWith("Đã sao") ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}Link
-                      </button>
-                      <button type="button" disabled={linkBusy === row.studentId} onClick={() => void parentLink(row.studentId, true)} aria-label={`Thu hồi link báo cáo của ${row.name}`} title="Thu hồi link" className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 hover:bg-danger-50 hover:text-danger-600 disabled:opacity-50"><Trash2 size={14} aria-hidden="true" /></button>
-                    </span>
+                  <td className="px-1.5 py-1">
+                    <ActionMenu label={`Báo cáo cho phụ huynh của ${row.name}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50" items={[
+                      { label: "Tạo và sao chép link", icon: Link2, disabled: linkBusy !== null, onSelect: () => void parentLink(row.studentId, false) },
+                      { label: "Thu hồi link đã gửi", icon: Trash2, danger: true, disabled: linkBusy !== null, onSelect: () => void parentLink(row.studentId, true) },
+                    ]}>{linkBusy === row.studentId ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : linkNotice?.studentId === row.studentId ? <Check size={15} aria-hidden="true" /> : <Link2 size={15} aria-hidden="true" />}Báo cáo</ActionMenu>
                   </td>
                 </tr>
               ))}

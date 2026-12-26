@@ -2,24 +2,46 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, ChevronRight, ClipboardList, FileQuestion, GraduationCap, Hourglass, RotateCcw } from "lucide-react";
-import { duration, useMinuteNow } from "@/components/classroom/ClassExamCard";
+import { CheckCircle2, ChevronRight, GraduationCap, Hourglass, RotateCcw } from "lucide-react";
+import StudentCourseList from "@/components/classroom/StudentCourseList";
+import StudentTasks, { type StudentTask } from "@/components/student/StudentTasks";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentView } from "@/lib/useStudentView";
-import { readView, writeView } from "@/lib/viewCache";
+import { readView, recallCourse, writeView, type LastCourse } from "@/lib/viewCache";
 import type { TodayView } from "@/utils/studentToday";
 
-const SHOWN = 4;
 const fmt = (value: number) => value.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
+
+const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+
+/** Bảy ngày gần đây: ngày nào có nộp bài thì sáng lên. Không tính chuỗi ngày để em không thấy bị phạt khi nghỉ. */
+function WeekStrip({ week }: { week: number[] }) {
+  const total = week.reduce((sum, value) => sum + value, 0);
+  // Thứ của hôm nay theo giờ Việt Nam.
+  const [today] = useState(() => new Date(Date.now() + 7 * 3_600_000).getUTCDay());
+  return (
+    <section aria-label="Bảy ngày qua" className="rounded-3xl border border-gray-200 bg-white p-4">
+      <p className="px-1 text-sm text-gray-700">{total > 0 ? <>Bảy ngày qua em nộp <b className="text-gray-900">{total} bài</b>.</> : "Bảy ngày qua em chưa nộp bài nào."}</p>
+      <ol className="mt-3 grid grid-cols-7 gap-1 text-center">
+        {week.map((count, index) => (
+          <li key={index}>
+            <span className={`mx-auto grid h-9 w-9 place-items-center rounded-full text-sm font-bold tabular-nums ${count > 0 ? "bg-amber-300 text-amber-950" : index === 6 ? "border-2 border-dashed border-gray-300 text-gray-500" : "bg-gray-100 text-gray-500"}`}>{count > 0 ? count : ""}</span>
+            <span className={`mt-1 block text-xs ${index === 6 ? "font-bold text-gray-900" : "text-gray-600"}`}>{index === 6 ? "Nay" : WEEKDAYS[(today + 1 + index) % 7]}</span>
+            <span className="sr-only">{count} bài</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 
 /** Màn mở đầu của học sinh: hôm nay cần làm gì, bài nào vừa có điểm. */
 export default function TodayPanel() {
   const { user, userProfile } = useAuth();
   const { preview } = useStudentView();
-  const now = useMinuteNow();
   const [data, setData] = useState<TodayView | null>(null);
   const [failed, setFailed] = useState(false);
-  const [all, setAll] = useState(false);
+  const [course, setCourse] = useState<LastCourse | null>(null);
   const cacheKey = preview ? "today:preview" : "today";
 
   const load = useCallback(async () => {
@@ -41,18 +63,25 @@ export default function TodayPanel() {
     queueMicrotask(() => {
       const cached = readView<TodayView>(user.uid, cacheKey);
       if (cached) setData(cached);
+      const last = preview ? null : recallCourse(user.uid);
+      setCourse(last && last.done < last.total ? last : null);
       void load();
     });
-  }, [user, cacheKey, load]);
+  }, [user, preview, cacheKey, load]);
 
   const firstName = (userProfile?.fullName ?? "").trim().split(/\s+/).pop() ?? "";
   const todos = data?.todos ?? [];
   const waiting = data?.classCount === 0 && (data.pendingClasses?.length ?? 0) > 0;
+  const tasks: StudentTask[] = todos.map((item) => ({
+    key: `${item.kind}-${item.id}`, kind: item.kind, title: item.title, meta: `${item.className} · ${item.detail}`, deadline: item.deadlineMillis,
+    action: item.resume ? "Làm tiếp" : item.kind === "exam" ? "Làm bài" : "Nộp bài", seed: item.classId || item.id, href: item.href,
+  }));
+  const week = data?.week ?? [];
   const summary = !data ? "Đang xem các lớp của em…"
     : waiting ? "Yêu cầu vào lớp của em đã gửi."
     : data.classCount === 0 ? "Vào lớp để nhận bài từ giáo viên."
     : todos.length === 0 ? "Em đã làm hết bài được giao."
-    : `Em còn ${todos.length} bài cần làm${data.weekDone ? `, tuần này đã nộp ${data.weekDone} bài` : ""}.`;
+    : `Em còn ${todos.length} bài cần làm.`;
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 px-4 pt-6 sm:px-8 sm:pt-10">
@@ -67,8 +96,8 @@ export default function TodayPanel() {
           <button type="button" onClick={() => void load()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-danger-200 bg-white px-4 text-sm font-semibold text-danger-700"><RotateCcw size={16} aria-hidden="true" />Thử lại</button>
         </div>
       ) : (
-        <div className={`grid items-start gap-5 ${data && data.recent.length > 0 ? "xl:grid-cols-[minmax(0,1fr)_20rem]" : ""}`}>
-          <section aria-label="Việc cần làm" className="overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-[var(--shadow-soft)]">
+        <div className={`grid items-start gap-5 ${data && (data.recent.length > 0 || course) ? "lg:grid-cols-[minmax(0,1fr)_21rem]" : ""}`}>
+          <section aria-label="Việc cần làm" className={todos.length > 0 ? "" : "overflow-hidden rounded-3xl border border-gray-200 bg-white"}>
             {!data ? (
               <div aria-hidden="true" className="space-y-3 p-4 motion-safe:animate-pulse">{[0, 1, 2].map((item) => <div key={item} className="h-16 rounded-2xl bg-gray-100" />)}</div>
             ) : waiting ? (
@@ -91,39 +120,21 @@ export default function TodayPanel() {
                 <p className="mt-1 text-sm text-gray-600">Thử một đề trong kho bên dưới để giữ nhịp nhé.</p>
               </div>
             ) : (
-              <>
-                <ul className="divide-y divide-gray-100">
-                  {(all ? todos : todos.slice(0, SHOWN)).map((item, index) => {
-                    const left = item.deadlineMillis && now ? item.deadlineMillis - now : null;
-                    const Icon = item.kind === "exam" ? FileQuestion : ClipboardList;
-                    return (
-                      <li key={`${item.kind}-${item.id}`}>
-                        <Link href={item.href} className="group flex min-h-[4.5rem] items-center gap-3 px-4 py-3 transition hover:bg-indigo-50/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 sm:px-5">
-                          <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl ${item.kind === "exam" ? "bg-indigo-50 text-indigo-600" : "bg-amber-50 text-amber-700"}`}><Icon size={20} aria-hidden="true" /></span>
-                          <span className="min-w-0 flex-1">
-                            <span className="line-clamp-2 text-[15px] font-bold leading-5 text-gray-900">{item.title}</span>
-                            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-gray-600">
-                              <span>{item.className} · {item.detail}</span>
-                              {left !== null && left > 0 && <span className={`inline-flex items-center gap-1 font-semibold ${left < 86_400_000 ? "text-rose-700" : "text-emerald-700"}`}><Hourglass size={12} aria-hidden="true" />Còn {duration(left)}</span>}
-                            </span>
-                          </span>
-                          <span className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold ${index === 0 ? "bg-indigo-600 text-white" : "bg-indigo-50 text-indigo-700"}`}>
-                            {item.resume ? "Làm tiếp" : item.kind === "exam" ? "Làm bài" : "Nộp bài"}<ArrowRight size={15} className="hidden sm:block" aria-hidden="true" />
-                          </span>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {todos.length > SHOWN && <button type="button" onClick={() => setAll((value) => !value)} aria-expanded={all} className="min-h-12 w-full border-t border-gray-100 text-sm font-semibold text-brand-700 hover:bg-gray-50">{all ? "Thu gọn" : `Xem thêm ${todos.length - SHOWN} bài`}</button>}
-              </>
+              <StudentTasks tasks={tasks} />
             )}
           </section>
 
           <div className="space-y-5">
+            {data && course && (
+              <section aria-labelledby="continue-title">
+                <h2 id="continue-title" className="mb-2 px-1 font-display text-lg font-extrabold text-gray-900">Học tiếp</h2>
+                <StudentCourseList courses={[course]} narrow />
+              </section>
+            )}
+            {data && data.classCount > 0 && week.length === 7 && <WeekStrip week={week} />}
             {data && data.recent.length > 0 && (
-              <section aria-labelledby="recent-title" className="rounded-3xl border border-gray-200 bg-white p-4 shadow-[var(--shadow-soft)]">
-                <h2 id="recent-title" className="px-1 font-display text-base font-extrabold text-gray-900">Kết quả gần đây</h2>
+              <section aria-labelledby="recent-title" className="rounded-3xl border border-gray-200 bg-white p-4">
+                <h2 id="recent-title" className="px-1 font-display text-lg font-extrabold text-gray-900">Kết quả gần đây</h2>
                 <ul className="mt-1">
                   {data.recent.map((item) => (
                     <li key={item.id}>

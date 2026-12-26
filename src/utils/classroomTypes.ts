@@ -108,6 +108,8 @@ export interface ClassExamSummary {
   status: ClassExamStatus;
   /** Số câu từng phần; null với đề cũ. */
   partCounts?: PartCounts | null;
+  /** Chỉ giáo viên: số bài tự luận chờ chấm. */
+  pendingEssays?: number;
   submitted: boolean;
   submissionId?: string;
   totalScore?: number;

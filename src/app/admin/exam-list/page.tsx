@@ -10,7 +10,9 @@ import { authedFetch, fetchExamSubmissionCounts } from "@/lib/staffApi";
 import { foldText } from "@/utils/examResultStats";
 import type { StaffExamRow } from "@/utils/staffExamRow";
 import StateIcon from "@/components/StateIcon";
-import { BarChart3, Copy, Eye, Pencil, Share2, Trash2 } from "lucide-react";
+import { BarChart3, Copy, Eye, Pencil, PenLine, Plus, RefreshCw, Share2, Trash2 } from "lucide-react";
+import ActionMenu from "@/components/ActionMenu";
+import FormDialog from "@/components/FormDialog";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -49,6 +51,9 @@ function ExamListContent() {
 
   const [exams, setExams] = useState<ExamRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<ExamRow | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [gradeFilter, setGradeFilter] = useState("");
@@ -63,6 +68,7 @@ function ExamListContent() {
   const fetchExams = useCallback(async () => {
     if (authLoading) return;
     setLoading(true);
+    setLoadError(false);
     try {
       const scope = isAdmin ? "all" : tab === "shared" ? "shared" : "own";
       const response = isAdmin || (isMod && userEmail) ? await authedFetch(`/api/exams/mine?scope=${scope}`) : null;
@@ -81,6 +87,7 @@ function ExamListContent() {
         .catch(() => { /* thiếu số chờ chấm thì chỉ mất bộ lọc đó */ });
     } catch (err) {
       console.error("Lỗi tải danh sách:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -90,8 +97,8 @@ function ExamListContent() {
     queueMicrotask(() => void fetchExams());
   }, [fetchExams]);
 
-  const handleDelete = async (examId: string, title: string) => {
-    if (!window.confirm(`Bạn có chắc muốn XÓA vĩnh viễn bài thi:\n"${title}"?\n\nHành động này KHÔNG thể hoàn tác.`)) return;
+  const handleDelete = async (examId: string) => {
+    setDeleteError(null);
     setDeleting(examId);
     try {
       const token = await user?.getIdToken();
@@ -102,9 +109,10 @@ function ExamListContent() {
       });
       if (!response.ok) throw new Error("Không thể xóa bài thi.");
       setExams((prev) => prev.filter((e) => e.id !== examId));
+      setPendingDelete(null);
     } catch (err) {
       console.error(err);
-      alert("❌ Xóa thất bại. Vui lòng thử lại.");
+      setDeleteError("Chưa xóa được. Thử lại nhé.");
     } finally {
       setDeleting(null);
     }
@@ -160,12 +168,12 @@ function ExamListContent() {
   }
 
   return (
-    <div className="workspace-page max-w-7xl mx-auto px-4 py-8 sm:py-10 w-full">
+    <div className="workspace-page mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
       {/* Header */}
-      <div className="workspace-header flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+      <div className="workspace-header mb-5 flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-extrabold text-gray-900">{listTitle}</h1>
-          <p className="text-gray-500 mt-1">Xem, sửa và xóa các đề thi.</p>
+          <h1 className="font-display text-2xl font-extrabold text-gray-900 sm:text-3xl">{listTitle}</h1>
+          
         </div>
         <div className="flex gap-3">
           {isAdmin && (
@@ -178,9 +186,9 @@ function ExamListContent() {
           )}
           <Link
             href="/admin/create-exam"
-            className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 px-5 rounded-xl shadow-sm transition-all hover:-translate-y-0.5 text-sm"
+            className="edu-btn inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white"
           >
-            ＋ Tạo đề mới
+            <Plus size={17} aria-hidden="true" />Tạo đề
           </Link>
         </div>
       </div>
@@ -195,7 +203,7 @@ function ExamListContent() {
             <Link
               key={t.value}
               href={`/admin/exam-list?tab=${t.value}`}
-              className={`flex-1 py-2 rounded-xl font-semibold text-sm text-center transition-all ${
+              className={`flex min-h-11 flex-1 items-center justify-center rounded-xl text-center text-sm font-semibold transition-all ${
                 (!tab && t.value === "mine") || tab === t.value
                   ? "bg-white shadow text-brand-700"
                   : "text-gray-500 hover:text-gray-800"
@@ -217,15 +225,15 @@ function ExamListContent() {
           onChange={(e) => setSearch(e.target.value)}
           className="w-full max-w-md p-3 border-2 border-gray-200 rounded-xl text-sm focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10 outline-none transition-all"
         />
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           {gradeOptions.length > 1 && (
-            <select value={gradeFilter} onChange={(e) => setGradeFilter(e.target.value)} aria-label="Lọc theo khối" className="rounded-xl border-2 border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold text-gray-700 outline-none focus:border-brand-400">
+            <select value={gradeFilter} onChange={(e) => setGradeFilter(e.target.value)} aria-label="Lọc theo khối" className="min-w-0 flex-1 sm:flex-none rounded-xl border-2 border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold text-gray-700 outline-none focus:border-brand-400">
               <option value="">Mọi khối</option>
               {gradeOptions.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           )}
           {typeOptions.length > 1 && (
-            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Lọc theo loại đề" className="max-w-56 rounded-xl border-2 border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold text-gray-700 outline-none focus:border-brand-400">
+            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Lọc theo loại đề" className="min-w-0 flex-1 sm:flex-none max-w-56 rounded-xl border-2 border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold text-gray-700 outline-none focus:border-brand-400">
               <option value="">Mọi loại đề</option>
               {typeOptions.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
@@ -248,164 +256,51 @@ function ExamListContent() {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="workspace-surface bg-white rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="font-bold text-gray-800">
-            {loading ? "Đang tải…" : `${filtered.length} đề thi`}
-          </h2>
-          {!loading && (
-            <button onClick={fetchExams} className="text-xs text-gray-400 hover:text-brand-600 transition-colors">
-              ↻ Làm mới
-            </button>
-          )}
-        </div>
-
-        {loading ? (
-          <Spinner />
-        ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 gap-4 text-center text-gray-400">
-            <StateIcon icon="inbox" />
-            <p>{filtering ? "Không có đề thi nào khớp bộ lọc." : "Chưa có đề thi nào."}</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider">
-                  <th className="text-left px-6 py-3 font-semibold">Tên bài thi</th>
-                  <th className="text-left px-4 py-3 font-semibold">Cấp / Loại</th>
-                  <th className="text-left px-4 py-3 font-semibold">Ngày tạo</th>
-                  <th className="text-center px-3 py-3 font-semibold">P1</th>
-                  <th className="text-center px-3 py-3 font-semibold">P2</th>
-                  <th className="text-center px-3 py-3 font-semibold">P3</th>
-                  <th className="text-center px-3 py-3 font-semibold">P4</th>
-                  <th className="text-center px-3 py-3 font-semibold">Nộp</th>
-                  <th className="text-center px-3 py-3 font-semibold">Lượt</th>
-                  <th className="text-center px-6 py-3 font-semibold">Hành động</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {filtered.map((exam, i) => (
-                  <tr
-                    key={exam.id}
-                    className={`hover:bg-brand-50/30 transition-colors ${i % 2 === 1 ? "bg-gray-50/50" : ""}`}
-                  >
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-gray-900">{exam.title}</span>
-                        {(pendingByExam[exam.id] ?? 0) > 0 && (
-                          <Link href={`/admin/grade/${exam.id}`} className="text-xs px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 font-bold hover:bg-violet-200">
-                            {pendingByExam[exam.id]} chờ chấm
-                          </Link>
-                        )}
-                        {!exam.hasSource && (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-600 font-medium" title="Đề cũ không thể sửa">
-                            legacy
-                          </span>
-                        )}
-                        {exam.isShared && (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-brand-100 text-brand-600 font-medium">chia sẻ</span>
-                        )}
-                        {exam.isClonedFromShared && (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-brand-100 text-brand-600 font-medium">bản sao</span>
-                        )}
-                      </div>
-                      {isAdmin && exam.authorEmail && (
-                        <p className="text-xs text-gray-400 mt-0.5 truncate max-w-[200px]">{exam.authorEmail}</p>
-                      )}
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="flex flex-col gap-0.5">
-                        {exam.gradeLevel && (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-brand-50 text-brand-700 font-semibold w-fit">{exam.gradeLevel}</span>
-                        )}
-                        {exam.examType && (
-                          <span className="text-xs text-gray-400">{exam.examType}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-4 text-gray-500 whitespace-nowrap text-xs">
-                      {formatDate(exam.createdAt)}
-                    </td>
-                    <td className="px-3 py-4 text-center">
-                      <span className="bg-brand-100 text-brand-700 font-bold px-2 py-0.5 rounded-full text-xs">{exam.part1Count}</span>
-                    </td>
-                    <td className="px-3 py-4 text-center">
-                      <span className="bg-amber-100 text-amber-700 font-bold px-2 py-0.5 rounded-full text-xs">{exam.part2Count}</span>
-                    </td>
-                    <td className="px-3 py-4 text-center">
-                      <span className="bg-success-100 text-success-700 font-bold px-2 py-0.5 rounded-full text-xs">{exam.part3Count}</span>
-                    </td>
-                    <td className="px-3 py-4 text-center">
-                      <span className="bg-violet-100 text-violet-800 font-bold px-2 py-0.5 rounded-full text-xs">{exam.part4Count}</span>
-                    </td>
-                    <td className="px-3 py-4 text-center">
-                      <span className="bg-brand-100 text-brand-700 font-bold px-2 py-0.5 rounded-full text-xs">{exam.submissionCount}</span>
-                    </td>
-                    <td className="px-3 py-4 text-center">
-                      <span className={`font-bold px-2 py-0.5 rounded-full text-xs ${
-                        exam.maxRetries === 0 ? "bg-gray-100 text-gray-500" : "bg-danger-100 text-danger-700"
-                      }`}>
-                        {exam.maxRetries === 0 ? "∞" : exam.maxRetries}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center justify-center gap-2">
-                        <Link
-                          href={`/admin/exam/${exam.id}/review`}
-                          target="_blank"
-                          className="inline-flex items-center gap-1 text-gray-600 hover:text-brand-800 font-semibold border border-gray-200 hover:border-brand-400 px-3 py-1.5 rounded-lg transition-all text-xs"
-                        >
-                          <Eye size={13} aria-hidden="true" /> Xem đề
-                        </Link>
-                        <Link
-                          href={`/admin/exam/${exam.id}`}
-                          className="inline-flex items-center gap-1 text-brand-600 hover:text-brand-800 font-semibold border border-brand-200 hover:border-brand-400 px-3 py-1.5 rounded-lg transition-all text-xs"
-                        >
-                          <BarChart3 size={13} aria-hidden="true" /> KQ
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => setSharingExam(exam)}
-                          className="inline-flex items-center gap-1 text-success-700 hover:text-success-900 font-semibold border border-success-200 hover:border-success-400 bg-success-50/50 px-3 py-1.5 rounded-lg transition-all text-xs"
-                        >
-                          <Share2 size={13} aria-hidden="true" /> Chia sẻ
-                        </button>
-                        {canEdit(exam) ? (
-                          <Link
-                            href={`/admin/edit-exam/${exam.id}`}
-                            className="inline-flex items-center gap-1 text-amber-600 hover:text-amber-800 font-semibold border border-amber-200 hover:border-amber-400 px-3 py-1.5 rounded-lg transition-all text-xs"
-                          >
-                            {exam.authorEmail === userEmail ? <><Pencil size={13} aria-hidden="true" />Sửa</> : <><Copy size={13} aria-hidden="true" />Nhân bản</>}
-                          </Link>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-gray-300 font-semibold border border-gray-100 px-3 py-1.5 rounded-lg text-xs cursor-not-allowed" title="Không thể sửa">
-                            <Pencil size={13} aria-hidden="true" /> Sửa
-                          </span>
-                        )}
-                        {canDelete(exam) && (
-                          <button
-                            onClick={() => handleDelete(exam.id, exam.title)}
-                            disabled={deleting === exam.id}
-                            className="inline-flex items-center gap-1 text-danger-500 hover:text-danger-700 font-semibold border border-danger-200 hover:border-danger-400 px-3 py-1.5 rounded-lg transition-all text-xs disabled:opacity-40"
-                          >
-                            {deleting === exam.id ? (
-                              <span className="w-3 h-3 border-2 border-danger-400 border-t-transparent rounded-full animate-spin" />
-                            ) : (
-                              <><Trash2 size={13} aria-hidden="true" />Xóa</>
-                            )}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+      <div className="mb-2 flex min-h-11 items-center justify-between gap-3">
+        <h2 className="text-sm font-bold text-gray-700">{loading ? "Đang tải…" : `${filtered.length} đề thi`}</h2>
+        {!loading && <button type="button" onClick={() => void fetchExams()} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-gray-600 hover:bg-white hover:text-brand-700"><RefreshCw size={15} aria-hidden="true" />Làm mới</button>}
       </div>
+      {loadError && !loading && <p role="alert" className="mb-3 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-semibold text-danger-700">Chưa tải được danh sách đề. Bấm Làm mới để thử lại.</p>}
+
+      {loading ? <Spinner /> : filtered.length === 0 ? (!loadError &&
+        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-14 text-center text-sm text-gray-600">
+          <StateIcon icon="inbox" />
+          <p>{filtering ? "Không có đề thi nào khớp bộ lọc." : "Chưa có đề thi nào."}</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-gray-200 overflow-hidden rounded-2xl border border-gray-200 bg-white">
+          {filtered.map((exam) => {
+            const parts = [["TN", exam.part1Count], ["Đ/S", exam.part2Count], ["TLN", exam.part3Count], ["TL", exam.part4Count]].filter(([, count]) => Number(count) > 0);
+            const pending = pendingByExam[exam.id] ?? 0;
+            const own = exam.authorEmail === userEmail;
+            const tags = [exam.isShared && "Đang chia sẻ", exam.isClonedFromShared && "Bản sao", !exam.hasSource && "Đề cũ, không sửa được"].filter(Boolean);
+            return (
+              <li key={exam.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-3 pl-4 pr-1.5 sm:flex-nowrap sm:pl-5">
+                <div className="min-w-0 flex-1 basis-full pr-2 sm:basis-0">
+                  <Link href={`/admin/exam/${exam.id}/review`} target="_blank" className="line-clamp-2 text-[15px] font-bold leading-6 text-gray-900 hover:text-brand-700">{exam.title}</Link>
+                  <p className="mt-0.5 text-sm leading-6 text-gray-600">
+                    {[exam.gradeLevel, exam.examType, parts.map(([label, count]) => `${count} ${label}`).join(" + ") || `${exam.questionCount} câu`, exam.maxRetries === 0 ? "làm không giới hạn" : `làm ${exam.maxRetries} lần`].filter(Boolean).join(" · ")}
+                  </p>
+                  <p className="text-xs leading-5 text-gray-500">{formatDate(exam.createdAt)}{tags.length > 0 && ` · ${tags.join(" · ")}`}{isAdmin && exam.authorEmail && ` · ${exam.authorEmail}`}</p>
+                </div>
+                {pending > 0 && <Link href={`/admin/grade/${exam.id}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 px-3 text-sm font-semibold text-violet-800 hover:bg-violet-100"><PenLine size={15} aria-hidden="true" />Chấm {pending} bài</Link>}
+                <Link href={`/admin/exam/${exam.id}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-gray-700 hover:border-brand-300 hover:text-brand-700"><BarChart3 size={16} aria-hidden="true" />{exam.submissionCount} bài nộp</Link>
+                {canEdit(exam) && <Link href={`/admin/edit-exam/${exam.id}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-sm font-semibold text-gray-700 hover:border-brand-300 hover:text-brand-700">{own ? <Pencil size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}{own ? "Sửa" : "Nhân bản"}</Link>}
+                <span className="ml-auto sm:ml-0"><ActionMenu label={`Thao tác khác với ${exam.title}`} items={[
+                  { label: "Xem đề", icon: Eye, href: `/admin/exam/${exam.id}/review`, newTab: true },
+                  { label: "Chia sẻ link, mã QR", icon: Share2, onSelect: () => setSharingExam(exam) },
+                  ...(canDelete(exam) ? [{ label: "Xóa đề", icon: Trash2, danger: true, onSelect: () => { setDeleteError(null); setPendingDelete(exam); } }] : []),
+                ]} /></span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {pendingDelete && (
+        <FormDialog title="Xóa đề thi này?" size="sm" danger submitLabel="Xóa vĩnh viễn" busyLabel="Đang xóa…" busy={deleting !== null} error={deleteError} onClose={() => setPendingDelete(null)} onSubmit={() => void handleDelete(pendingDelete.id)}>
+          <p className="text-sm leading-6 text-gray-700"><b>{pendingDelete.title}</b> sẽ mất hẳn, không lấy lại được.{pendingDelete.submissionCount > 0 && ` Đề đang có ${pendingDelete.submissionCount} bài nộp của học sinh.`}</p>
+        </FormDialog>
+      )}
       {sharingExam && (
         <ExamShareDialog
           examId={sharingExam.id}

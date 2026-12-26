@@ -2,7 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowRight, CalendarClock, CheckCircle2, Clock3, FileQuestion, Hourglass, Lock } from "lucide-react";
+import { ArrowRight, CalendarClock, CheckCircle2, Clock3, Eye, FileQuestion, Hourglass, Lock, Pencil, PenLine } from "lucide-react";
+import ActionMenu from "@/components/ActionMenu";
 import ExamPartsBar from "@/components/ExamPartsBar";
 import { trackSpotlight } from "@/utils/spotlight";
 import type { ClassExamStatus, ClassExamSummary } from "@/utils/classroomTypes";
@@ -74,6 +75,10 @@ export default function ClassExamCard({ exam, href, canEdit }: { exam: ClassExam
             ) : exam.status === "upcoming" ? <CalendarClock size={12} aria-hidden="true" /> : <Lock size={11} aria-hidden="true" />}
             {style.label}
           </span>
+          {canEdit && <ActionMenu label={`Thao tác với ${exam.title}`} className="-my-2 -mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-gray-500 hover:bg-gray-100" items={[
+            { label: "Xem đề", icon: Eye, href: `/admin/exam/${exam.id}/review`, newTab: true },
+            { label: "Sửa đề, đổi giờ, đổi lớp", icon: Pencil, href: `/admin/edit-exam/${exam.id}` },
+          ]} />}
           {exam.submitted && (
             <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-sm shadow-indigo-500/30">
               <CheckCircle2 size={12} aria-hidden="true" />
@@ -106,6 +111,7 @@ export default function ClassExamCard({ exam, href, canEdit }: { exam: ClassExam
           <p className={`inline-flex min-w-0 items-center gap-1 text-xs font-semibold ${exam.status === "open" ? "text-emerald-700" : exam.status === "upcoming" ? "text-indigo-700" : "text-gray-500"}`}>
             {countdown && <><Hourglass size={12} aria-hidden="true" className="shrink-0" /><span className="truncate">{countdown}</span></>}
           </p>
+          {canEdit && Boolean(exam.pendingEssays) && <Link href={`/admin/grade/${exam.id}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 px-3 text-xs font-semibold text-violet-800 hover:bg-violet-100"><PenLine size={14} aria-hidden="true" />Chấm {exam.pendingEssays} bài</Link>}
           {canOpen ? (
             <Link href={href} aria-label={`${buttonLabel}: ${exam.title}`} className="edu-btn inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white">
               {buttonLabel}<ArrowRight size={14} aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-0.5" />

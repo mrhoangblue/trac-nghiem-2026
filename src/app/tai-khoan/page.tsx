@@ -1,5 +1,6 @@
 "use client";
 
+import MathCover from "@/components/MathCover";
 import { TEACHER_HONORIFICS } from "@/utils/teacherHonorific";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
@@ -251,16 +252,16 @@ function AccountForm() {
   return (
     <div className="workspace-page mx-auto w-full max-w-5xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
       {/* Thẻ đầu trang */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-sky-500 p-5 text-white shadow-[0_20px_50px_-20px_rgb(79_70_229/.6)] sm:p-7">
-        <div aria-hidden="true" className="edu-dots pointer-events-none absolute inset-0 opacity-20" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center">
-          <div className="relative h-24 w-24 shrink-0">
+      <section className="relative overflow-hidden rounded-3xl p-4 text-white sm:p-7">
+        <MathCover seed={user.uid} place="right" />
+        <div className="relative flex items-center gap-4 sm:gap-5">
+          <div className="relative h-20 w-20 shrink-0 sm:h-24 sm:w-24">
             {avatarUrl ? (
               // Ảnh Google hoặc R2: kích thước nhỏ, không cần tối ưu qua next/image.
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={avatarUrl} alt="Ảnh đại diện" referrerPolicy="no-referrer" className="h-24 w-24 rounded-3xl object-cover ring-4 ring-white/30" />
+              <img src={avatarUrl} alt="Ảnh đại diện" referrerPolicy="no-referrer" className="h-full w-full rounded-3xl object-cover ring-4 ring-white/30" />
             ) : (
-              <span className="flex h-24 w-24 items-center justify-center rounded-3xl bg-white/20 font-display text-4xl font-extrabold ring-4 ring-white/30">{userProfile.fullName.charAt(0).toUpperCase() || "?"}</span>
+              <span className="flex h-full w-full items-center justify-center rounded-3xl bg-white/20 font-display text-4xl font-extrabold ring-4 ring-white/30">{userProfile.fullName.charAt(0).toUpperCase() || "?"}</span>
             )}
             <button
               type="button"

@@ -1,8 +1,10 @@
 "use client";
 
 import { type AnswerReleaseMode } from "@/utils/examAnswerRelease";
-import { useState, useEffect } from "react";
-import { Check, Eye, FileCode2, Loader2, PenLine, Save, SlidersHorizontal } from "lucide-react";
+import { Suspense, useState, useEffect } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Check, CheckCircle2, Eye, FileCode2, Loader2, PenLine, Save, SlidersHorizontal } from "lucide-react";
 import { getMissingShortAnswerQuestionNumbers, parseLatexExam, ParsedQuestion } from "@/utils/latexParser";
 import { smartParseLatex, type SmartParseCounts } from "@/utils/smartParseLatex";
 import { rubricProblems } from "@/utils/essayRubric";
@@ -14,6 +16,7 @@ import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import type { ClassDoc } from "@/utils/classroomTypes";
 import { toStoredDateTime, validateTimeRange } from "@/utils/examSchedule";
+import ExamDialog from "@/components/ExamDialog";
 import StateIcon from "@/components/StateIcon";
 import { Checklist, EditorCard, Field, inputClass, type ChecklistItem } from "@/components/exam-editor/EditorKit";
 import ExamSourceInput from "@/components/exam-editor/ExamSourceInput";
@@ -37,7 +40,13 @@ interface UploadQuizResponse {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function CreateExamPage() {
+  return <Suspense fallback={null}><CreateExam /></Suspense>;
+}
+
+function CreateExam() {
   const { user, userProfile } = useAuth();
+  // Mở từ trang lớp: chọn sẵn lớp đó.
+  const fromClass = useSearchParams().get("classId");
 
   const [examTitle, setExamTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -50,6 +59,8 @@ export default function CreateExamPage() {
   const [part4, setPart4] = useState("");
   const [structure, setStructure] = useState<ExamStructure>("p123");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saved, setSaved] = useState<{ id: string; title: string; classId: string | null; tikz: number } | null>(null);
 
   // Smart input
   const [smartInput, setSmartInput] = useState("");
@@ -96,8 +107,8 @@ export default function CreateExamPage() {
   );
 
   // ── Target audience ─────────────────────────────────────────────────────────
-  const [targetType, setTargetType] = useState<ExamTargetType>(examDefaults.targetType);
-  const [targetClassIds, setTargetClassIds] = useState<string[]>([]);
+  const [targetType, setTargetType] = useState<ExamTargetType>(fromClass ? "classes" : examDefaults.targetType);
+  const [targetClassIds, setTargetClassIds] = useState<string[]>(fromClass ? [fromClass] : []);
   const [myClasses, setMyClasses] = useState<ClassOption[]>([]);
   const [classesLoading, setClassesLoading] = useState(false);
 
@@ -116,7 +127,10 @@ export default function CreateExamPage() {
         const snap = await getDocs(
           query(collection(db, "classes"), where("teacherId", "==", teacherId), where("isActive", "==", true))
         );
-        setMyClasses(snap.docs.map((d) => ({ id: d.id, name: (d.data() as ClassDoc).name })));
+        const mine = snap.docs.map((d) => ({ id: d.id, name: (d.data() as ClassDoc).name }));
+        setMyClasses(mine);
+        // Lớp trong đường link không phải lớp của mình thì bỏ, tránh giữ một lớp không thấy trên màn.
+        setTargetClassIds((current) => current.filter((id) => mine.some((item) => item.id === id)));
       } finally {
         setClassesLoading(false);
       }
@@ -124,13 +138,19 @@ export default function CreateExamPage() {
     void loadClasses();
   }, [targetType, user?.uid, myClasses.length]);
 
+  // Đang soạn dở mà lỡ đóng tab thì trình duyệt hỏi lại.
+  const dirty = Boolean(smartInput.trim() || previewData);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
   // ── Handlers ───────────────────────────────────────────────────────────────
   const handleSmartClassify = (source?: string) => {
     const latex = source ?? smartInput;
-    if (!latex.trim()) {
-      alert("Vui lòng nhập nội dung LaTeX vào ô bên dưới.");
-      return;
-    }
+    if (!latex.trim()) return;
     const result = smartParseLatex(latex, { essay: true });
     setPart1(result.part1);
     setPart2(result.part2);
@@ -145,10 +165,6 @@ export default function CreateExamPage() {
       ...parseLatexExam(result.part4, { essay: true }),
     ]);
     setPreviewData({ title: examTitle.trim() || "Đề thi chưa đặt tên", questions });
-    const missingAnswers = getMissingShortAnswerQuestionNumbers(questions);
-    if (source === undefined && missingAnswers.length > 0) {
-      alert(`Cảnh báo: câu ${missingAnswers.join(", ")} chưa có đáp án trả lời ngắn. Hệ thống sẽ không cho lưu cho đến khi bổ sung đáp án.`);
-    }
   };
 
   const handleCoverImage = async (file: File | null) => {
@@ -213,32 +229,8 @@ export default function CreateExamPage() {
 
   const handleSave = async () => {
     if (!previewData) return;
-    if (!examTitle.trim()) {
-      alert("Vui lòng nhập tên bài thi.");
-      return;
-    }
-    if (previewData.questions.length === 0) {
-      alert("Đề thi chưa có câu hỏi hợp lệ. Vui lòng kiểm tra Smart Input.");
-      return;
-    }
-    const missingAnswers = getMissingShortAnswerQuestionNumbers(previewData.questions);
-    if (missingAnswers.length > 0) {
-      alert(`Không thể lưu: câu ${missingAnswers.join(", ")} đang thiếu đáp án trả lời ngắn.`);
-      return;
-    }
-    if (assignsClasses(targetType) && targetClassIds.length === 0) {
-      alert("Vui lòng chọn ít nhất một lớp được làm bài.");
-      return;
-    }
-    const timeError = validateTimeRange(startTime, endTime) ?? (answerRelease === "after_close" && !endTime ? "Hãy đặt giờ đóng đề để công bố đáp án sau khi kết thúc." : null);
-    if (timeError) {
-      alert(timeError);
-      return;
-    }
-    if (examPassword && examPassword.normalize("NFKC").length < 4) {
-      alert("Mật khẩu đề thi phải có ít nhất 4 ký tự.");
-      return;
-    }
+    if (!ready) return;
+    setSaveError("");
     setSaving(true);
     try {
       const token = await user?.getIdToken();
@@ -287,7 +279,7 @@ export default function CreateExamPage() {
         throw new Error(`${uploaded.message ?? uploaded.error ?? "Không thể lưu bài thi."}${details ? `\n\n${details}` : ""}`);
       }
 
-      alert(`✓ Đã lưu bài thi. ${uploaded.convertedCount ?? 0} hình TikZ đã được lưu lên R2.`);
+      setSaved({ id: uploaded.id ?? "", title: examTitle.trim(), classId: assignsClasses(targetType) ? targetClassIds[0] ?? null : null, tikz: uploaded.convertedCount ?? 0 });
       setExamTitle(""); setDescription(""); setCoverImageUrl(""); setPart1(""); setPart2(""); setPart3(""); setPart4(""); setStructure("p123");
       setSmartInput(""); setSmartResult(null); setPreviewData(null);
       setScoringConfig({ part1TotalScore: 3, part3TotalScore: 3, part4TotalScore: 3 });
@@ -299,7 +291,7 @@ export default function CreateExamPage() {
     } catch (err) {
       console.error(err);
       const message = err instanceof Error ? err.message : "Lỗi khi lưu bài thi. Vui lòng thử lại.";
-      alert(`❌ ${message.slice(0, 2200)}`);
+      setSaveError(message.slice(0, 2200));
     } finally {
       setSaving(false);
     }
@@ -326,6 +318,7 @@ export default function CreateExamPage() {
     ...(questions.length ? [{ label: "Đủ đáp án trả lời ngắn", ok: missingAnswers.length === 0, hint: `Thiếu đáp án câu ${missingAnswers.join(", ")}.` }] : []),
     ...(latexErrorNumbers.length ? [{ label: "LaTeX hiển thị đúng", ok: false, hint: `Câu ${latexErrorNumbers.join(", ")} có công thức không dựng được. Sửa nguồn hoặc bấm "Nhờ AI sửa" ở bước 1.` }] : []),
     ...(assignsClasses(targetType) ? [{ label: "Chọn lớp được giao", ok: targetClassIds.length > 0 }] : []),
+    ...(examPassword && examPassword.normalize("NFKC").length < 4 ? [{ label: "Mật khẩu từ 4 ký tự", ok: false, hint: "Sửa ở Tùy chọn thêm, bước 3." }] : []),
     ...(timeError ? [{ label: "Khung thời gian hợp lệ", ok: false, hint: timeError }] : []),
   ];
   const ready = checklist.every((item) => item.ok);
@@ -342,9 +335,8 @@ export default function CreateExamPage() {
       <div className="workspace-page mx-auto w-full max-w-[1500px] px-4 pb-6 pt-6 sm:px-6 sm:pt-8 lg:pb-10">
         <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm font-semibold text-brand-600">Ngân hàng đề</p>
-            <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Tạo bài thi mới</h1>
-            <p className="mt-1.5 max-w-2xl text-sm leading-6 text-gray-500">Dán mã LaTeX hoặc tải file đề, kiểm tra bản xem trước bên phải rồi lưu.</p>
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Tạo bài thi</h1>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-gray-600">Dán mã LaTeX hoặc tải file đề, xem trước rồi lưu.</p>
           </div>
           <ol className="hidden items-center gap-2 text-xs font-semibold md:flex" aria-label="Các bước">
             {[
@@ -354,7 +346,7 @@ export default function CreateExamPage() {
             ].map((step, index) => (
               <li key={step.label} className="flex items-center gap-2">
                 {index > 0 && <span className="h-px w-6 bg-gray-300" aria-hidden="true" />}
-                <a href={step.href} className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3 transition ${step.done ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "bg-white text-gray-600 ring-1 ring-gray-200 hover:text-brand-700"}`}>
+                <a href={step.href} className={`inline-flex h-11 items-center gap-1.5 rounded-xl px-3 transition ${step.done ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "bg-white text-gray-600 ring-1 ring-gray-200 hover:text-brand-700"}`}>
                   <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${step.done ? "bg-emerald-500 text-white" : "bg-gray-100"}`}>{step.done ? <Check size={12} aria-hidden="true" /> : index + 1}</span>
                   {step.label}
                 </a>
@@ -365,14 +357,7 @@ export default function CreateExamPage() {
 
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(400px,.85fr)]">
           <div className="min-w-0 space-y-6">
-            <EditorCard id="exam-content" step={1} icon={FileCode2} title="Nội dung đề" description="Chọn cấu trúc đề, Smart Input tự tách các phần." done={questions.length > 0}>
-              <div className="mb-4">
-                <p className="mb-2 text-sm font-semibold text-gray-800">Cấu trúc đề</p>
-                <ExamStructurePicker value={structure} onChange={applyStructure} />
-                {structureParts(structure).includes("p4") && (
-                  <p className="mt-2 text-xs leading-5 text-gray-500">Khối <code className="rounded bg-gray-100 px-1">ex</code> không có <code className="rounded bg-gray-100 px-1">{"\\choice"}</code>, <code className="rounded bg-gray-100 px-1">{"\\choiceTF"}</code>, <code className="rounded bg-gray-100 px-1">{"\\shortans"}</code> là câu tự luận. <code className="rounded bg-gray-100 px-1">{"\\loigiai"}</code> của câu tự luận là hướng dẫn chấm, học sinh không thấy; ghi thang chấm từng ý bằng <code className="rounded bg-gray-100 px-1">{"\\buoc{0,25}{nội dung ý}"}</code>.</p>
-                )}
-              </div>
+            <EditorCard id="exam-content" step={1} icon={FileCode2} title="Nội dung đề" description="Các phần tự tách theo dạng câu, không cần chia tay." done={questions.length > 0}>
               <ExamSourceInput
                 value={smartInput}
                 onChange={(value) => { setSmartInput(value); setSmartResult(null); setPreviewData(null); }}
@@ -383,6 +368,13 @@ export default function CreateExamPage() {
                 importStats={importSummary ?? null}
                 warnings={importWarnings}
               />
+              <div className="mt-5 border-t border-gray-100 pt-5">
+                <p className="mb-2 text-sm font-semibold text-gray-800">Cấu trúc đề</p>
+                <ExamStructurePicker value={structure} onChange={applyStructure} />
+                {structureParts(structure).includes("p4") && (
+                  <p className="mt-2 text-xs leading-5 text-gray-500">Khối <code className="rounded bg-gray-100 px-1">ex</code> không có <code className="rounded bg-gray-100 px-1">{"\\choice"}</code>, <code className="rounded bg-gray-100 px-1">{"\\choiceTF"}</code>, <code className="rounded bg-gray-100 px-1">{"\\shortans"}</code> là câu tự luận. <code className="rounded bg-gray-100 px-1">{"\\loigiai"}</code> của câu tự luận là hướng dẫn chấm, học sinh không thấy; ghi thang chấm từng ý bằng <code className="rounded bg-gray-100 px-1">{"\\buoc{0,25}{nội dung ý}"}</code>.</p>
+                )}
+              </div>
             </EditorCard>
 
             <EditorCard id="exam-info" step={2} icon={PenLine} title="Thông tin đề" description="Học sinh nhìn thấy những thông tin này trong kho đề." done={Boolean(examTitle.trim())}>
@@ -453,10 +445,11 @@ export default function CreateExamPage() {
                 <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${ready ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{checklist.filter((item) => item.ok).length}/{checklist.length}</span>
               </div>
               <div className="mt-3"><Checklist items={checklist} /></div>
+              {saveError && <p role="alert" className="mt-4 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-danger-200 bg-danger-50 px-3.5 py-2.5 text-sm font-semibold text-danger-700">{saveError}</p>}
               {saveButton("mt-4 hidden w-full lg:inline-flex")}
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-[var(--shadow-soft)]">
+            <div id="exam-preview" className="flex min-h-0 flex-1 scroll-mt-20 flex-col overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-[var(--shadow-soft)]">
               <div className="flex shrink-0 items-center gap-2 border-b border-gray-100 px-5 py-3.5">
                 <Eye size={17} className="text-brand-600" aria-hidden="true" />
                 <h2 className="font-display text-base font-bold text-gray-900">Bản xem trước</h2>
@@ -485,15 +478,31 @@ export default function CreateExamPage() {
         </div>
 
         <div className="sticky bottom-0 z-30 -mx-4 mt-6 border-t border-gray-200 bg-white/95 px-4 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:-mx-6 sm:px-6 lg:hidden">
+          {saveError && <p role="alert" className="mx-auto mb-2 max-h-32 max-w-3xl overflow-y-auto whitespace-pre-wrap break-words text-sm font-semibold text-danger-700">{saveError}</p>}
           <div className="mx-auto flex max-w-3xl items-center gap-3">
             <p className="min-w-0 flex-1 text-xs text-gray-500">
               <span className="block font-semibold text-gray-900">{ready ? "Sẵn sàng lưu" : `Còn ${checklist.filter((item) => !item.ok).length} mục chưa xong`}</span>
               {questions.length > 0 ? `${questions.length} câu hỏi` : "Chưa có câu hỏi"}
             </p>
+            {questions.length > 0 && <a href="#exam-preview" className="inline-flex h-12 shrink-0 items-center rounded-xl border border-gray-200 px-3 text-sm font-semibold text-gray-700">Xem trước</a>}
             {saveButton("shrink-0")}
           </div>
         </div>
       </div>
+      {saved && (
+        <ExamDialog labelledBy="saved-title" onEscape={() => setSaved(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <CheckCircle2 size={32} aria-hidden="true" className="text-emerald-600" />
+            <h2 id="saved-title" className="mt-3 font-display text-lg font-bold text-gray-900">Đã lưu đề</h2>
+            <p className="mt-1 text-sm leading-6 text-gray-700"><b>{saved.title}</b>{saved.classId ? " đã giao cho lớp, học sinh nhận được thông báo." : " đã có trong Đề của tôi."}{saved.tikz > 0 && ` Đã vẽ xong ${saved.tikz} hình.`}</p>
+            <div className="mt-5 grid gap-2">
+              <Link href={saved.classId ? `/teacher/classes/${saved.classId}?tab=exams` : "/admin/exam-list"} data-autofocus className="edu-btn inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-sm font-semibold text-white">{saved.classId ? "Về lớp" : "Tới Đề của tôi"}</Link>
+              <Link href={`/admin/exam/${saved.id}/review`} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-gray-200 px-5 text-sm font-semibold text-gray-800 hover:border-brand-300">Xem lại đề</Link>
+              <button type="button" onClick={() => setSaved(null)} className="min-h-11 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-100">Tạo đề khác</button>
+            </div>
+          </div>
+        </ExamDialog>
+      )}
     </AdminGuard>
   );
 }

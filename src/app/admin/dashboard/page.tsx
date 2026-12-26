@@ -241,9 +241,9 @@ export default function AdminDashboardPage() {
 
       {/* Đề gần đây */}
       <div className="workspace-surface bg-white rounded-2xl overflow-hidden">
-        <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-6 py-4">
+        <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-2 sm:px-6">
           <h2 className="font-bold text-gray-800">Đề gần đây</h2>
-          <Link href="/admin/exam-list" className="inline-flex items-center gap-1 text-sm font-bold text-brand-700 hover:underline">Tất cả {myExams.length} đề <ArrowRight size={14} aria-hidden="true" /></Link>
+          <Link href="/admin/exam-list" className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-bold text-brand-700 hover:underline">Tất cả {myExams.length} đề <ArrowRight size={14} aria-hidden="true" /></Link>
         </div>
         {loading ? (
           <div className="flex flex-col items-center justify-center gap-4 py-16">
@@ -256,40 +256,23 @@ export default function AdminDashboardPage() {
             <p>Chưa có bài thi nào. Hãy tạo bài thi đầu tiên!</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider">
-                  <th scope="col" className="text-left px-6 py-3 font-semibold">Tên bài thi</th>
-                  <th scope="col" className="text-left px-4 py-3 font-semibold">Ngày tạo</th>
-                  <th scope="col" className="text-center px-4 py-3 font-semibold">Số câu</th>
-                  <th scope="col" className="text-center px-4 py-3 font-semibold">Học sinh</th>
-                  <th scope="col" className="text-center px-4 py-3 font-semibold">Điểm TB</th>
-                  <th scope="col" className="text-right px-6 py-3 font-semibold">Kết quả</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {recent.map((exam) => {
-                  const stats = overview?.perExam[exam.id];
-                  return (
-                    <tr key={exam.id} className="transition-colors hover:bg-brand-50/40">
-                      <td className="px-6 py-3.5">
-                        <Link href={`/admin/exam/${exam.id}`} className="font-semibold text-gray-900 hover:text-brand-700">{exam.title}</Link>
-                        {(stats?.pendingEssays ?? 0) > 0 && <span className="ml-2 rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-bold text-violet-700">{stats!.pendingEssays} chờ chấm</span>}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-gray-500">{formatDate(exam.createdAt)}</td>
-                      <td className="px-4 py-3.5 text-center tabular-nums text-gray-700">{exam.questionCount}</td>
-                      <td className="px-4 py-3.5 text-center tabular-nums font-bold text-gray-800">{stats?.students ?? "—"}</td>
-                      <td className="px-4 py-3.5 text-center tabular-nums font-extrabold text-brand-700">{stats?.average != null ? number(stats.average) : "—"}</td>
-                      <td className="px-6 py-3.5 text-right">
-                        <Link href={`/admin/exam/${exam.id}`} className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-brand-200 px-3 py-1.5 text-xs font-semibold text-brand-600 transition hover:border-brand-400 hover:text-brand-800">Chi tiết <ArrowRight size={13} aria-hidden="true" /></Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <ul className="divide-y divide-gray-100">
+            {recent.map((exam) => {
+              const stats = overview?.perExam[exam.id];
+              return (
+                <li key={exam.id}>
+                  <Link href={`/admin/exam/${exam.id}`} className="group flex items-center gap-4 px-4 py-3 hover:bg-gray-50 sm:px-6">
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 text-[15px] font-semibold leading-6 text-gray-900 group-hover:text-brand-700">{exam.title}</span>
+                      <span className="block text-sm text-gray-600">{formatDate(exam.createdAt)} · {exam.questionCount} câu{stats ? ` · ${stats.students} học sinh` : ""}{(stats?.pendingEssays ?? 0) > 0 && <span className="font-semibold text-violet-800"> · {stats!.pendingEssays} chờ chấm</span>}</span>
+                    </span>
+                    {stats?.average != null && <span className="shrink-0 text-right"><span className="block font-display text-lg font-bold leading-6 tabular-nums text-brand-700">{number(stats.average)}</span><span className="block text-xs text-gray-600">Trung bình</span></span>}
+                    <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-gray-400" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
     </div>

@@ -47,7 +47,7 @@ export default function ExamSourceInput({
   };
 
   const tabClass = (active: boolean) =>
-    `inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition sm:flex-none sm:px-4 ${active ? "bg-white text-brand-700 shadow-sm" : "text-gray-500 hover:text-gray-800"}`;
+    `inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition sm:flex-none sm:px-4 ${active ? "bg-white text-brand-700 shadow-sm" : "text-gray-500 hover:text-gray-800"}`;
 
   return (
     <div className="space-y-4">
@@ -63,7 +63,7 @@ export default function ExamSourceInput({
       {mode === "latex" ? (
         <div role="tabpanel" className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-inner">
           <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-2 text-xs text-slate-400">
-            <span className="inline-flex items-center gap-1.5"><Sparkles size={13} className="text-violet-300" aria-hidden="true" />Smart Input tự chia phần theo <code className="text-slate-200">\choice</code>, <code className="text-slate-200">\choiceTF</code>, <code className="text-slate-200">\shortans</code></span>
+            <span className="min-w-0 leading-5"><Sparkles size={13} className="mr-1.5 inline text-violet-300" aria-hidden="true" />Tự chia phần theo <code className="text-slate-200">\choice</code>, <code className="text-slate-200">\choiceTF</code>, <code className="text-slate-200">\shortans</code></span>
             <span className="hidden shrink-0 tabular-nums sm:inline">{lineCount} dòng</span>
           </div>
           <label htmlFor="smart-latex" className="sr-only">Mã LaTeX của đề thi</label>
@@ -73,14 +73,14 @@ export default function ExamSourceInput({
             onChange={(event) => onChange(event.target.value)}
             spellCheck={false}
             placeholder={"% Dán toàn bộ đề vào đây, không cần tách từng phần\n\\begin{ex}\n  Nội dung câu hỏi...\n  \\choice{A}{B}{C}{\\True D}\n  \\loigiai{...}\n\\end{ex}"}
-            className="block h-80 w-full resize-y bg-transparent p-4 font-mono text-[13px] leading-6 text-slate-100 outline-none placeholder:text-slate-500 sm:h-96"
+            className="block h-60 w-full resize-y bg-transparent p-4 font-mono text-[13px] leading-6 text-slate-100 outline-none placeholder:text-slate-500 sm:h-96"
           />
           <div className="flex flex-wrap items-center gap-2 border-t border-white/10 px-3 py-2.5">
-            <button type="button" onClick={() => onAnalyze()} disabled={!value.trim()} className="edu-btn inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50">
+            <button type="button" onClick={() => onAnalyze()} disabled={!value.trim()} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50">
               <Wand2 size={16} aria-hidden="true" />Phân tích &amp; xem trước
             </button>
             {value && (
-              <button type="button" onClick={() => onChange("")} className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-slate-400 transition hover:bg-white/10 hover:text-white">
+              <button type="button" onClick={() => onChange("")} className="inline-flex h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-slate-400 transition hover:bg-white/10 hover:text-white">
                 <Trash2 size={15} aria-hidden="true" />Xóa
               </button>
             )}

@@ -1,9 +1,10 @@
 "use client";
 
+import MathCover from "@/components/MathCover";
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { AlertTriangle, ArrowLeft, ArrowRight, ChevronUp, Ban, CalendarClock, Check, Clock3, DoorOpen, Flag, GraduationCap, History, Info, Lock, LogIn, Send, Sparkles, Timer } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, ChevronUp, Ban, CalendarClock, Check, Clock3, DoorOpen, Flag, GraduationCap, History, Info, Lock, LogIn, Send, Timer } from "lucide-react";
 import { ParsedQuestion } from "@/utils/latexParser";
 import { processLatexText } from "@/utils/textProcessor";
 import TikzRenderer from "@/components/TikzRenderer";
@@ -1521,12 +1522,7 @@ export default function QuizClient({
 
 // ── IntroScreen ───────────────────────────────────────────────────────────────
 
-const INTRO_PART_GRADIENT: Record<ExamPart, string> = {
-  p1: "from-sky-400 to-indigo-500",
-  p2: "from-violet-500 to-fuchsia-500",
-  p3: "from-emerald-400 to-teal-500",
-  p4: "from-amber-400 to-orange-500",
-};
+const INTRO_PART_COLOR: Record<ExamPart, string> = { p1: "text-indigo-700", p2: "text-orange-700", p3: "text-teal-700", p4: "text-purple-700" };
 /** Bốn phần: điện thoại xếp 2×2, màn rộng một hàng. */
 const INTRO_PART_COLUMNS = ["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-2 sm:grid-cols-4"];
 
@@ -1573,13 +1569,9 @@ function IntroScreen({
       )}
 
       <div className="result-pop overflow-hidden rounded-[2rem] border border-gray-200 bg-white shadow-[var(--shadow-lift)]">
-        <div className="relative overflow-hidden bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 px-6 py-9 text-white sm:px-9 sm:py-11">
-          <div aria-hidden="true" className="edu-dots absolute inset-0 opacity-50 mix-blend-overlay" />
-          <div aria-hidden="true" className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-white/15 blur-3xl" />
-          <span aria-hidden="true" className="edu-float absolute bottom-4 right-8 font-display text-7xl font-extrabold text-white/10">∫</span>
-          <span aria-hidden="true" className="edu-float-slow absolute right-28 top-6 font-display text-4xl font-extrabold text-white/10">π</span>
+        <div className="relative overflow-hidden px-6 py-8 text-white sm:px-9 sm:py-10">
+          <MathCover seed={title} place="right" />
           <div className="relative">
-            <span className="mb-5 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold ring-1 ring-white/25 backdrop-blur"><Sparkles size={14} aria-hidden="true" />Sẵn sàng làm bài</span>
             <h1 className="max-w-xl font-display text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">{title}</h1>
             <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-white/80">
               <span className="inline-flex items-center gap-1.5"><Info size={15} aria-hidden="true" />{questions.length} câu hỏi</span>
@@ -1592,7 +1584,7 @@ function IntroScreen({
           <div className={`grid gap-3 text-center ${INTRO_PART_COLUMNS[parts.length]}`}>
             {parts.map(({ key, label, count }) => (
               <div key={key} className="rounded-2xl border border-gray-200 bg-gray-50/60 p-3 sm:p-4">
-                <p className={`bg-gradient-to-br bg-clip-text font-display text-3xl font-extrabold text-transparent ${INTRO_PART_GRADIENT[key]}`}>{count}</p>
+                <p className={`font-display text-3xl font-extrabold ${INTRO_PART_COLOR[key]}`}>{count}</p>
                 <p className="mt-0.5 text-xs font-medium text-gray-500">{label}</p>
               </div>
             ))}

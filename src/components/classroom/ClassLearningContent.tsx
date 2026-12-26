@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
+import { rememberCourse } from "@/lib/viewCache";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentMode } from "@/lib/StudentModeContext";
 const LessonDiscussion = dynamic(() => import("@/components/classroom/LessonDiscussion"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
@@ -19,19 +20,22 @@ import type {
   ClassCourseResource,
   ClassExamStatus,
   ClassExamSummary,
-  ClassResourceSource,
   ClassResourceType,
   ClassAssignmentView,
 } from "@/utils/classroomTypes";
 import StateIcon from "@/components/StateIcon";
 import ClassExamCard from "@/components/classroom/ClassExamCard";
+import TeacherOverview from "@/components/classroom/TeacherOverview";
+import CourseEditor from "@/components/classroom/CourseEditor";
+import { CourseForm, LessonForm, ResourceForm, type CourseDraft, type LessonDraft, type ResourceDraft } from "@/components/classroom/CourseForms";
+import ActionMenu from "@/components/ActionMenu";
+import { ungraded } from "@/utils/teacherClass";
 import ClassOverview, { type OverviewCourse } from "@/components/classroom/ClassOverview";
 import CoursePlayer, { CourseDone, NextButton } from "@/components/classroom/CoursePlayer";
 import { readPlace, savePlace } from "@/lib/lessonPlace";
 import StudentCourseList from "@/components/classroom/StudentCourseList";
 import ClassHero, { HeroChip } from "@/components/classroom/ClassHero";
-import { trackSpotlight } from "@/utils/spotlight";
-import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, FileQuestion, FileText, LayoutDashboard, ListChecks, Loader2, Lock, MessagesSquare, PanelLeftClose, PanelLeftOpen, Pencil, PlayCircle, Plus, Presentation, Trash2, Trophy, Users, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpen, CheckCircle2, ClipboardList, FileQuestion, LayoutDashboard, ListChecks, Loader2, Pencil, Plus, Trash2, Trophy, Users } from "lucide-react";
 const PdfViewer = dynamic(() => import("@/components/classroom/PdfViewer"), { ssr: false, loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang mở tài liệu…</p> });
 
 interface CourseView {
@@ -59,41 +63,6 @@ interface ContentResponse {
   progress: Record<string, string[]>;
 }
 
-interface CourseDraft {
-  id?: string;
-  title: string;
-  description: string;
-  coverImageUrl: string;
-  coverImageKey: string;
-  published: boolean;
-}
-
-interface ResourceDraft {
-  courseId: string;
-  lessonId: string;
-  resourceId?: string;
-  title: string;
-  description: string;
-  type: ClassResourceType;
-  url: string;
-  source: ClassResourceSource;
-  storageKey: string;
-  fileName: string;
-  contentType: string;
-  size: number;
-  examId: string;
-  passScore: string;
-  /** Rỗng: dùng mặc định theo loại tài nguyên. */
-  minSeconds: string;
-}
-
-interface LessonDraft {
-  courseId: string;
-  lessonId?: string;
-  title: string;
-  description: string;
-}
-
 interface Props {
   classId: string;
   teacherMode?: boolean;
@@ -102,6 +71,8 @@ interface Props {
   management?: ReactNode;
   /** Số yêu cầu vào lớp chờ duyệt, hiện trên tab Học sinh. */
   managementBadge?: number;
+  /** Phần thêm dưới sổ điểm (xuất điểm từng đề). */
+  gradebookExtra?: ReactNode;
   /** Nút quay lại trong đầu trang lớp (khi showClassHeader). */
   back?: { href: string; label: string };
 }
@@ -148,13 +119,6 @@ const STATUS_META: Record<ClassExamStatus, { label: string; classes: string; ord
   open: { label: "Đang mở", classes: "bg-success-100 text-success-700", order: 0 },
   upcoming: { label: "Sắp mở", classes: "bg-brand-100 text-brand-800", order: 1 },
   closed: { label: "Đã đóng", classes: "bg-gray-100 text-gray-600", order: 2 },
-};
-
-const RESOURCE_META: Record<ClassResourceType, { label: string; icon: LucideIcon }> = {
-  pdf: { label: "PDF / tài liệu", icon: FileText },
-  video: { label: "Video", icon: PlayCircle },
-  slides: { label: "PPTX / Slides", icon: Presentation },
-  exam: { label: "Bài kiểm tra", icon: FileQuestion },
 };
 
 function resourceExtension(resource: ClassCourseResource): string {
@@ -266,7 +230,7 @@ function resourceToDraft(
     description: resource?.description ?? "",
     type: resource?.type ?? "pdf",
     url: resource?.url ?? "",
-    source: resource?.source ?? (resource?.storageKey ? "upload" : "link"),
+    source: resource?.source ?? (!resource || resource.storageKey ? "upload" : "link"),
     storageKey: resource?.storageKey ?? "",
     fileName: resource?.fileName ?? "",
     contentType: resource?.contentType ?? "",
@@ -277,9 +241,6 @@ function resourceToDraft(
   };
 }
 
-/** Mô tả chép lại tên thì không cần hiện lần nữa. */
-const sameText = (a: string, b: string) => a.trim().replace(/[.\s]+$/, "").toLocaleLowerCase("vi") === b.trim().replace(/[.\s]+$/, "").toLocaleLowerCase("vi");
-
 export default function ClassLearningContent({
   classId,
   teacherMode = false,
@@ -287,6 +248,7 @@ export default function ClassLearningContent({
   courseId,
   management,
   managementBadge = 0,
+  gradebookExtra,
   back,
 }: Props) {
   const { user } = useAuth();
@@ -317,8 +279,6 @@ export default function ClassLearningContent({
   const [activeResourceId, setActiveResourceId] = useState<string | null>(null);
   const [examFilter, setExamFilter] = useState<"all" | ClassExamStatus>("all");
   const [examSort, setExamSort] = useState<"status" | "newest" | "oldest">("status");
-  const [curriculumOpen, setCurriculumOpen] = useState(true);
-  const [mobileListOpen, setMobileListOpen] = useState(false);
   const curriculumScrollRef = useRef<HTMLDivElement>(null);
   const isDesktop = useIsDesktop();
 
@@ -337,7 +297,6 @@ export default function ClassLearningContent({
     setActiveResourceId(resourceId);
     setError(null);
     if (user && courseId) savePlace(user.uid, courseId, { resourceId });
-    setMobileListOpen(false);
     revealViewer();
   }, [courseId, revealViewer, user]);
 
@@ -445,8 +404,7 @@ export default function ClassLearningContent({
     }
   };
 
-  const saveCourse = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const saveCourse = async () => {
     if (!courseDraft?.title.trim()) return;
     setSaving(true);
     setError(null);
@@ -479,8 +437,7 @@ export default function ClassLearningContent({
     }
   };
 
-  const saveResource = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const saveResource = async () => {
     if (!resourceDraft?.title.trim()) return;
     const isExamStep = resourceDraft.type === "exam";
     if (isExamStep ? !resourceDraft.examId : !resourceDraft.url.trim()) return;
@@ -635,8 +592,7 @@ export default function ClassLearningContent({
     }
   };
 
-  const saveLesson = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const saveLesson = async () => {
     if (!lessonDraft?.title.trim()) return;
     setSaving(true);
     setError(null);
@@ -797,7 +753,6 @@ export default function ClassLearningContent({
   };
 
   // Mục đang khóa mà em vừa bấm: hiện trọn lý do thay vì không phản hồi.
-  const [lockedAsk, setLockedAsk] = useState<string | null>(null);
   const selectedCourse = useMemo(
     () => data?.courses.find((course) => course.id === selectedCourseId)
       ?? (courseId ? data?.courses[0] ?? null : null),
@@ -809,6 +764,15 @@ export default function ClassLearningContent({
       : null,
     [activeResourceId, selectedCourse],
   );
+  // Nhớ chương đang mở để trang Hôm nay đưa em học tiếp đúng chỗ.
+  useEffect(() => {
+    if (!user || !selectedCourse || data?.viewerRole !== "student") return;
+    const total = flattenCourseResources(selectedCourse.lessons).length;
+    if (total) rememberCourse(user.uid, {
+      id: selectedCourse.id, title: selectedCourse.title, href: `/student/classes/${classId}/courses/${selectedCourse.id}`, coverImageUrl: selectedCourse.coverImageUrl,
+      lessons: selectedCourse.lessons.length, total, done: (data.progress[selectedCourse.id] ?? []).length,
+    });
+  }, [user, selectedCourse, data, classId]);
   const activeLesson = useMemo(
     () => selectedCourse?.lessons.find((lesson) =>
       lesson.resources.some((resource) => resource.id === activeResourceId),
@@ -995,618 +959,110 @@ export default function ClassLearningContent({
   };
   const shownCourses = isStudentViewer ? [...data.courses].sort((a, b) => rank(a) - rank(b)) : data.courses;
 
-  const coursePanel = (
-<section className="space-y-4" aria-labelledby="course-section-title">
-        {!courseId && <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Tài liệu học tập</p>
-            <h2 id="course-section-title" className="mt-1 text-2xl font-extrabold text-gray-900">Khóa học trong lớp</h2>
-            <p className="mt-1 text-sm text-gray-500">{isStudentViewer ? "Em học chương nào trước cũng được. Tiến độ được lưu tự động." : "Có thể tổ chức theo chương, chủ đề hoặc bất kỳ lộ trình nào phù hợp."}</p>
-          </div>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => setCourseDraft({ title: "", description: "", coverImageUrl: "", coverImageKey: "", published: true })}
-              className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-brand-700"
-            >
-              + Tạo khóa học
-            </button>
+  const studentCourses = shownCourses.map((course) => ({
+    id: course.id, title: course.title, href: `/student/classes/${classId}/courses/${course.id}`, coverImageUrl: course.coverImageUrl,
+    lessons: course.lessonCount ?? course.lessons.length, total: course.resourceCount ?? 0, done: course.completedResourceCount ?? 0,
+  }));
+
+  const editCourse = (course: CourseView) => { setError(null); setCourseDraft({ id: course.id, title: course.title, description: course.description, coverImageUrl: course.coverImageUrl, coverImageKey: course.coverImageKey, published: course.published }); };
+  const createExamHref = `/admin/create-exam?classId=${encodeURIComponent(classId)}`;
+  const formOpen = Boolean(courseDraft || lessonDraft || resourceDraft);
+  const courseForms = canEdit && <>
+    {courseDraft && <CourseForm draft={courseDraft} onChange={setCourseDraft} onSave={() => void saveCourse()} onClose={() => setCourseDraft(null)} saving={saving} error={error} uploading={uploadingCover} onCover={(file) => void uploadCourseCover(file)} />}
+    {lessonDraft && <LessonForm draft={lessonDraft} onChange={setLessonDraft} onSave={() => void saveLesson()} onClose={() => setLessonDraft(null)} saving={saving} error={error} />}
+    {resourceDraft && <ResourceForm draft={resourceDraft} onChange={setResourceDraft} onSave={() => void saveResource()} onClose={() => setResourceDraft(null)} saving={saving} error={error} uploading={uploadingResource} onFile={(file) => void uploadResourceFile(file)} examOptions={data.examOptions ?? []} createExamHref={createExamHref} />}
+  </>;
+
+  if (courseId) {
+    if (!selectedCourse) return <p role="status" className="p-6 text-sm text-gray-600">Đang mở khóa học…</p>;
+    const startResource = (lessonId: string, resource?: ClassCourseResource) => { setError(null); setResourceDraft(resourceToDraft(selectedCourse.id, lessonId, resource)); };
+    return (
+      <>
+        <CourseEditor
+          course={selectedCourse} backHref={`/teacher/classes/${classId}?tab=courses`} active={activeResource} saving={saving} error={formOpen ? null : error}
+          onSelect={selectResource} onEditCourse={() => editCourse(selectedCourse)} onDeleteCourse={() => void deleteCourse(selectedCourse)}
+          onLesson={(lesson) => { setError(null); setLessonDraft({ courseId: selectedCourse.id, lessonId: lesson?.id, title: lesson?.title ?? "", description: lesson?.description ?? "" }); }}
+          onMoveLesson={(lesson, direction) => void lessonAction(selectedCourse.id, lesson, "move_lesson", direction)}
+          onDeleteLesson={(lesson) => void lessonAction(selectedCourse.id, lesson, "delete_lesson")}
+          onResource={startResource}
+          onMoveResource={(lessonId, resourceId, direction) => void resourceAction(selectedCourse.id, lessonId, resourceId, "move_resource", direction)}
+          onDeleteResource={(lessonId, resourceId) => void resourceAction(selectedCourse.id, lessonId, resourceId, "delete_resource")}
+          viewer={!activeResource ? (
+            <p className="grid min-h-64 place-items-center p-8 text-center text-sm text-gray-600 lg:h-full">Nội dung thầy cô thêm vào sẽ xem trước ở đây.</p>
+          ) : activeResource.type === "exam" ? (
+            <div className="flex min-h-64 flex-col items-center justify-center gap-4 bg-white px-5 py-10 text-center lg:h-full">
+              <p className="max-w-sm text-base leading-7 text-gray-700">{activeResource.passScore ? <>Học sinh cần đạt từ <b>{String(activeResource.passScore).replace(".", ",")}</b> điểm để mở mục tiếp theo.</> : "Học sinh nộp bài là mở được mục tiếp theo."}</p>
+              {activeResource.embedUrl && <Link href={activeResource.embedUrl} className="edu-btn inline-flex min-h-11 items-center rounded-xl px-5 text-sm font-semibold text-white">Xem đề</Link>}
+            </div>
+          ) : (
+            <ResourceViewer key={activeResource.id} resource={activeResource} fillViewport contained={isDesktop} />
           )}
-        </div>}
+          discussion={activeLesson && activeResource && <LessonDiscussion key={`${activeLesson.id}:${activeResource.id}`} classId={classId} courseId={selectedCourse.id} lessonId={activeLesson.id} resourceId={activeResource.id} contextLabel={activeResource.title} persistent hideHeader />}
+        />
+        {courseForms}
+      </>
+    );
+  }
 
-        {courseDraft && (
-          <form onSubmit={saveCourse} className="space-y-4 rounded-3xl border-2 border-brand-200 bg-brand-50/50 p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="font-extrabold text-brand-900">{courseDraft.id ? "Chỉnh sửa khóa học" : "Khóa học mới"}</h3>
-              <button type="button" onClick={() => setCourseDraft(null)} className="text-sm font-bold text-gray-500">Đóng</button>
-            </div>
-            <label className="block text-sm font-bold text-gray-700">
-              Tên khóa học
-              <input
-                value={courseDraft.title}
-                onChange={(event) => setCourseDraft({ ...courseDraft, title: event.target.value })}
-                maxLength={120}
-                required
-                placeholder="Ví dụ: Chương 1 – Hàm số"
-                className="mt-1.5 w-full rounded-xl border-2 border-gray-200 bg-white px-4 py-3 font-normal outline-none focus:border-brand-500"
-              />
-            </label>
-            <label className="block text-sm font-bold text-gray-700">
-              Ảnh minh họa khóa học
-              <span className={`mt-1.5 block cursor-pointer rounded-2xl border-2 border-dashed p-4 text-center transition ${uploadingCover ? "border-gray-200 bg-gray-50 text-gray-400" : "border-brand-200 bg-white text-brand-700 hover:border-brand-400"}`}>
-                {uploadingCover ? "Đang tải ảnh lên R2…" : "Tải ảnh từ máy lên Cloudflare R2"}
-                <span className="mt-1 block text-xs font-normal text-gray-500">PNG, JPG hoặc WebP · tối đa 8 MB</span>
-                <input
-                  type="file"
-                  accept=".png,.jpg,.jpeg,.webp"
-                  disabled={uploadingCover}
-                  className="sr-only"
-                  onChange={(event) => {
-                    void uploadCourseCover(event.target.files?.[0] ?? null);
-                    event.target.value = "";
-                  }}
-                />
-              </span>
-              <span className="my-3 flex items-center gap-3 text-xs font-normal text-gray-400 before:h-px before:flex-1 before:bg-gray-200 after:h-px after:flex-1 after:bg-gray-200">hoặc dán liên kết ảnh</span>
-              <input
-                type="url"
-                value={courseDraft.coverImageUrl}
-                onChange={(event) => setCourseDraft({ ...courseDraft, coverImageUrl: event.target.value, coverImageKey: "" })}
-                maxLength={2000}
-                placeholder="https://.../anh-khoa-hoc.jpg"
-                className="mt-1.5 w-full rounded-xl border-2 border-gray-200 bg-white px-4 py-3 font-normal outline-none focus:border-brand-500"
-              />
-              <span className="mt-1.5 block text-xs font-normal text-gray-400">{courseDraft.coverImageKey ? "Ảnh đã được lưu trong bucket lms." : "Dán liên kết ảnh công khai. Để trống, hệ thống dùng ảnh nền mặc định."}</span>
-              {/^https?:\/\//i.test(courseDraft.coverImageUrl) && (
-                <span className="mt-3 block h-36 rounded-2xl bg-brand-100 bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(courseDraft.coverImageUrl)})` }} role="img" aria-label="Xem trước ảnh minh họa" />
-              )}
-            </label>
-            <label className="block text-sm font-bold text-gray-700">
-              Mô tả
-              <textarea
-                value={courseDraft.description}
-                onChange={(event) => setCourseDraft({ ...courseDraft, description: event.target.value })}
-                maxLength={1000}
-                rows={3}
-                className="mt-1.5 w-full resize-none rounded-xl border-2 border-gray-200 bg-white px-4 py-3 font-normal outline-none focus:border-brand-500"
-              />
-            </label>
-            <label className="flex items-center gap-3 text-sm font-semibold text-gray-700">
-              <input
-                type="checkbox"
-                checked={courseDraft.published}
-                onChange={(event) => setCourseDraft({ ...courseDraft, published: event.target.checked })}
-                className="h-4 w-4 accent-brand-600"
-              />
-              Xuất bản để học sinh nhìn thấy
-            </label>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setCourseDraft(null)} className="rounded-xl px-4 py-2.5 text-sm font-bold text-gray-600 hover:bg-white">Hủy</button>
-              <button disabled={saving} className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{saving ? "Đang lưu…" : "Lưu khóa học"}</button>
-            </div>
-          </form>
-        )}
-
-        {!courseId && (data.courses.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-gray-300 bg-white px-6 py-14 text-center">
-            <StateIcon icon="book" />
-            <p className="mt-3 font-bold text-gray-700">Chưa có khóa học nào</p>
-            <p className="mt-1 text-sm text-gray-400">{canEdit ? "Hãy tạo khóa học đầu tiên và thêm tài liệu cho học sinh." : "Giáo viên chưa xuất bản nội dung học tập."}</p>
-          </div>
-        ) : isStudentViewer ? (
-          <StudentCourseList courses={shownCourses.map((course) => ({
-            id: course.id, title: course.title, href: `/student/classes/${classId}/courses/${course.id}`, coverImageUrl: course.coverImageUrl,
-            lessons: course.lessonCount ?? course.lessons.length, total: course.resourceCount ?? 0, done: course.completedResourceCount ?? 0,
-          }))} />
-        ) : (
-          <>
-            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-              {shownCourses.map((course) => {
-                const resourceCount = course.resourceCount ?? flattenCourseResources(course.lessons).length;
-                const courseHref = teacherMode
-                  ? `/teacher/classes/${classId}/courses/${course.id}`
-                  : `/student/classes/${classId}/courses/${course.id}`;
-                return (
-                  <article key={course.id} onPointerMove={trackSpotlight} className={`edu-card group flex flex-col overflow-hidden rounded-3xl ${selectedCourseId === course.id ? "ring-2 ring-brand-300" : ""}`}>
-                    <div className={`relative aspect-[16/9] shrink-0 overflow-hidden bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500`}>
-                      {course.coverImageUrl ? (
-                        <div aria-hidden="true" className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105" style={{ backgroundImage: `url(${JSON.stringify(course.coverImageUrl)})` }} />
-                      ) : (
-                        <>
-                          <div aria-hidden="true" className="edu-dots absolute inset-0 opacity-50 mix-blend-overlay" />
-                          <div aria-hidden="true" className="absolute -left-10 -top-12 h-40 w-40 rounded-full bg-white/15 blur-2xl" />
-                          <BookOpen aria-hidden="true" size={110} strokeWidth={1.1} className="absolute -bottom-4 -right-3 text-white/20 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110" />
-                          <p aria-hidden="true" className="absolute bottom-4 left-5 right-24 line-clamp-2 font-display text-xl font-extrabold leading-tight text-white drop-shadow-sm">{course.title}</p>
-                        </>
-                      )}
-                      {canEdit && (
-                        <span className={`absolute right-3 top-3 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold text-white shadow-sm ring-1 ring-white/30 backdrop-blur-md ${course.published ? "bg-emerald-600/85" : "bg-gray-900/60"}`}>
-                          {course.published ? <CheckCircle2 size={12} aria-hidden="true" /> : <Pencil size={11} aria-hidden="true" />}{course.published ? "Đã xuất bản" : "Bản nháp"}
-                        </span>
-                      )}
-                    </div>
-                    <div className="relative z-[3] flex flex-1 flex-col p-5">
-                      <h3 className="line-clamp-2 font-display text-lg font-bold leading-7 text-gray-900 transition-colors group-hover:text-brand-700">{course.title}</h3>
-                      {course.description && <p className="mt-1.5 line-clamp-2 text-sm leading-6 text-gray-500">{course.description}</p>}
-                      <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold text-gray-600">
-                        <span className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50/70 px-2.5 py-1.5"><ListChecks size={14} aria-hidden="true" className="text-brand-600" />{course.lessonCount ?? course.lessons.length} bài học</span>
-                        <span className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50/70 px-2.5 py-1.5"><FileText size={14} aria-hidden="true" className="text-brand-600" />{resourceCount} tài liệu</span>
-                      </div>
-                      <div className="mt-auto flex items-center gap-2 pt-5">
-                        <Link href={courseHref} className="edu-btn inline-flex min-h-11 flex-1 items-center justify-between gap-2 rounded-xl px-4 text-sm font-semibold text-white">
-                          {canEdit ? "Quản lý nội dung" : "Xem nội dung"}
-                          <ChevronRight size={17} aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-0.5" />
-                        </Link>
-                        {canEdit && (
-                          <button type="button" aria-label={`Sửa thông tin khóa học ${course.title}`} title="Sửa thông tin" onClick={() => setCourseDraft({ id: course.id, title: course.title, description: course.description, coverImageUrl: course.coverImageUrl, coverImageKey: course.coverImageKey, published: course.published })} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-600 transition hover:border-brand-300 hover:text-brand-700">
-                            <Pencil size={16} aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </>
-        ))}
-
-        {selectedCourse && (() => {
-              const resources = flattenCourseResources(selectedCourse.lessons);
-              const completedIds = new Set(data.progress[selectedCourse.id] ?? []);
-              const completedCount = resources.filter((resource) => completedIds.has(resource.id)).length;
-              const progressPercent = resources.length ? Math.round((completedCount / resources.length) * 100) : 0;
-              const activeIndex = resources.findIndex((resource) => resource.id === activeResource?.id);
-              const activeCompleted = activeResource ? completedIds.has(activeResource.id) : false;
-              const prevResource = activeIndex > 0 ? resources[activeIndex - 1] : null;
-              const nextResource = activeIndex >= 0 ? resources[activeIndex + 1] ?? null : null;
-              const nextUnlocked = nextResource !== null && (!isStudentViewer || resourceBlocker(selectedCourse.lessons, nextResource.id, completedIds) === null);
-              const showCurriculumDesktop = !courseId || curriculumOpen;
-              const backHref = teacherMode ? `/teacher/classes/${classId}` : `/student/classes/${classId}`;
-              const ActiveIcon = activeResource ? RESOURCE_META[activeResource.type].icon : FileText;
-              const iconButton = "flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 transition hover:bg-white hover:text-gray-900 disabled:pointer-events-none disabled:opacity-30";
-
-              const curriculum = (
-                <div className="space-y-3">
-                  {canEdit && (
-                    <button type="button" onClick={() => setLessonDraft({ courseId: selectedCourse.id, title: "", description: "" })} className="edu-btn inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-white">
-                      <Plus size={16} aria-hidden="true" />Thêm bài học
-                    </button>
-                  )}
-                  {selectedCourse.lessons.map((lesson, lessonIndex) => {
-                    const lessonDone = lesson.resources.filter((resource) => completedIds.has(resource.id)).length;
-                    const lessonComplete = lesson.resources.length > 0 && lessonDone === lesson.resources.length;
-                    return (
-                      <section key={lesson.id} className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
-                        <div className="flex items-start gap-3 bg-gray-50/80 px-3.5 py-3">
-                          <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-display text-xs font-bold ${lessonComplete ? "bg-emerald-100 text-emerald-700" : "bg-brand-100 text-brand-700"}`}>{lessonComplete ? <Check size={14} aria-hidden="true" /> : lessonIndex + 1}</span>
-                          <div className="min-w-0 flex-1">
-                            <h5 className="text-sm font-bold leading-5 text-gray-900">{lesson.title}</h5>
-                            {lesson.description && <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-gray-500">{lesson.description}</p>}
-                          </div>
-                          {isStudentViewer && lesson.resources.length > 0 && <span className={`shrink-0 rounded-full px-2 py-0.5 font-display text-[11px] font-bold tabular-nums ${lessonComplete ? "bg-emerald-100 text-emerald-700" : "bg-white text-gray-500 ring-1 ring-gray-200"}`}>{lessonDone}/{lesson.resources.length}</span>}
-                        </div>
-                        {canEdit && (
-                          <div className="flex items-center gap-0.5 border-t border-gray-100 bg-gray-50/80 px-2.5 py-1">
-                            <button type="button" aria-label="Đưa bài học lên" title="Đưa lên" disabled={saving || lessonIndex === 0} onClick={() => void lessonAction(selectedCourse.id, lesson, "move_lesson", "up")} className={iconButton}><ArrowUp size={15} aria-hidden="true" /></button>
-                            <button type="button" aria-label="Đưa bài học xuống" title="Đưa xuống" disabled={saving || lessonIndex === selectedCourse.lessons.length - 1} onClick={() => void lessonAction(selectedCourse.id, lesson, "move_lesson", "down")} className={iconButton}><ArrowDown size={15} aria-hidden="true" /></button>
-                            <button type="button" aria-label="Sửa bài học" title="Sửa bài học" onClick={() => setLessonDraft({ courseId: selectedCourse.id, lessonId: lesson.id, title: lesson.title, description: lesson.description ?? "" })} className={iconButton}><Pencil size={14} aria-hidden="true" /></button>
-                            <button type="button" aria-label="Xóa bài học" title="Xóa bài học" onClick={() => void lessonAction(selectedCourse.id, lesson, "delete_lesson")} className={`${iconButton} hover:!text-danger-600`}><Trash2 size={14} aria-hidden="true" /></button>
-                          </div>
-                        )}
-                        <ol className="divide-y divide-gray-100">
-                          {lesson.resources.map((resource, resourceIndex) => {
-                            const globalIndex = resources.findIndex((item) => item.id === resource.id);
-                            const completed = completedIds.has(resource.id);
-                            const before = isStudentViewer ? resourceBlocker(selectedCourse.lessons, resource.id, completedIds) : null;
-                            const locked = Boolean(before);
-                            const askedLocked = locked && lockedAsk === resource.id;
-                            const hint = before?.type === "exam" && before.passScore
-                              ? `Mở khi đạt ${String(before.passScore).replace(".", ",")} điểm: ${before.title}`
-                              : `Học xong “${before?.title ?? ""}” để mở`;
-                            const active = activeResourceId === resource.id;
-                            const Icon = completed ? Check : locked ? Lock : RESOURCE_META[resource.type].icon;
-                            return (
-                              <li key={resource.id} data-resource={resource.id} className={`group relative transition-colors ${active ? "bg-gradient-to-r from-brand-50 to-violet-50/40" : locked ? "" : "hover:bg-gray-50"}`}>
-                                {active && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-1 rounded-r-full bg-gradient-to-b from-indigo-500 to-violet-500" />}
-                                <button
-                                  type="button"
-                                  aria-disabled={locked || undefined}
-                                  aria-current={active ? "step" : undefined}
-                                  title={locked ? hint : undefined}
-                                  onClick={() => { setLockedAsk(locked ? resource.id : null); if (!locked) selectResource(resource.id); }}
-                                  className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 text-left"
-                                >
-                                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${completed ? "bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-sm shadow-emerald-500/30" : locked ? "bg-gray-100 text-gray-400" : active ? "bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-sm shadow-indigo-500/30" : "bg-brand-50 text-brand-600 ring-1 ring-brand-100"}`}><Icon size={15} aria-hidden="true" /></span>
-                                  <span className="min-w-0 flex-1">
-                                    <span className={`line-clamp-2 text-sm leading-5 ${active ? "font-bold text-brand-900" : locked ? "font-medium text-gray-500" : "font-semibold text-gray-800"}`}>{resource.title}</span>
-                                    <span role={askedLocked ? "status" : undefined} className={`mt-0.5 block text-xs ${askedLocked ? "font-semibold text-amber-800" : "truncate text-gray-500"}`}>
-                                      {locked ? hint : `${globalIndex + 1}/${resources.length} · ${RESOURCE_META[resource.type].label}${canEdit ? ` · ${resource.source === "upload" || resource.storageKey ? "R2" : "Liên kết"}` : ""}`}
-                                    </span>
-                                  </span>
-                                </button>
-                                {canEdit && (
-                                  <div className="-mt-1 flex items-center gap-0.5 pb-1.5 pl-[3.6rem] pr-3">
-                                    <button type="button" aria-label="Đưa nội dung lên" title="Đưa lên" disabled={saving || resourceIndex === 0} onClick={() => void resourceAction(selectedCourse.id, lesson.id, resource.id, "move_resource", "up")} className={iconButton}><ArrowUp size={14} aria-hidden="true" /></button>
-                                    <button type="button" aria-label="Đưa nội dung xuống" title="Đưa xuống" disabled={saving || resourceIndex === lesson.resources.length - 1} onClick={() => void resourceAction(selectedCourse.id, lesson.id, resource.id, "move_resource", "down")} className={iconButton}><ArrowDown size={14} aria-hidden="true" /></button>
-                                    <button type="button" aria-label="Sửa nội dung" title="Sửa nội dung" onClick={() => setResourceDraft(resourceToDraft(selectedCourse.id, lesson.id, resource))} className={iconButton}><Pencil size={13} aria-hidden="true" /></button>
-                                    <button type="button" aria-label="Xóa nội dung" title="Xóa nội dung" onClick={() => void resourceAction(selectedCourse.id, lesson.id, resource.id, "delete_resource")} className={`${iconButton} hover:!text-danger-600`}><Trash2 size={13} aria-hidden="true" /></button>
-                                  </div>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ol>
-                        {lesson.resources.length === 0 && <p className="px-4 py-3 text-xs text-gray-400">Bài học chưa có nội dung.</p>}
-                        {canEdit && (
-                          <button type="button" onClick={() => setResourceDraft(resourceToDraft(selectedCourse.id, lesson.id))} className="flex min-h-10 w-full items-center justify-center gap-1.5 border-t border-dashed border-gray-200 text-xs font-semibold text-brand-700 transition hover:bg-brand-50">
-                            <Plus size={14} aria-hidden="true" />Thêm nội dung
-                          </button>
-                        )}
-                      </section>
-                    );
-                  })}
-                  {selectedCourse.lessons.length === 0 && <div className="rounded-2xl border border-dashed border-gray-300 py-10 text-center text-sm text-gray-400">Khóa học chưa có bài học.</div>}
-                </div>
-              );
-
-              return (
-                <>
-                <div className={`${courseId ? "lg:flex lg:h-[calc(100dvh-6.5rem)] lg:min-h-[620px] lg:flex-col" : "mt-8"} space-y-3 lg:space-y-4`}>
-                  <header className="relative shrink-0 overflow-hidden rounded-2xl bg-[linear-gradient(120deg,#1E1B4B_0%,#3730A3_55%,#6D28D9_100%)] px-3 py-2.5 text-white shadow-[var(--shadow-soft)] sm:px-4">
-                    <div aria-hidden="true" className="edu-dots pointer-events-none absolute inset-0 opacity-40 mix-blend-overlay" />
-                    <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-24 h-60 w-60 rounded-full bg-fuchsia-400/25 blur-3xl" />
-                    <div className="relative flex flex-wrap items-center gap-x-5 gap-y-3">
-                      {courseId && (
-                        <Link href={backHref} aria-label="Quay lại lớp học" title="Quay lại lớp học" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15 transition hover:bg-white/20">
-                          <ArrowLeft size={18} aria-hidden="true" />
-                        </Link>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <h3 className="line-clamp-2 font-display text-base font-extrabold leading-6 tracking-tight sm:line-clamp-1 sm:text-lg" title={selectedCourse.title}>{selectedCourse.title}</h3>
-                      </div>
-                      {isStudentViewer && (
-                        <div className="order-last flex w-full items-center gap-3 sm:order-none sm:w-64">
-                          <div className="min-w-0 flex-1">
-                            <div className="mb-1.5 flex justify-between text-xs font-semibold text-indigo-100"><span>{completedCount}/{resources.length} đã học</span><span className="font-display tabular-nums">{progressPercent}%</span></div>
-                            <div className="h-2 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-gradient-to-r from-emerald-300 to-teal-300 shadow-[0_0_12px_rgb(110_231_183/.6)] transition-all duration-700" style={{ width: `${progressPercent}%` }} /></div>
-                          </div>
-                        </div>
-                      )}
-                      {canEdit && (
-                        <div className="ml-auto flex gap-2 sm:ml-0">
-                          <button type="button" onClick={() => setCourseDraft({ id: selectedCourse.id, title: selectedCourse.title, description: selectedCourse.description, coverImageUrl: selectedCourse.coverImageUrl, coverImageKey: selectedCourse.coverImageKey, published: selectedCourse.published })} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white/15 px-3.5 text-sm font-semibold ring-1 ring-white/15 transition hover:bg-white/25"><Pencil size={15} aria-hidden="true" />Sửa khóa học</button>
-                          <button type="button" disabled={saving} onClick={() => void deleteCourse(selectedCourse)} aria-label="Xóa khóa học" title="Xóa khóa học" className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/80 transition hover:bg-rose-500"><Trash2 size={16} aria-hidden="true" /></button>
-                        </div>
-                      )}
-                    </div>
-                  </header>
-
-                  <div className={`gap-4 lg:grid lg:min-h-0 lg:flex-1 ${showCurriculumDesktop ? "lg:grid-cols-[20rem_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
-                    {/* Mobile: danh sách thu gọn để tài liệu luôn ở trên cùng */}
-                    <div className="mb-3 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-[var(--shadow-soft)] lg:hidden">
-                      <button type="button" aria-expanded={mobileListOpen} onClick={() => setMobileListOpen((open) => !open)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600"><ListChecks size={18} aria-hidden="true" /></span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-semibold text-gray-500">Nội dung khóa học · {activeIndex + 1}/{resources.length}</span>
-                          <span className="block truncate text-sm font-bold text-gray-900">{activeResource?.title ?? "Chọn nội dung để học"}</span>
-                        </span>
-                        <ChevronDown size={18} aria-hidden="true" className={`shrink-0 text-gray-400 transition-transform ${mobileListOpen ? "rotate-180" : ""}`} />
-                      </button>
-                      {mobileListOpen && <div className="max-h-[65dvh] overflow-y-auto overscroll-contain border-t border-gray-100 bg-gray-50/60 p-3">{curriculum}</div>}
-                    </div>
-
-                    {showCurriculumDesktop && (
-                      <aside aria-label="Nội dung khóa học" className="hidden min-h-0 flex-col overflow-hidden rounded-3xl border border-gray-200 bg-white/80 shadow-[var(--shadow-soft)] backdrop-blur lg:flex">
-                        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
-                          <h4 className="font-display text-sm font-bold text-gray-900">Nội dung khóa học</h4>
-                          {courseId && <button type="button" onClick={() => setCurriculumOpen(false)} aria-label="Thu gọn danh sách" title="Thu gọn danh sách" className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100"><PanelLeftClose size={16} aria-hidden="true" /></button>}
-                        </div>
-                        <div ref={curriculumScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">{curriculum}</div>
-                      </aside>
-                    )}
-
-                    {activeResource ? (
-                      <section id="course-viewer" aria-label={activeResource.title} className="scroll-mt-20 rounded-3xl border border-gray-200 bg-white shadow-[var(--shadow-soft)] lg:flex lg:min-h-0 lg:flex-col lg:overflow-hidden">
-                        <div className="flex shrink-0 items-center gap-3 px-4 py-2.5 sm:px-5">
-                          {courseId && !curriculumOpen && (
-                            <button type="button" onClick={() => setCurriculumOpen(true)} aria-label="Mở danh sách nội dung" title="Mở danh sách nội dung" className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-600 transition hover:bg-gray-200 lg:flex"><PanelLeftOpen size={17} aria-hidden="true" /></button>
-                          )}
-                          <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-md shadow-indigo-500/25 sm:flex"><ActiveIcon size={18} aria-hidden="true" /></span>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-gray-500">{activeLesson?.title ?? "Nội dung"} · {activeIndex + 1}/{resources.length}</p>
-                            <h4 className="line-clamp-2 font-display text-base font-bold leading-6 text-gray-900 sm:text-lg">{activeResource.title}</h4>
-                          </div>
-                          {activeCompleted && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200"><Check size={13} aria-hidden="true" /><span className="hidden sm:inline">Đã hoàn thành</span></span>}
-                        </div>
-                        {activeResource.description && !sameText(activeResource.description, activeResource.title) && <p className="-mt-1 shrink-0 px-4 pb-3 text-sm leading-6 text-gray-500 sm:px-5">{activeResource.description}</p>}
-
-                        <div className="border-y border-gray-200 bg-gray-100 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
-                          {activeResource.type === "exam" ? (
-                            <div className="flex flex-col items-center justify-center gap-4 bg-white px-5 py-14 text-center">
-                              <StateIcon icon="book" size="sm" />
-                              <div>
-                                <p className="font-display text-lg font-extrabold text-gray-900">Bài kiểm tra trong khóa học</p>
-                                <p className="mt-1 text-sm leading-6 text-gray-600">{activeResource.passScore ? <>Cần đạt từ <b>{String(activeResource.passScore).replace(".", ",")}</b> điểm để mở nội dung tiếp theo.</> : "Nộp bài là mở được nội dung tiếp theo."}</p>
-                                {isStudentViewer && !activeCompleted && <p className="mt-1 text-sm leading-6 text-gray-600">Nộp bài xong, quay lại đây và bấm <b>Kiểm tra kết quả</b>.</p>}
-                              </div>
-                              {activeResource.embedUrl ? (
-                                <Link href={isStudentViewer ? courseExamHref(activeResource.embedUrl, { classId, courseId: selectedCourse.id, resourceId: activeResource.id }) : activeResource.embedUrl} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-white">{isStudentViewer ? "Làm bài kiểm tra" : "Xem đề"}</Link>
-                              ) : (
-                                <p className="text-sm font-semibold text-gray-500">Hoàn thành nội dung trước để mở bài kiểm tra này.</p>
-                              )}
-                            </div>
-                          ) : activeResource.embedUrl ? (
-                            <ResourceViewer key={activeResource.id} resource={activeResource} fillViewport={Boolean(courseId)} contained={isDesktop} onPlayer={heartbeatActive ? reportPlayer : undefined} />
-                          ) : (
-                            <div className="flex h-64 flex-col items-center justify-center gap-3 px-5 text-center text-gray-500"><StateIcon icon="lock" tone="muted" size="sm" /><p className="text-sm font-semibold">Hoàn thành nội dung trước để mở tài liệu này.</p></div>
-                          )}
-                        </div>
-
-                        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex shrink-0 flex-wrap items-center gap-2 rounded-b-3xl border-t border-gray-100 bg-white/95 px-3 py-2.5 backdrop-blur-md sm:px-5 md:bottom-0 lg:static lg:border-t-0">
-                          <button type="button" disabled={!prevResource} onClick={() => prevResource && selectResource(prevResource.id)} aria-label="Nội dung trước" className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 transition hover:border-brand-300 hover:text-brand-700 disabled:opacity-40">
-                            <ChevronLeft size={18} aria-hidden="true" /><span className="hidden sm:inline">Trước</span>
-                          </button>
-                          <span className="flex-1" />
-                          {isStudentViewer && !activeCompleted ? (
-                            (() => {
-                              const isExamStep = activeResource.type === "exam";
-                              const mine = watch?.resourceId === activeResource.id ? watch : null;
-                              const remaining = !isExamStep && !previewAsStudent && mine ? Math.max(0, mine.required - mine.seconds) : 0;
-                              return (
-                                <>
-                                  {remaining > 0 && <span role="status" className="order-first basis-full text-center text-xs font-semibold text-gray-600 sm:order-none sm:basis-auto">{waitingForPlay ? `Bấm phát video để tính giờ, còn ${remaining} giây` : `Xem thêm ${remaining} giây để hoàn thành`}</span>}
-                                  <button type="button" disabled={saving || !activeResource.embedUrl || remaining > 0} onClick={() => void completeResource(selectedCourse, activeResource).then(revealViewer)} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60 sm:px-5">
-                                    {saving ? <Loader2 size={16} aria-hidden="true" className="animate-spin" /> : <CheckCircle2 size={17} aria-hidden="true" />}
-                                    <span>{saving ? "Đang lưu…" : remaining > 0 ? `Còn ${remaining}s` : isExamStep ? "Kiểm tra kết quả" : nextResource ? "Đã học xong, học tiếp" : "Hoàn thành khóa học"}</span>
-                                  </button>
-                                </>
-                              );
-                            })()
-                          ) : nextResource ? (
-                            <button type="button" disabled={!nextUnlocked} onClick={() => selectResource(nextResource.id)} className="edu-btn inline-flex h-11 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50 sm:px-5">
-                              Nội dung tiếp<ChevronRight size={18} aria-hidden="true" />
-                            </button>
-                          ) : isStudentViewer ? (
-                            <span className="inline-flex h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 text-sm font-semibold text-white shadow-md shadow-emerald-500/25"><Trophy size={17} aria-hidden="true" />Đã hoàn thành khóa học</span>
-                          ) : null}
-                        </div>
-                      </section>
-                    ) : (
-                      <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">
-                        <StateIcon icon="book" tone="muted" size="sm" />
-                        {resources.length ? "Chọn một nội dung trong danh sách để bắt đầu." : canEdit ? "Thêm bài học và tài liệu đầu tiên cho khóa học." : "Giáo viên chưa thêm nội dung cho khóa học này."}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                {activeLesson && activeResource && (
-                  <section className="mt-6 overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-[var(--shadow-soft)]" aria-label={`Hỏi đáp về ${activeResource.title}`}>
-                    <div className="flex items-center gap-3 border-b border-gray-100 px-5 py-4 sm:px-6">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 text-white shadow-md shadow-sky-500/25"><MessagesSquare size={18} aria-hidden="true" /></span>
-                      <div className="min-w-0">
-                        <h4 className="font-display text-base font-bold text-gray-900">Hỏi đáp về nội dung này</h4>
-                        <p className="truncate text-xs text-gray-500">Chỗ nào chưa hiểu trong “{activeResource.title}”, hãy hỏi thầy và các bạn.</p>
-                      </div>
-                    </div>
-                    <LessonDiscussion
-                      key={`${activeLesson.id}:${activeResource.id}`}
-                      classId={classId}
-                      courseId={selectedCourse.id}
-                      lessonId={activeLesson.id}
-                      resourceId={activeResource.id}
-                      contextLabel={activeResource.title}
-                      defaultOpen
-                    />
-                  </section>
-                )}
-                </>
-              );
-        })()}
-
-        {lessonDraft && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Biểu mẫu bài học">
-          <form onSubmit={saveLesson} className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-3xl border-2 border-brand-200 bg-white p-5 shadow-2xl">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="font-extrabold text-gray-900">{lessonDraft.lessonId ? "Chỉnh sửa bài học" : "Bài học mới"}</h3>
-              <button type="button" onClick={() => setLessonDraft(null)} className="text-sm font-bold text-gray-500">Đóng</button>
-            </div>
-            <label className="block text-sm font-bold text-gray-700">
-              Tên bài học
-              <input
-                value={lessonDraft.title}
-                onChange={(event) => setLessonDraft({ ...lessonDraft, title: event.target.value })}
-                maxLength={160}
-                required
-                placeholder="Ví dụ: Bài 1 – Sự đồng biến và nghịch biến"
-                className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500"
-              />
-            </label>
-            <label className="block text-sm font-bold text-gray-700">
-              Mô tả bài học
-              <textarea
-                value={lessonDraft.description}
-                onChange={(event) => setLessonDraft({ ...lessonDraft, description: event.target.value })}
-                maxLength={1000}
-                rows={3}
-                placeholder="Mục tiêu, nội dung hoặc hướng dẫn học…"
-                className="mt-1.5 w-full resize-none rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500"
-              />
-            </label>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setLessonDraft(null)} className="rounded-xl px-4 py-2.5 text-sm font-bold text-gray-600">Hủy</button>
-              <button disabled={saving} className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{saving ? "Đang lưu…" : "Lưu bài học"}</button>
-            </div>
-          </form>
-          </div>
-        )}
-
-        {resourceDraft && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Biểu mẫu tài nguyên">
-          <form onSubmit={saveResource} className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-3xl border-2 border-brand-200 bg-white p-5 shadow-2xl">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="font-extrabold text-gray-900">{resourceDraft.resourceId ? "Chỉnh sửa tài nguyên" : "Thêm tài nguyên"}</h3>
-              <button type="button" onClick={() => setResourceDraft(null)} className="text-sm font-bold text-gray-500">Đóng</button>
-            </div>
-            {error && (
-              <div className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-semibold text-danger-700" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-bold text-gray-700">Loại tài nguyên
-                <select value={resourceDraft.type} onChange={(event) => {
-                  const type = event.target.value as ClassResourceType;
-                  setResourceDraft({
-                    ...resourceDraft,
-                    type,
-                    ...(type === "exam" ? { source: "link" as const, url: "", storageKey: "", fileName: "", contentType: "", size: 0 } : {}),
-                    ...(type === "video" ? {
-                      source: "link",
-                      url: resourceDraft.source === "upload" ? "" : resourceDraft.url,
-                      storageKey: "",
-                      fileName: "",
-                      contentType: "",
-                      size: 0,
-                    } : {}),
-                  });
-                }} className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500">
-                  <option value="pdf">PDF / tài liệu</option>
-                  <option value="video">Video</option>
-                  <option value="slides">PPTX / Google Slides</option>
-                  <option value="exam">Bài kiểm tra (đạt điểm sàn mới học tiếp)</option>
-                </select>
-              </label>
-              <label className="text-sm font-bold text-gray-700">Tên tài nguyên
-                <input value={resourceDraft.title} onChange={(event) => setResourceDraft({ ...resourceDraft, title: event.target.value })} maxLength={160} required className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500" />
-              </label>
-            </div>
-            {resourceDraft.type === "exam" ? (
-              <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
-                <label className="text-sm font-bold text-gray-700">Đề của lớp
-                  <select value={resourceDraft.examId} required onChange={(event) => {
-                    const exam = data?.examOptions?.find((item) => item.id === event.target.value);
-                    setResourceDraft({ ...resourceDraft, examId: event.target.value, url: event.target.value ? `/quiz/${event.target.value}` : "", title: resourceDraft.title || exam?.title || "" });
-                  }} className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500">
-                    <option value="">Chọn đề đã giao cho lớp…</option>
-                    {(data?.examOptions ?? []).map((exam) => <option key={exam.id} value={exam.id}>{exam.title}</option>)}
-                  </select>
-                  {(data?.examOptions ?? []).length === 0 && <span className="mt-1.5 block text-xs font-normal text-gray-500">Lớp chưa có đề nào. Tạo đề và giao cho lớp này trước.</span>}
-                </label>
-                <label className="text-sm font-bold text-gray-700">Điểm sàn (thang 10)
-                  <input inputMode="decimal" required value={resourceDraft.passScore} onChange={(event) => setResourceDraft({ ...resourceDraft, passScore: event.target.value })} className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500" />
-                </label>
-              </div>
-            ) : (
-            <>
-            <fieldset>
-              <legend className="text-sm font-bold text-gray-700">Nguồn học liệu</legend>
-              <div className="mt-2 grid gap-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  disabled={resourceDraft.type === "video"}
-                  onClick={() => setResourceDraft({
-                    ...resourceDraft,
-                    source: "upload",
-                    ...(resourceDraft.source !== "upload" ? { url: "", storageKey: "", fileName: "", contentType: "", size: 0 } : {}),
-                  })}
-                  className={`rounded-2xl border-2 p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${resourceDraft.source === "upload" ? "border-brand-500 bg-brand-50 shadow-sm" : "border-gray-200 bg-white hover:border-brand-200"}`}
-                >
-                  <span className="block font-extrabold text-gray-900">⬆ Upload file</span>
-                  <span className="mt-1 block text-xs leading-5 text-gray-500">Lưu PDF, DOCX, PPTX hoặc ảnh trực tiếp trong R2.</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setResourceDraft({
-                    ...resourceDraft,
-                    source: "link",
-                    ...(resourceDraft.source !== "link" ? { url: "" } : {}),
-                    storageKey: "",
-                    fileName: "",
-                    contentType: "",
-                    size: 0,
-                  })}
-                  className={`rounded-2xl border-2 p-4 text-left transition ${resourceDraft.source === "link" ? "border-brand-500 bg-brand-50 shadow-sm" : "border-gray-200 bg-white hover:border-brand-200"}`}
-                >
-                  <span className="block font-extrabold text-gray-900">Dán link / Embed</span>
-                  <span className="mt-1 block text-xs leading-5 text-gray-500">Google Drive, YouTube, Vimeo, Google Slides hoặc URL công khai.</span>
-                </button>
-              </div>
-              {resourceDraft.type === "video" && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">Video chỉ dùng link embed để tránh chiếm dung lượng và băng thông R2.</p>}
-            </fieldset>
-
-            {resourceDraft.source === "upload" && resourceDraft.type !== "video" ? (
-              <label className={`block rounded-2xl border-2 border-dashed p-5 text-center text-sm font-bold transition ${uploadingResource ? "cursor-wait border-gray-200 bg-gray-50 text-gray-400" : "cursor-pointer border-brand-200 bg-brand-50/60 text-brand-700 hover:border-brand-400"}`}>
-                {uploadingResource ? "Đang upload lên Cloudflare R2…" : resourceDraft.storageKey ? "Đổi file đã upload" : "Chọn file để upload lên R2"}
-                <span className="mt-1 block text-xs font-normal text-gray-500">PDF, Word (DOC/DOCX), PowerPoint (PPT/PPTX) hoặc ảnh · tối đa 100 MB · không nhận video</span>
-                {resourceDraft.fileName && <span className="mt-2 block text-xs font-semibold text-success-700">✓ {resourceDraft.fileName} ({Math.max(1, Math.round(resourceDraft.size / 1024))} KB)</span>}
-                <input
-                  type="file"
-                  accept={resourceDraft.type === "slides" ? ".ppt,.pptx,.pdf" : ".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.svg"}
-                  disabled={uploadingResource}
-                  className="sr-only"
-                  onChange={(event) => {
-                    void uploadResourceFile(event.target.files?.[0] ?? null);
-                    event.target.value = "";
-                  }}
-                />
-              </label>
-            ) : (
-              <label className="block text-sm font-bold text-gray-700">Liên kết chia sẻ / embed
-                <input
-                  type="url"
-                  value={resourceDraft.url}
-                  onChange={(event) => setResourceDraft({ ...resourceDraft, url: event.target.value })}
-                  required
-                  placeholder={resourceDraft.type === "video" ? "https://youtube.com/watch?v=... hoặc Vimeo / Google Drive" : "https://drive.google.com/... hoặc liên kết có quyền xem"}
-                  className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500"
-                />
-                <span className="mt-1.5 block text-xs font-normal leading-5 text-gray-400">{resourceDraft.type === "video" ? "Hỗ trợ YouTube, Vimeo và Google Drive. Hệ thống tự chuyển sang URL embed." : "Liên kết phải cho phép người học xem nội dung."}</span>
-              </label>
-            )}
-            <label className="block text-sm font-bold text-gray-700">Thời gian xem tối thiểu (giây)
-              <input inputMode="numeric" value={resourceDraft.minSeconds} onChange={(event) => setResourceDraft({ ...resourceDraft, minSeconds: event.target.value.replace(/\D/g, "") })} placeholder={resourceDraft.type === "video" ? "Để trống: 60 giây" : "Để trống: 30 giây"} className="mt-1.5 w-full rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500" />
-              <span className="mt-1.5 block text-xs font-normal leading-5 text-gray-400">Học sinh phải mở nội dung ít nhất chừng này giây mới bấm hoàn thành được. Đặt 0 để không yêu cầu.</span>
-            </label>
-            </>
-            )}
-            <label className="block text-sm font-bold text-gray-700">Mô tả
-              <textarea value={resourceDraft.description} onChange={(event) => setResourceDraft({ ...resourceDraft, description: event.target.value })} maxLength={1000} rows={2} className="mt-1.5 w-full resize-none rounded-xl border-2 border-gray-200 px-4 py-3 font-normal outline-none focus:border-brand-500" />
-            </label>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setResourceDraft(null)} className="rounded-xl px-4 py-2.5 text-sm font-bold text-gray-600">Hủy</button>
-              <button disabled={saving || (resourceDraft.type === "exam" ? !resourceDraft.examId : !resourceDraft.url.trim() || (resourceDraft.source === "upload" && !resourceDraft.storageKey))} className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Đang lưu…" : "Lưu tài nguyên"}</button>
-            </div>
-          </form>
-          </div>
-        )}
-      </section>
+  const coursePanel = (
+    <section aria-labelledby="course-section-title" className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="course-section-title" className="font-display text-xl font-extrabold text-gray-900">Khóa học</h2>
+        {canEdit && <button type="button" onClick={() => { setError(null); setCourseDraft({ title: "", description: "", coverImageUrl: "", coverImageKey: "", published: true }); }} className="edu-btn inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white"><Plus size={17} aria-hidden="true" />Tạo khóa học</button>}
+      </div>
+      {data.courses.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center">
+          <StateIcon icon="book" />
+          <p className="mt-3 font-semibold text-gray-800">Chưa có khóa học nào</p>
+          <p className="mt-1 text-sm text-gray-600">{canEdit ? "Mỗi chương một khóa học, bên trong là bài học, tài liệu, video và bài kiểm tra." : "Giáo viên chưa đăng nội dung học tập."}</p>
+        </div>
+      ) : isStudentViewer ? (
+        <StudentCourseList courses={studentCourses} />
+      ) : (
+        <ul className="divide-y divide-gray-200 overflow-hidden rounded-2xl border border-gray-200 bg-white">
+          {shownCourses.map((course) => (
+            <li key={course.id} className="flex items-center pr-1.5">
+              <Link href={`/${teacherMode ? "teacher" : "student"}/classes/${classId}/courses/${course.id}`} className="group flex min-w-0 flex-1 items-center gap-3.5 py-3 pl-4 pr-1 hover:bg-gray-50">
+                <span aria-hidden="true" className="relative grid h-12 w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-brand-100 bg-cover bg-center text-brand-700" style={course.coverImageUrl ? { backgroundImage: `url(${JSON.stringify(course.coverImageUrl)})` } : undefined}>{!course.coverImageUrl && <BookOpen size={20} />}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 text-[15px] font-bold leading-6 text-gray-900 group-hover:text-brand-700">{course.title}</span>
+                  <span className="block text-sm text-gray-600">{course.lessonCount ?? course.lessons.length} bài học · {course.resourceCount ?? 0} mục{canEdit && !course.published && <span className="font-semibold text-amber-800"> · Bản nháp</span>}</span>
+                </span>
+              </Link>
+              {canEdit && <ActionMenu label={`Thao tác với ${course.title}`} items={[
+                { label: "Sửa thông tin", icon: Pencil, onSelect: () => editCourse(course) },
+                { label: "Xóa khóa học", icon: Trash2, danger: true, disabled: saving, onSelect: () => void deleteCourse(course) },
+              ]} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      {courseForms}
+    </section>
   );
   const examPanel = (
 <section className="space-y-4" aria-labelledby="exam-section-title">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Được giao cho lớp</p>
-            <h2 id="exam-section-title" className="mt-1 text-2xl font-extrabold text-gray-900">Bài kiểm tra và bài thi</h2>
-          </div>
+          <h2 id="exam-section-title" className="font-display text-xl font-extrabold text-gray-900">Bài thi</h2>
           {/* Ít đề thì nhìn một lượt là thấy hết: học sinh không cần bộ lọc. */}
-          {(!isStudentViewer || data.exams.length >= 6) && <div className="flex flex-wrap gap-2">
-            <select aria-label="Lọc theo trạng thái" value={examFilter} onChange={(event) => setExamFilter(event.target.value as "all" | ClassExamStatus)} className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-brand-500">
+          {data.exams.length >= 6 && <div className="flex flex-wrap gap-2">
+            <select aria-label="Lọc theo trạng thái" value={examFilter} onChange={(event) => setExamFilter(event.target.value as "all" | ClassExamStatus)} className="min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold outline-none focus:border-brand-500">
               <option value="all">Tất cả trạng thái</option>
               <option value="open">Đang mở</option>
               <option value="upcoming">Sắp mở</option>
               <option value="closed">Đã đóng</option>
             </select>
-            <select aria-label="Sắp xếp bài thi" value={examSort} onChange={(event) => setExamSort(event.target.value as "status" | "newest" | "oldest")} className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-brand-500">
+            <select aria-label="Sắp xếp bài thi" value={examSort} onChange={(event) => setExamSort(event.target.value as "status" | "newest" | "oldest")} className="min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold outline-none focus:border-brand-500">
               <option value="status">Theo trạng thái</option>
               <option value="newest">Mới tạo trước</option>
               <option value="oldest">Cũ tạo trước</option>
             </select>
           </div>}
+          {canEdit && <Link href={createExamHref} className="edu-btn inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white"><Plus size={17} aria-hidden="true" />Tạo đề cho lớp</Link>}
         </div>
 
         {visibleExams.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-gray-300 bg-white py-12 text-center text-sm text-gray-400">Không có bài kiểm tra trong bộ lọc này.</div>
+          <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-600">{data.exams.length > 0 ? "Không có bài thi nào trong bộ lọc này." : canEdit ? <>Lớp chưa có bài thi. Đề đã có sẵn thì vào <Link href="/admin/exam-list" className="font-semibold text-brand-700 underline">Đề của tôi</Link>, bấm Sửa rồi chọn lớp ở mục Ai được làm bài.</> : "Chưa có bài thi nào."}</div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {visibleExams.map((exam) => {
@@ -1624,43 +1080,36 @@ export default function ClassLearningContent({
       </section>
   );
 
+  const retryAssignments = () => setAssignmentsVersion((value) => value + 1);
+  const announcements = <ClassActivityHub classId={classId} teacherMode={teacherMode} section="announcements" />;
+  const overviewTab = { id: "overview", label: "Tổng quan", icon: LayoutDashboard };
+  const courseTab = { id: "courses", label: "Khóa học", icon: BookOpen, content: coursePanel };
+  const examTab = { id: "exams", label: "Bài thi", icon: FileQuestion, badge: isStudentViewer ? pendingExams : 0, content: examPanel };
+  const assignmentTab = { id: "assignments", label: "Bài tập", icon: ClipboardList, badge: isStudentViewer ? pendingAssignments : canEdit ? (assignments ?? []).reduce((sum, item) => sum + ungraded(item), 0) : 0, content: <ClassActivityHub classId={classId} teacherMode={teacherMode} section="assignments" onSubmitted={retryAssignments} /> };
+  const rankingTab = { id: "rankings", label: "Xếp hạng", icon: Trophy, content: <ClassLeaderboard classId={classId} /> };
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-4 sm:space-y-5">
       {showClassHeader && (
-        <ClassHero name={data.class.name} subtitle={`Giáo viên: ${data.class.teacherName || "—"}`} description={data.class.description} back={back}>
-          {isStudentViewer && pendingExams + pendingAssignments > 0
-            ? <HeroChip tone="warn">{pendingExams + pendingAssignments} việc cần làm</HeroChip>
-            : isStudentViewer && assignments && !assignmentsFailed && <HeroChip>Đã làm hết bài được giao</HeroChip>}
+        <ClassHero seed={classId} name={data.class.name} subtitle={`Giáo viên: ${data.class.teacherName || "—"}`} description={data.class.description} back={back}>
           {!isStudentViewer && <><HeroChip>{data.courses.length} khóa học</HeroChip><HeroChip>{data.exams.length} bài thi</HeroChip></>}
         </ClassHero>
       )}
 
-      {error && (
+      {error && !formOpen && (
         <div className="rounded-2xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">{error}</div>
       )}
 
-      {courseId ? coursePanel : <ClassTabs label="Nội dung lớp học" tabs={[
-        {
-          id: "overview", label: "Tổng quan", icon: LayoutDashboard,
-          content: <ClassOverview
-            exams={data.exams}
-            assignments={assignments}
-            assignmentsFailed={assignmentsFailed}
-            onRetryAssignments={() => setAssignmentsVersion((value) => value + 1)}
-            courses={overviewCourses}
-            isStudent={isStudentViewer}
-            classId={classId}
-            announcements={<ClassActivityHub classId={classId} teacherMode={teacherMode} section="announcements" />}
-          />,
-        },
-        { id: "courses", label: "Khóa học", icon: BookOpen, content: coursePanel },
-        { id: "exams", label: "Bài thi", icon: FileQuestion, badge: isStudentViewer ? pendingExams : 0, content: examPanel },
-        { id: "assignments", label: "Bài tập", icon: ClipboardList, badge: isStudentViewer ? pendingAssignments : 0, content: <ClassActivityHub classId={classId} teacherMode={teacherMode} section="assignments" onSubmitted={() => setAssignmentsVersion((value) => value + 1)} /> },
-        { id: "rankings", label: "Xếp hạng", icon: Trophy, content: <ClassLeaderboard classId={classId} /> },
-        ...(teacherMode ? [{ id: "gradebook", label: "Sổ điểm", icon: ListChecks, content: <ClassGradebook classId={classId} /> }] : []),
+      <ClassTabs label="Nội dung lớp học" tabs={canEdit ? [
+        { ...overviewTab, content: <TeacherOverview classId={classId} exams={data.exams} assignments={assignments} assignmentsFailed={assignmentsFailed} onRetryAssignments={retryAssignments} courses={overviewCourses} pendingMembers={managementBadge} announcements={announcements} /> },
+        assignmentTab, examTab, courseTab,
         ...(management ? [{ id: "students", label: "Học sinh", icon: Users, badge: managementBadge, content: management }] : []),
-      ]} />}
-
+        { id: "gradebook", label: "Sổ điểm", icon: ListChecks, content: <div className="space-y-5"><ClassGradebook classId={classId} />{gradebookExtra}</div> },
+        rankingTab,
+      ] : [
+        { ...overviewTab, content: <ClassOverview classId={classId} exams={data.exams} assignments={assignments} assignmentsFailed={assignmentsFailed} onRetryAssignments={retryAssignments} courses={studentCourses} announcements={announcements} /> },
+        courseTab, examTab, assignmentTab, rankingTab,
+      ]} />
     </div>
   );
 }
