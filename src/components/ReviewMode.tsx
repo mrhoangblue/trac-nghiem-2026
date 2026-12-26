@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import "katex/dist/katex.min.css";
-import { Award, BookOpenCheck, Check, ChevronDown, History, Home, Lightbulb, Minus, RotateCcw, Target, TrendingUp, X } from "lucide-react";
+import { BookOpenCheck, Check, ChevronDown, History, Home, Minus, RotateCcw, X } from "lucide-react";
 import { ParsedQuestion } from "@/utils/latexParser";
 import { processLatexText } from "@/utils/textProcessor";
 import ExplanationRenderer from "@/components/ExplanationRenderer";
 import TikzRenderer from "@/components/TikzRenderer";
+import MathCover from "@/components/MathCover";
+import { COVER_TONES, coverOf } from "@/utils/mathCover";
 import { ScoreResult, formatP2Answers } from "@/utils/examTypes";
 import { questionStatus, reviewAdvice, type QuestionStatus } from "@/utils/reviewStatus";
 import { SECTION_META } from "@/components/QuizClient";
@@ -47,23 +49,23 @@ type Filter = "all" | "wrong" | "blank" | "right";
 const formatPoints = (value: number) => String(Math.round(value * 100) / 100).replace(".", ",");
 
 const STATUS_STYLE: Record<QuestionStatus, { border: string; bar: string; chip: string; map: string; label: string }> = {
-  right: { border: "border-emerald-200", bar: "bg-gradient-to-b from-emerald-400 to-teal-500", chip: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200", map: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100", label: "đúng" },
-  partial: { border: "border-amber-200", bar: "bg-gradient-to-b from-amber-400 to-orange-500", chip: "bg-amber-50 text-amber-800 ring-1 ring-amber-200", map: "bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100", label: "đúng một phần" },
-  wrong: { border: "border-rose-200", bar: "bg-gradient-to-b from-rose-400 to-pink-500", chip: "bg-rose-50 text-rose-700 ring-1 ring-rose-200", map: "bg-rose-50 text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100", label: "sai" },
-  blank: { border: "border-gray-200", bar: "bg-gradient-to-b from-gray-300 to-gray-400", chip: "bg-gray-100 text-gray-700 ring-1 ring-gray-300", map: "border border-dashed border-gray-400 bg-white text-gray-700 hover:bg-gray-50", label: "bỏ trống" },
-  pending: { border: "border-gray-200", bar: "bg-gradient-to-b from-gray-300 to-gray-400", chip: "bg-gray-100 text-gray-600 ring-1 ring-gray-200", map: "bg-gray-100 text-gray-600 ring-1 ring-gray-200 hover:bg-gray-200", label: "chờ chấm" },
+  right: { border: "border-emerald-200", bar: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200", map: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100", label: "đúng" },
+  partial: { border: "border-amber-200", bar: "bg-amber-500", chip: "bg-amber-50 text-amber-800 ring-1 ring-amber-200", map: "bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100", label: "đúng một phần" },
+  wrong: { border: "border-rose-200", bar: "bg-rose-500", chip: "bg-rose-50 text-rose-700 ring-1 ring-rose-200", map: "bg-rose-50 text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100", label: "sai" },
+  blank: { border: "border-gray-200", bar: "bg-gray-300", chip: "bg-gray-100 text-gray-700 ring-1 ring-gray-300", map: "border border-dashed border-gray-400 bg-white text-gray-700 hover:bg-gray-50", label: "bỏ trống" },
+  pending: { border: "border-gray-200", bar: "bg-gray-300", chip: "bg-gray-100 text-gray-600 ring-1 ring-gray-200", map: "bg-gray-100 text-gray-600 ring-1 ring-gray-200 hover:bg-gray-200", label: "chờ chấm" },
 };
 
 // ── Score tiers ───────────────────────────────────────────────────────────────
 
 function tierFor(total: number) {
-  if (total >= 8) return { label: "Xuất sắc!", message: "Em đã nắm rất chắc kiến thức. Giữ vững phong độ nhé!", gradient: "from-emerald-500 via-teal-500 to-cyan-500", ring: "#34D399", Icon: Award };
-  if (total >= 6.5) return { label: "Làm tốt lắm!", message: "Kết quả khá tốt. Xem lại vài câu sai để bứt phá lên điểm cao hơn.", gradient: "from-indigo-600 via-violet-600 to-fuchsia-500", ring: "#A5B4FC", Icon: TrendingUp };
-  if (total >= 5) return { label: "Đã đạt yêu cầu", message: "Em đang đi đúng hướng. Đọc kỹ lời giải các câu sai để củng cố thêm.", gradient: "from-amber-500 via-orange-500 to-rose-500", ring: "#FDE68A", Icon: Target };
-  return { label: "Mình ôn thêm nhé", message: "Xem lời giải các câu sai rồi làm lại, lần sau em sẽ khá hơn.", gradient: "from-sky-600 via-indigo-600 to-violet-600", ring: "#BAE6FD", Icon: Lightbulb };
+  if (total >= 8) return { label: "Xuất sắc!", message: "Em đã nắm rất chắc kiến thức. Giữ vững phong độ nhé!" };
+  if (total >= 6.5) return { label: "Làm tốt lắm!", message: "Kết quả khá tốt. Xem lại vài câu sai để bứt phá lên điểm cao hơn." };
+  if (total >= 5) return { label: "Đã đạt yêu cầu", message: "Em đang đi đúng hướng. Đọc kỹ lời giải các câu sai để củng cố thêm." };
+  return { label: "Mình ôn thêm nhé", message: "Xem lời giải các câu sai rồi làm lại, lần sau em sẽ khá hơn." };
 }
 
-// ── Animated score ring ───────────────────────────────────────────────────────
+// ── Animated score ───────────────────────────────────────────────────────
 
 function useCountUp(target: number, durationMs = 1200) {
   const [value, setValue] = useState(0);
@@ -85,22 +87,18 @@ function useCountUp(target: number, durationMs = 1200) {
   return value;
 }
 
-function ScoreRing({ total, max, color }: { total: number; max: number; color: string }) {
+/** Điểm chạy dọc đồ thị của đề: chấm vàng dừng ở đúng tỉ lệ điểm đạt được. */
+function ScoreHero({ seed, total, max, celebrate, children }: { seed: string; total: number; max: number; celebrate: boolean; children: React.ReactNode }) {
   const shown = useCountUp(total);
-  const radius = 52;
-  const circumference = 2 * Math.PI * radius;
-  const ratio = Math.max(0, Math.min(1, shown / max));
   return (
-    <div className="relative h-44 w-44 shrink-0 sm:h-52 sm:w-52">
-      <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
-        <circle cx="60" cy="60" r={radius} fill="none" stroke="rgb(255 255 255 / .18)" strokeWidth="10" />
-        <circle cx="60" cy="60" r={radius} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - ratio)} />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <p className="font-display text-5xl font-extrabold leading-[1.2] tabular-nums sm:text-6xl sm:leading-[1.2]">{formatPoints(Math.round(shown * 100) / 100)}</p>
-        <p className="text-sm font-semibold text-white/75">trên {formatPoints(max)} điểm</p>
+    <section aria-label="Kết quả bài làm" className="result-pop relative overflow-hidden rounded-3xl text-white shadow-[var(--shadow-soft)] sm:grid sm:grid-cols-[1fr_minmax(0,38%)]" style={{ backgroundColor: COVER_TONES[coverOf(seed).tone].bg }}>
+      <div className="relative h-24 overflow-hidden sm:order-2 sm:h-auto"><MathCover seed={seed} progress={max > 0 ? shown / max : 0} /></div>
+      <div className="p-5 pt-3 sm:p-8">
+        <p className="flex items-baseline gap-2 font-display font-extrabold tabular-nums"><span className="text-6xl leading-none sm:text-7xl sm:leading-none">{formatPoints(shown)}</span><span className="text-lg text-white/85">/ {formatPoints(max)} điểm</span></p>
+        {children}
       </div>
-    </div>
+      {celebrate && <Confetti />}
+    </section>
   );
 }
 
@@ -153,45 +151,35 @@ export default function ReviewMode({
 
   const p2Max = scoreResult.part2?.details?.length ?? 0;
   const sections = [
-    { key: "multiple_choice", label: "Phần I · Trắc nghiệm", score: scoreResult.p1, ratio: scoreResult.part1?.total ? scoreResult.part1.correct / scoreResult.part1.total : null, detail: scoreResult.part1 ? `${scoreResult.part1.correct}/${scoreResult.part1.total} câu đúng` : "", bar: "from-sky-400 to-indigo-500" },
-    { key: "true_false", label: "Phần II · Đúng/Sai", score: scoreResult.p2, ratio: p2Max ? scoreResult.part2.details.reduce((sum, d) => sum + (d.maxMatch ? d.match / d.maxMatch : 0), 0) / p2Max : null, detail: scoreResult.part2?.details?.map((d) => formatP2Answers(d.match, d.maxMatch)).join(" · ") ?? "", bar: "from-violet-500 to-fuchsia-500" },
-    { key: "short_answer", label: "Phần III · Trả lời ngắn", score: scoreResult.p3, ratio: scoreResult.part3?.total ? scoreResult.part3.correct / scoreResult.part3.total : null, detail: scoreResult.part3 ? `${scoreResult.part3.correct}/${scoreResult.part3.total} câu đúng` : "", bar: "from-emerald-400 to-teal-500" },
-    ...(essay ? [{ key: "essay", label: "Phần IV · Tự luận", score: essay.graded === false ? 0 : scoreResult.p4 ?? 0, ratio: essay.graded !== false && essay.total > 0 ? (scoreResult.p4 ?? 0) / essay.total : null, detail: essay.graded === false ? "Chưa chấm xong" : "", bar: "from-fuchsia-400 to-violet-500" }] : []),
+    { key: "multiple_choice", label: "Phần I · Trắc nghiệm", score: scoreResult.p1, ratio: scoreResult.part1?.total ? scoreResult.part1.correct / scoreResult.part1.total : null, detail: scoreResult.part1 ? `${scoreResult.part1.correct}/${scoreResult.part1.total} câu đúng` : "", bar: "bg-blue-700" },
+    { key: "true_false", label: "Phần II · Đúng/Sai", score: scoreResult.p2, ratio: p2Max ? scoreResult.part2.details.reduce((sum, d) => sum + (d.maxMatch ? d.match / d.maxMatch : 0), 0) / p2Max : null, detail: scoreResult.part2?.details?.map((d) => formatP2Answers(d.match, d.maxMatch)).join(" · ") ?? "", bar: "bg-orange-700" },
+    { key: "short_answer", label: "Phần III · Trả lời ngắn", score: scoreResult.p3, ratio: scoreResult.part3?.total ? scoreResult.part3.correct / scoreResult.part3.total : null, detail: scoreResult.part3 ? `${scoreResult.part3.correct}/${scoreResult.part3.total} câu đúng` : "", bar: "bg-teal-700" },
+    ...(essay ? [{ key: "essay", label: "Phần IV · Tự luận", score: essay.graded === false ? 0 : scoreResult.p4 ?? 0, ratio: essay.graded !== false && essay.total > 0 ? (scoreResult.p4 ?? 0) / essay.total : null, detail: essay.graded === false ? "Chưa chấm xong" : "", bar: "bg-violet-700" }] : []),
   ].filter((s) => questions.some((q) => q.type === s.key));
   const advice = reviewAdvice(sections, blankCount, questions.length);
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:py-10">
       {/* ── Score hero ─────────────────────────────────────────────────────── */}
-      <section className={`result-pop relative overflow-hidden rounded-[2rem] bg-gradient-to-br ${tier.gradient} p-6 text-white shadow-[var(--shadow-lift)] sm:p-9`}>
-        <div aria-hidden="true" className="edu-dots absolute inset-0 opacity-50 mix-blend-overlay" />
-        <div aria-hidden="true" className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/15 blur-3xl" />
-        {!standalone && scoreResult.total / maxScore >= 0.8 && <Confetti />}
-        <div className="relative flex flex-col items-center gap-6 text-center sm:flex-row sm:text-left">
-          <ScoreRing total={scoreResult.total} max={maxScore} color={tier.ring} />
-          <div className="min-w-0 flex-1">
-            <p className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold ring-1 ring-white/25 backdrop-blur">
-              <tier.Icon size={14} aria-hidden="true" />Kết quả bài làm
-            </p>
-            <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">{tier.label}</h1>
-            <p className="mt-2 max-w-md text-sm leading-6 text-white/85 sm:text-base">{tier.message}</p>
-            <p className="mt-3 line-clamp-2 text-sm font-medium text-white/70">{title}</p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2.5 sm:justify-start">
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><Check size={16} aria-hidden="true" />{rightCount} câu đúng hoàn toàn</span>
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><X size={16} aria-hidden="true" />{wrongCount} câu sai</span>
-              {blankCount > 0 && <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><Minus size={16} aria-hidden="true" />{blankCount} câu bỏ trống</span>}
-              {pendingCount > 0 && <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><Minus size={16} aria-hidden="true" />{pendingCount} câu tự luận chờ chấm</span>}
-            </div>
-            {(wrongCount > 0 || retakeHref) && (
-              <div className="mt-5 flex flex-wrap justify-center gap-2.5 sm:justify-start">
-                {wrongCount > 0 && <button type="button" onClick={showWrong} className="inline-flex min-h-12 items-center rounded-xl bg-white px-5 text-sm font-bold text-indigo-900 hover:bg-indigo-50">Xem {wrongCount} câu sai</button>}
-                {/* Tải hẳn trang: vừa nộp xong thì địa chỉ không đổi, chuyển trang kiểu Link sẽ đứng yên. */}
-                {retakeHref && <a href={retakeHref} className="inline-flex min-h-12 items-center gap-2 rounded-xl border-2 border-white/70 px-5 text-sm font-bold text-white hover:bg-white/15"><RotateCcw size={17} aria-hidden="true" />Làm lại đề</a>}
-              </div>
-            )}
+      <ScoreHero seed={title} total={scoreResult.total} max={maxScore} celebrate={!standalone && scoreResult.total / maxScore >= 0.8}>
+        <h1 className="mt-4 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">{tier.label}</h1>
+        <p className="mt-1 line-clamp-2 text-sm font-semibold text-white/85">{title}</p>
+        {/* Không có câu sai thì lời nhắc "xem câu sai" không đúng; phần gợi ý bên dưới đã nói về câu bỏ trống. */}
+        {(wrongCount > 0 || rightCount === questions.length) && <p className="mt-2 max-w-md text-[15px] leading-6 text-white/90">{tier.message}</p>}
+        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[15px] font-semibold">
+          <span className="inline-flex items-center gap-1.5"><Check size={16} aria-hidden="true" />{rightCount} câu đúng</span>
+          <span className="inline-flex items-center gap-1.5"><X size={16} aria-hidden="true" />{wrongCount} câu sai</span>
+          {blankCount > 0 && <span className="inline-flex items-center gap-1.5"><Minus size={16} aria-hidden="true" />{blankCount} câu bỏ trống</span>}
+          {pendingCount > 0 && <span className="inline-flex items-center gap-1.5"><Minus size={16} aria-hidden="true" />{pendingCount} câu tự luận chờ chấm</span>}
+        </p>
+        {(wrongCount > 0 || retakeHref) && (
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            {wrongCount > 0 && <button type="button" onClick={showWrong} className="inline-flex min-h-12 items-center rounded-xl bg-white px-5 text-sm font-bold text-gray-900 hover:bg-gray-100">Xem {wrongCount} câu sai</button>}
+            {/* Tải hẳn trang: vừa nộp xong thì địa chỉ không đổi, chuyển trang kiểu Link sẽ đứng yên. */}
+            {retakeHref && <a href={retakeHref} className="inline-flex min-h-12 items-center gap-2 rounded-xl border-2 border-white/70 px-5 text-sm font-bold text-white hover:bg-white/15"><RotateCcw size={17} aria-hidden="true" />Làm lại đề</a>}
           </div>
-        </div>
-      </section>
+        )}
+      </ScoreHero>
 
       {(advice.good || advice.next) && (
         <section aria-label="Gợi ý cho em" className="mt-6 rounded-3xl border border-indigo-200 bg-indigo-50 px-5 py-4 text-base leading-7 text-indigo-950">
@@ -209,7 +197,7 @@ export default function ReviewMode({
             <p className="mt-1 font-display text-3xl font-extrabold text-gray-900">{formatPoints(s.score)}<span className="ml-1 text-base font-semibold text-gray-500">{s.key === "essay" && essay ? `/ ${formatPoints(essay.total)} điểm` : "điểm"}</span></p>
             {s.ratio !== null && (
               <div className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100">
-                <div className={`h-full rounded-full bg-gradient-to-r ${s.bar}`} style={{ width: `${Math.round(Math.min(1, s.ratio) * 100)}%` }} />
+                <div className={`h-full rounded-full ${s.bar}`} style={{ width: `${Math.round(Math.min(1, s.ratio) * 100)}%` }} />
               </div>
             )}
             {s.detail && <p className="mt-2 text-xs leading-5 text-gray-500">{s.detail}</p>}
@@ -261,7 +249,7 @@ export default function ReviewMode({
             <div key={q.id} id={`review-q-${idx + 1}`} className="scroll-mt-20 lg:scroll-mt-48">
               {isFirstOfSection && sectionMeta && (
                 <div className="mb-4 mt-8 flex items-center gap-3 first:mt-0">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 font-display text-sm font-extrabold text-white shadow-md shadow-indigo-500/25">{sectionMeta.roman}</span>
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-700 font-display text-sm font-extrabold text-white">{sectionMeta.roman}</span>
                   <div>
                     <p className="text-sm font-bold text-gray-900">{sectionMeta.label}</p>
                   </div>
@@ -372,7 +360,7 @@ export default function ReviewMode({
 
                 {/* Explanation: opened by default on wrong answers */}
                 {hasExplanation && (
-                  <details open={!isCorrect} className="group rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 to-violet-50/40">
+                  <details open={!isCorrect} className="group rounded-2xl border border-indigo-100 bg-indigo-50/60">
                     <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 text-sm font-semibold text-indigo-700 [&::-webkit-details-marker]:hidden">
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-indigo-600 shadow-sm"><BookOpenCheck size={15} aria-hidden="true" /></span>
                       Lời giải chi tiết
