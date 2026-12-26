@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
+import { examStatus } from "@/lib/examAccess";
+import { loadStudentResults } from "@/lib/examResults";
+import { canRetake } from "@/utils/examCatalog";
 import { isClassOnly } from "@/utils/examAudience";
 import { partCountsFromDoc } from "@/utils/examStructure";
 
@@ -9,7 +12,10 @@ export async function GET(request: NextRequest) {
   try {
     const user = await verifyAuth(request);
     if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
-    const snapshot = await adminDb.collection("exams").select("title", "description", "questionCount", "gradeLevel", "examType", "coverImageUrl", "duration", "requiresPassword", "targetType", "targetClassIds", "part1Count", "part2Count", "part3Count", "part4Count", "moderation").get();
+    const [snapshot, results] = await Promise.all([adminDb.collection("exams").select("title", "description", "questionCount", "gradeLevel", "examType", "coverImageUrl", "duration", "requiresPassword", "targetType", "targetClassIds", "part1Count", "part2Count", "part3Count", "part4Count", "moderation", "startTime", "endTime", "maxRetries").get(),
+      // Không có kết quả cũ thì kho đề vẫn phải mở được.
+      loadStudentResults(user.uid, user.email ?? "").catch((error) => { console.error("Catalog results failed:", error); return null; }),
+    ]);
     // The public catalog only lists public exams. Class-only exams are reached
     // from the class page, for students and teachers alike.
     const visible = snapshot.docs.filter((item) => {
@@ -24,7 +30,11 @@ export async function GET(request: NextRequest) {
         const legacy = (await item.ref.get()).data();
         questionCount = Array.isArray(legacy?.questions) ? legacy.questions.length : 0;
       }
+      const result = results?.get(item.id);
       return {
+        status: examStatus(data.startTime, data.endTime),
+        submissionId: result?.latestSubmissionId || null, total: result?.latestTotal ?? null,
+        canRetake: Boolean(result) && canRetake(examStatus(data.startTime, data.endTime), Number(data.maxRetries ?? 1), result?.attempts ?? 0),
         id: item.id, title: String(data.title ?? "Bài thi không có tên"),
         description: String(data.description ?? ""), questionCount,
         gradeLevel: data.gradeLevel ?? null, examType: data.examType ?? null,

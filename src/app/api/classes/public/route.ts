@@ -27,7 +27,9 @@ export async function GET(request: NextRequest) {
     if (classId) {
       const snapshot = await adminDb.collection("classes").doc(classId).get();
       if (!snapshot.exists) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
-      return NextResponse.json({ class: summarize(snapshot.id, snapshot.data() ?? {}) }, { headers: { "Cache-Control": "private, no-store" } });
+      const data = snapshot.data() ?? {};
+      const isMember = Array.isArray(data.studentIds) && data.studentIds.includes(authUser.uid);
+      return NextResponse.json({ class: { ...summarize(snapshot.id, data), isMember } }, { headers: { "Cache-Control": "private, no-store" } });
     }
     if (teacherId) {
       const snapshot = await adminDb.collection("classes").where("teacherId", "==", teacherId).where("isActive", "==", true).get();

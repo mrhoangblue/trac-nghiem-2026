@@ -319,7 +319,7 @@ function AccountForm() {
         <div className="min-w-0">
           {tab === "profile" && (
             <form onSubmit={saveProfile}>
-              <Panel title="Thông tin cá nhân" description={isTeacher ? "Học sinh tìm giáo viên theo họ tên hoặc số điện thoại này." : "Giáo viên nhận ra bạn qua họ tên, trường và lớp."}>
+              <Panel title="Thông tin cá nhân" description={isTeacher ? "Học sinh tìm giáo viên theo họ tên hoặc số điện thoại này." : "Giáo viên nhận ra em qua họ tên, trường và lớp."}>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Họ và tên" htmlFor="account-name" className="sm:col-span-2">
                     <input id="account-name" required maxLength={120} value={profile.fullName} onChange={(event) => setProfile({ ...profile, fullName: event.target.value })} className={`${inputClass} h-11`} autoComplete="name" />
@@ -360,7 +360,7 @@ function AccountForm() {
 
           {tab === "study" && (
             <form onSubmit={saveSettings}>
-              <Panel title={isTeacher ? "Hiển thị đề" : "Học tập"} description="Áp dụng trên mọi thiết bị bạn đăng nhập.">
+              <Panel title={isTeacher ? "Hiển thị đề" : "Học tập"} description="Áp dụng trên mọi thiết bị đã đăng nhập.">
                 <div className="space-y-7">
                   <div>
                     <SubHeading>Cỡ chữ nội dung đề</SubHeading>
@@ -376,7 +376,7 @@ function AccountForm() {
                       })}
                     </div>
                     <div className="mt-3 rounded-2xl border border-dashed border-gray-200 bg-gray-50/70 p-4">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Xem trước</p>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Xem trước</p>
                       <p className="exam-reading mt-1 text-gray-900" style={{ ["--exam-scale" as string]: EXAM_FONT_SCALE[settings.examFontScale] }}>
                         Câu 1. Cho hàm số y = x³ − 3x + 2. Hàm số đạt cực đại tại điểm nào?
                       </p>
@@ -443,7 +443,7 @@ function AccountForm() {
           )}
 
           {tab === "security" && (
-            <Panel title="Đăng nhập và bảo mật" description="Tài khoản đăng nhập bằng Google, website không lưu mật khẩu của bạn.">
+            <Panel title="Đăng nhập và bảo mật" description="Tài khoản đăng nhập bằng Google, website không lưu mật khẩu.">
               <dl className="grid gap-3 sm:grid-cols-3">
                 {[
                   { icon: Mail, label: "Tài khoản Google", value: user.email ?? "—" },
@@ -458,7 +458,7 @@ function AccountForm() {
               </dl>
               <div className="mt-6 rounded-2xl border border-gray-200 p-4">
                 <h3 className="font-semibold text-gray-900">Đăng xuất khỏi mọi thiết bị</h3>
-                <p className="mt-1 text-sm text-gray-500">Dùng khi bạn từng đăng nhập trên máy dùng chung hoặc làm mất điện thoại. Các thiết bị khác bị đăng xuất trong vòng 1 giờ.</p>
+                <p className="mt-1 text-sm text-gray-500">Dùng khi từng đăng nhập trên máy dùng chung hoặc làm mất điện thoại. Các thiết bị khác bị đăng xuất trong vòng 1 giờ.</p>
                 {revokeMessage && <p role="status" className={`mt-3 text-sm font-semibold ${revokeMessage.ok ? "text-emerald-700" : "text-rose-700"}`}>{revokeMessage.text}</p>}
                 <div className="mt-4 flex flex-wrap gap-2">
                   {confirmRevoke ? (

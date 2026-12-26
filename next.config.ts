@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { GRADE_PAGES } from "./src/lib/seo";
 
 // Header bảo mật áp cho mọi trang. CSP chỉ khai báo các chỉ thị không ảnh hưởng tới
 // script/style (KaTeX, TikZ, Firebase Auth popup) nên không làm vỡ trang hiện có;
@@ -13,6 +14,10 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Liên kết cũ lọc theo khối (/?grade=Lớp 12) → trang riêng của khối.
+  async redirects() {
+    return GRADE_PAGES.map(({ slug, grade }) => ({ source: "/", has: [{ type: "query" as const, key: "grade", value: grade }], destination: `/de-thi/${slug}`, permanent: true }));
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

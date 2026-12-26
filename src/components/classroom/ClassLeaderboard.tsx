@@ -27,7 +27,7 @@ const BOARD_META: Record<BoardKey, {
     description: "Điểm tốt nhất trung bình mỗi đề",
     accent: "from-amber-400 to-orange-600",
     icon: Award,
-    value: (student) => `${student.bestScoreAverage.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}/10`,
+    value: (student) => `${(student.bestScoreAverage ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}/10`,
     detail: (student) => `Đã hoàn thành ${student.completedExamCount} đề`,
   },
 };
@@ -83,7 +83,9 @@ function RankingBoard({ board, data }: { board: BoardKey; data: ClassLeaderboard
   const [expanded, setExpanded] = useState(false);
   const meta = BOARD_META[board];
   const Icon = meta.icon;
-  const rows = useMemo(() => rankStudents(data.students, board), [board, data.students]);
+  // Học sinh chỉ nhận ba bạn điểm cao nhất và chính mình từ máy chủ.
+  const limited = board === "score" && Boolean(data.scoreBoard);
+  const rows = useMemo(() => (board === "score" && data.scoreBoard) || rankStudents(data.students, board), [board, data.scoreBoard, data.students]);
   const viewerUnranked = data.viewerStudentId !== null && !rows.some((row) => row.student.studentId === data.viewerStudentId);
   const visible = expanded ? rows : rows.slice(0, 10);
   const currentIndex = data.viewerStudentId
@@ -97,7 +99,7 @@ function RankingBoard({ board, data }: { board: BoardKey; data: ClassLeaderboard
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3 className="text-base font-extrabold leading-6">{meta.title}</h3>
-            <p className="mt-1 text-[11px] font-medium leading-4 text-gray-500">{meta.description}</p>
+            <p className="mt-1 text-[11px] font-medium leading-4 text-gray-500">{limited ? "Ba bạn dẫn đầu và vị trí của em" : meta.description}</p>
           </div>
           <span className="rounded-xl bg-white p-2 text-brand-700"><Icon className="h-4 w-4" /></span>
         </div>
@@ -241,7 +243,7 @@ export default function ClassLeaderboard({ classId }: { classId: string }) {
         </> : null}
       <details className="text-xs leading-6 text-gray-500">
         <summary className="min-h-11 cursor-pointer py-2 font-semibold text-gray-700">Cách tính xếp hạng</summary>
-        <p>Mỗi đề chỉ tính một lần vào số bài hoàn thành. Điểm là trung bình kết quả cao nhất của từng đề. Em chưa làm bài nào thì chưa xếp hạng, bằng nhau thì cùng hạng. Chỉ tính bài thi được giao cho lớp.</p>
+        <p>Mỗi đề chỉ tính một lần vào số bài hoàn thành. Điểm là trung bình kết quả cao nhất của từng đề. Em chưa làm bài nào thì chưa xếp hạng, bằng nhau thì cùng hạng. Bảng điểm chỉ hiện ba bạn dẫn đầu, điểm của em chỉ mình em và giáo viên thấy nếu em ngoài nhóm này. Chỉ tính bài thi được giao cho lớp.</p>
       </details>
     </section>
   );

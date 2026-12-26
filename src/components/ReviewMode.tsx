@@ -8,7 +8,8 @@ import { ParsedQuestion } from "@/utils/latexParser";
 import { processLatexText } from "@/utils/textProcessor";
 import ExplanationRenderer from "@/components/ExplanationRenderer";
 import TikzRenderer from "@/components/TikzRenderer";
-import { ScoreResult, normalizeAnswer, formatP2Answers } from "@/utils/examTypes";
+import { ScoreResult, formatP2Answers } from "@/utils/examTypes";
+import { questionStatus, reviewAdvice, type QuestionStatus } from "@/utils/reviewStatus";
 import { SECTION_META } from "@/components/QuizClient";
 
 interface ReviewModeProps {
@@ -39,9 +40,7 @@ export interface EssayReview {
   slot?: React.ReactNode;
 }
 
-type Filter = "all" | "wrong" | "right";
-/** right: đúng hết; partial: chấm được một phần (tự luận); wrong: chưa đúng; pending: tự luận chờ chấm. */
-type QuestionStatus = "right" | "partial" | "wrong" | "pending";
+type Filter = "all" | "wrong" | "blank" | "right";
 
 const formatPoints = (value: number) => String(Math.round(value * 100) / 100).replace(".", ",");
 
@@ -49,16 +48,17 @@ const STATUS_STYLE: Record<QuestionStatus, { border: string; bar: string; chip: 
   right: { border: "border-emerald-200", bar: "bg-gradient-to-b from-emerald-400 to-teal-500", chip: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200", map: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100", label: "đúng" },
   partial: { border: "border-amber-200", bar: "bg-gradient-to-b from-amber-400 to-orange-500", chip: "bg-amber-50 text-amber-800 ring-1 ring-amber-200", map: "bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100", label: "đúng một phần" },
   wrong: { border: "border-rose-200", bar: "bg-gradient-to-b from-rose-400 to-pink-500", chip: "bg-rose-50 text-rose-700 ring-1 ring-rose-200", map: "bg-rose-50 text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100", label: "sai" },
+  blank: { border: "border-gray-200", bar: "bg-gradient-to-b from-gray-300 to-gray-400", chip: "bg-gray-100 text-gray-700 ring-1 ring-gray-300", map: "border border-dashed border-gray-400 bg-white text-gray-700 hover:bg-gray-50", label: "bỏ trống" },
   pending: { border: "border-gray-200", bar: "bg-gradient-to-b from-gray-300 to-gray-400", chip: "bg-gray-100 text-gray-600 ring-1 ring-gray-200", map: "bg-gray-100 text-gray-600 ring-1 ring-gray-200 hover:bg-gray-200", label: "chờ chấm" },
 };
 
 // ── Score tiers ───────────────────────────────────────────────────────────────
 
 function tierFor(total: number) {
-  if (total >= 8) return { label: "Xuất sắc!", message: "Bạn đã nắm rất chắc kiến thức. Giữ vững phong độ nhé!", gradient: "from-emerald-500 via-teal-500 to-cyan-500", ring: "#34D399", Icon: Award };
+  if (total >= 8) return { label: "Xuất sắc!", message: "Em đã nắm rất chắc kiến thức. Giữ vững phong độ nhé!", gradient: "from-emerald-500 via-teal-500 to-cyan-500", ring: "#34D399", Icon: Award };
   if (total >= 6.5) return { label: "Làm tốt lắm!", message: "Kết quả khá tốt. Xem lại vài câu sai để bứt phá lên điểm cao hơn.", gradient: "from-indigo-600 via-violet-600 to-fuchsia-500", ring: "#A5B4FC", Icon: TrendingUp };
-  if (total >= 5) return { label: "Đã đạt yêu cầu", message: "Bạn đang đi đúng hướng. Đọc kỹ lời giải các câu sai để củng cố thêm.", gradient: "from-amber-500 via-orange-500 to-rose-500", ring: "#FDE68A", Icon: Target };
-  return { label: "Cố gắng thêm nhé!", message: "Đừng nản lòng — mỗi câu sai là một bài học. Hãy xem lời giải và luyện lại.", gradient: "from-rose-500 via-pink-500 to-violet-500", ring: "#FBCFE8", Icon: Lightbulb };
+  if (total >= 5) return { label: "Đã đạt yêu cầu", message: "Em đang đi đúng hướng. Đọc kỹ lời giải các câu sai để củng cố thêm.", gradient: "from-amber-500 via-orange-500 to-rose-500", ring: "#FDE68A", Icon: Target };
+  return { label: "Mình ôn thêm nhé", message: "Xem lời giải các câu sai rồi làm lại, lần sau em sẽ khá hơn.", gradient: "from-sky-600 via-indigo-600 to-violet-600", ring: "#BAE6FD", Icon: Lightbulb };
 }
 
 // ── Animated score ring ───────────────────────────────────────────────────────
@@ -117,31 +117,6 @@ function Confetti() {
   );
 }
 
-// ── Correctness per question ──────────────────────────────────────────────────
-
-function questionStatus(q: ParsedQuestion, p1Ans: ReviewModeProps["p1Ans"], p2Ans: ReviewModeProps["p2Ans"], p3Ans: ReviewModeProps["p3Ans"], essay?: EssayReview): QuestionStatus {
-  if (q.type === "essay") {
-    if (!essay || essay.graded === false) return "pending";
-    const max = essay.maxPoints.get(q.id) ?? 0;
-    const got = essay.scores[q.id] ?? 0;
-    if (max > 0 && got >= max - 1e-9) return "right";
-    return got > 0 ? "partial" : "wrong";
-  }
-  return isAutoCorrect(q, p1Ans, p2Ans, p3Ans) ? "right" : "wrong";
-}
-
-function isAutoCorrect(q: ParsedQuestion, p1Ans: ReviewModeProps["p1Ans"], p2Ans: ReviewModeProps["p2Ans"], p3Ans: ReviewModeProps["p3Ans"]) {
-  if (q.type === "multiple_choice") return p1Ans[q.id] === (q.correctAnswer as number);
-  if (q.type === "true_false") {
-    const correct = q.correctAnswer as boolean[];
-    const student = p2Ans[q.id] ?? new Array(correct.length).fill(null);
-    return correct.every((c, i) => c === student[i]);
-  }
-  const student = normalizeAnswer(p3Ans[q.id] ?? "");
-  const correct = normalizeAnswer(String(q.correctAnswer ?? ""));
-  return student !== "" && student === correct;
-}
-
 export default function ReviewMode({
   title,
   questions,
@@ -158,8 +133,9 @@ export default function ReviewMode({
   const statuses = questions.map((q) => questionStatus(q, p1Ans, p2Ans, p3Ans, essay));
   const rightCount = statuses.filter((status) => status === "right").length;
   const pendingCount = statuses.filter((status) => status === "pending").length;
-  // "Cần xem lại" gồm câu sai và câu tự luận mới đúng một phần; câu chờ chấm không tính.
-  const wrongCount = statuses.length - rightCount - pendingCount;
+  // "Làm sai" gồm câu sai và câu tự luận mới đúng một phần; câu bỏ trống và câu chờ chấm đếm riêng.
+  const blankCount = statuses.filter((status) => status === "blank").length;
+  const wrongCount = statuses.length - rightCount - pendingCount - blankCount;
   const results = statuses.map((status) => status === "right");
   const essayRows = essay
     ? questions.flatMap((q, idx) => (q.type === "essay" ? [{ number: idx + 1, id: q.id, max: essay.maxPoints.get(q.id) ?? 0, got: essay.scores[q.id] }] : []))
@@ -172,6 +148,7 @@ export default function ReviewMode({
     { key: "short_answer", label: "Phần III · Trả lời ngắn", score: scoreResult.p3, ratio: scoreResult.part3?.total ? scoreResult.part3.correct / scoreResult.part3.total : null, detail: scoreResult.part3 ? `${scoreResult.part3.correct}/${scoreResult.part3.total} câu đúng` : "", bar: "from-emerald-400 to-teal-500" },
     ...(essay ? [{ key: "essay", label: "Phần IV · Tự luận", score: essay.graded === false ? 0 : scoreResult.p4 ?? 0, ratio: essay.graded !== false && essay.total > 0 ? (scoreResult.p4 ?? 0) / essay.total : null, detail: essay.graded === false ? "Chưa chấm xong" : "", bar: "from-fuchsia-400 to-violet-500" }] : []),
   ].filter((s) => questions.some((q) => q.type === s.key));
+  const advice = reviewAdvice(sections, blankCount, questions.length);
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:py-10">
@@ -191,19 +168,28 @@ export default function ReviewMode({
             <p className="mt-3 line-clamp-2 text-sm font-medium text-white/70">{title}</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2.5 sm:justify-start">
               <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><Check size={16} aria-hidden="true" />{rightCount} câu đúng hoàn toàn</span>
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><X size={16} aria-hidden="true" />{wrongCount} câu cần xem lại</span>
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><X size={16} aria-hidden="true" />{wrongCount} câu sai</span>
+              {blankCount > 0 && <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><Minus size={16} aria-hidden="true" />{blankCount} câu bỏ trống</span>}
               {pendingCount > 0 && <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><Minus size={16} aria-hidden="true" />{pendingCount} câu tự luận chờ chấm</span>}
             </div>
           </div>
         </div>
       </section>
 
+      {(advice.good || advice.next) && (
+        <section aria-label="Gợi ý cho em" className="mt-6 rounded-3xl border border-indigo-200 bg-indigo-50 px-5 py-4 text-base leading-7 text-indigo-950">
+          {advice.good && <p>Em làm tốt nhất ở <b>{advice.good}</b>.</p>}
+          {advice.next?.kind === "blank" && <p>Em bỏ trống <b>{advice.next.count} câu</b>. Lần sau thử trả lời hết, câu chưa chắc vẫn nên chọn một đáp án.</p>}
+          {advice.next?.kind === "section" && <p>Nên ôn trước: <b>{advice.next.label}</b>. Mở lời giải các câu sai của phần này bên dưới.</p>}
+        </section>
+      )}
+
       {/* ── Section breakdown ─────────────────────────────────────────────── */}
       <section className={`mt-6 grid gap-4 ${sections.length === 3 ? "sm:grid-cols-3" : sections.length === 2 ? "sm:grid-cols-2" : ""}`} aria-label="Điểm từng phần">
         {sections.map((s, i) => (
           <div key={s.key} className="result-rise rounded-3xl border border-gray-200 bg-white p-5 shadow-[var(--shadow-soft)]" style={{ animationDelay: `${150 + i * 90}ms` }}>
             <p className="text-sm font-semibold text-gray-500">{s.label}</p>
-            <p className="mt-1 font-display text-3xl font-extrabold text-gray-900">{formatPoints(s.score)}<span className="ml-1 text-base font-semibold text-gray-400">{s.key === "essay" && essay ? `/ ${formatPoints(essay.total)} điểm` : "điểm"}</span></p>
+            <p className="mt-1 font-display text-3xl font-extrabold text-gray-900">{formatPoints(s.score)}<span className="ml-1 text-base font-semibold text-gray-500">{s.key === "essay" && essay ? `/ ${formatPoints(essay.total)} điểm` : "điểm"}</span></p>
             {s.ratio !== null && (
               <div className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100">
                 <div className={`h-full rounded-full bg-gradient-to-r ${s.bar}`} style={{ width: `${Math.round(Math.min(1, s.ratio) * 100)}%` }} />
@@ -228,15 +214,15 @@ export default function ReviewMode({
       <section className="result-rise z-20 mt-6 lg:sticky lg:top-[4.5rem] rounded-3xl border border-gray-200 bg-white/85 p-4 shadow-[var(--shadow-soft)] backdrop-blur-xl sm:p-5" style={{ animationDelay: "380ms" }} aria-label="Bản đồ câu hỏi">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="font-display text-lg font-bold text-gray-900">Xem lại từng câu</h2>
-          <div className="flex gap-1 rounded-2xl bg-gray-100 p-1" role="tablist" aria-label="Lọc câu hỏi">
-            {([["all", `Tất cả (${results.length})`], ["wrong", `Câu sai (${wrongCount})`], ["right", `Câu đúng (${rightCount})`]] as [Filter, string][]).map(([key, label]) => (
-              <button key={key} role="tab" aria-selected={filter === key} onClick={() => setFilter(key)} className={`min-h-9 flex-1 whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition-all sm:flex-none sm:text-sm ${filter === key ? "bg-white text-brand-700 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>{label}</button>
+          <div className="grid grid-cols-2 gap-1 rounded-2xl bg-gray-100 p-1 sm:flex" role="tablist" aria-label="Lọc câu hỏi">
+            {([["all", `Tất cả (${results.length})`], ["wrong", `Làm sai (${wrongCount})`], ...(blankCount ? [["blank", `Bỏ trống (${blankCount})`]] : []), ["right", `Đúng (${rightCount})`]] as [Filter, string][]).map(([key, label]) => (
+              <button key={key} role="tab" aria-selected={filter === key} onClick={() => setFilter(key)} className={`min-h-11 flex-1 whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition-all sm:flex-none sm:text-sm ${filter === key ? "bg-white text-brand-700 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>{label}</button>
             ))}
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="no-scrollbar mt-3 flex flex-wrap gap-1.5 lg:flex-nowrap lg:overflow-x-auto lg:py-1">
           {questions.map((q, idx) => (
-            <a key={q.id} href={`#review-q-${idx + 1}`} title={`Câu ${idx + 1}: ${STATUS_STYLE[statuses[idx]].label}`} className={`flex h-11 w-11 items-center justify-center rounded-xl text-sm font-bold transition hover:-translate-y-0.5 ${STATUS_STYLE[statuses[idx]].map}`}>
+            <a key={q.id} href={`#review-q-${idx + 1}`} title={`Câu ${idx + 1}: ${STATUS_STYLE[statuses[idx]].label}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-bold transition ${STATUS_STYLE[statuses[idx]].map}`}>
               {idx + 1}
             </a>
           ))}
@@ -248,7 +234,7 @@ export default function ReviewMode({
         {questions.map((q, idx) => {
           const status = statuses[idx];
           const isCorrect = status === "right";
-          if ((filter === "wrong" && (status === "right" || status === "pending")) || (filter === "right" && !isCorrect)) return null;
+          if ((filter === "wrong" && status !== "wrong" && status !== "partial") || (filter === "blank" && status !== "blank") || (filter === "right" && !isCorrect)) return null;
           const prevType = idx > 0 ? questions[idx - 1].type : null;
           const isFirstOfSection = filter === "all" && (idx === 0 || prevType !== q.type);
           const sectionMeta = SECTION_META[q.type];
@@ -261,7 +247,6 @@ export default function ReviewMode({
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 font-display text-sm font-extrabold text-white shadow-md shadow-indigo-500/25">{sectionMeta.roman}</span>
                   <div>
                     <p className="text-sm font-bold text-gray-900">{sectionMeta.label}</p>
-                    <p className="text-xs text-gray-500">{sectionMeta.note}</p>
                   </div>
                 </div>
               )}
@@ -276,8 +261,8 @@ export default function ReviewMode({
                         : `${formatPoints(essay?.scores[q.id] ?? 0)} / ${formatPoints(essay?.maxPoints.get(q.id) ?? 0)} điểm${status === "partial" ? " · đúng một phần" : status === "wrong" ? " · chưa đạt" : ""}`}
                     </span>
                   ) : (
-                    <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${isCorrect ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"}`}>
-                      {isCorrect ? <Check size={13} aria-hidden="true" /> : <X size={13} aria-hidden="true" />}{isCorrect ? "Chính xác" : "Chưa đúng"}
+                    <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${STATUS_STYLE[status].chip}`}>
+                      {isCorrect ? <Check size={13} aria-hidden="true" /> : status === "blank" ? <Minus size={13} aria-hidden="true" /> : <X size={13} aria-hidden="true" />}{isCorrect ? "Chính xác" : status === "blank" ? "Bỏ trống" : "Chưa đúng"}
                     </span>
                   )}
                 </div>
@@ -307,7 +292,7 @@ export default function ReviewMode({
                           <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold ${isCorrectAns ? "bg-emerald-500 text-white" : isStudentPick ? "bg-rose-500 text-white" : "bg-gray-100 text-gray-500"}`}>{String.fromCharCode(65 + i)}</span>
                           <span className="flex-1">{processLatexText(opt)}</span>
                           {isCorrectAns && <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-emerald-700"><Check size={14} aria-hidden="true" />Đáp án đúng</span>}
-                          {isStudentPick && !isCorrectAns && <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-rose-600"><X size={14} aria-hidden="true" />Bạn chọn</span>}
+                          {isStudentPick && !isCorrectAns && <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-rose-700"><X size={14} aria-hidden="true" />Em chọn</span>}
                         </div>
                       );
                     })}
@@ -322,7 +307,7 @@ export default function ReviewMode({
                         <tr className="border-b border-gray-200 bg-gray-50 text-xs">
                           <th className="w-10 px-3 py-2.5 text-center font-semibold text-gray-500">Ý</th>
                           <th className="px-3 py-2.5 text-left font-semibold text-gray-500">Phát biểu</th>
-                          <th className="w-24 px-2 py-2.5 text-center font-semibold text-gray-500">Bạn chọn</th>
+                          <th className="w-24 px-2 py-2.5 text-center font-semibold text-gray-500">Em chọn</th>
                           <th className="w-24 px-2 py-2.5 text-center font-semibold text-gray-500">Đáp án</th>
                         </tr>
                       </thead>
@@ -341,7 +326,7 @@ export default function ReviewMode({
                                   <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold ${isMatch ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"}`}>
                                     {isMatch ? <Check size={12} aria-hidden="true" /> : <X size={12} aria-hidden="true" />}{studentVal ? "Đúng" : "Sai"}
                                   </span>
-                                ) : <span className="inline-flex items-center gap-1 text-xs text-gray-400"><Minus size={12} aria-hidden="true" />Bỏ trống</span>}
+                                ) : <span className="inline-flex items-center gap-1 text-xs text-gray-500"><Minus size={12} aria-hidden="true" />Bỏ trống</span>}
                               </td>
                               <td className="px-2 py-2 text-center">
                                 <span className={`inline-block rounded-lg px-2 py-1 text-xs font-bold ${correctBool ? "bg-emerald-500 text-white" : "bg-rose-500 text-white"}`}>{correctBool ? "ĐÚNG" : "SAI"}</span>
@@ -366,8 +351,8 @@ export default function ReviewMode({
                 {q.type === "short_answer" && (
                   <div className="mb-4 grid gap-2 text-sm sm:grid-cols-2">
                     <div className={`rounded-2xl border px-4 py-3 ${isCorrect ? "border-emerald-200 bg-emerald-50" : "border-rose-200 bg-rose-50"}`}>
-                      <p className="text-xs font-semibold text-gray-500">Bạn nhập</p>
-                      <p className={`mt-1 text-lg font-bold ${isCorrect ? "text-emerald-800" : "text-rose-800"}`}>{p3Ans[q.id] || <em className="text-sm font-medium text-gray-400">Chưa trả lời</em>}</p>
+                      <p className="text-xs font-semibold text-gray-500">Em nhập</p>
+                      <p className={`mt-1 text-lg font-bold ${isCorrect ? "text-emerald-800" : "text-rose-800"}`}>{p3Ans[q.id] || <em className="text-sm font-medium text-gray-500">Chưa trả lời</em>}</p>
                     </div>
                     <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                       <p className="text-xs font-semibold text-gray-500">Đáp án đúng</p>
@@ -415,7 +400,7 @@ export default function ReviewMode({
           );
         })}
         {filter === "all" && essay?.slot}
-        {filter !== "all" && (filter === "wrong" ? wrongCount : rightCount) === 0 && (
+        {filter !== "all" && filter !== "blank" && (filter === "wrong" ? wrongCount : rightCount) === 0 && (
           <div className="rounded-3xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-500">
             {filter === "wrong" ? "Tuyệt vời — không có câu nào sai!" : "Chưa có câu nào đúng hoàn toàn. Xem lời giải để cải thiện nhé."}
           </div>

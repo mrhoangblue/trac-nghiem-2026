@@ -71,11 +71,21 @@ export async function GET(request: NextRequest) {
       return { exams, assignments };
     }));
 
+    let pendingClasses: string[] = [];
+    if (!preview && active.length === 0) {
+      const waiting = await adminDb.collection("class_members").where("studentId", "==", authUser.uid).where("status", "==", "pending").select("classId").limit(5).get();
+      if (!waiting.empty) {
+        const rows = await adminDb.getAll(...waiting.docs.map((item) => adminDb.collection("classes").doc(String(item.data().classId))));
+        pendingClasses = rows.filter((item) => item.exists).map((item) => String(item.data()?.name ?? "Lớp học"));
+      }
+    }
+
     const inProgress = new Set(progressSnapshot.docs
       .filter((item) => !item.data().uid || item.data().uid === authUser.uid)
       .map((item) => String(item.data().examId ?? "")));
     const view: TodayView = {
       classCount: active.length,
+      pendingClasses,
       ...buildToday({ exams: perClass.flatMap((item) => item.exams), assignments: perClass.flatMap((item) => item.assignments), inProgress }, now),
     };
     return NextResponse.json(view, { headers: { "Cache-Control": "private, no-store" } });

@@ -93,6 +93,8 @@ export interface PublicClassInfo {
   teacherName: string;
   studentCount: number;
   isActive: boolean;
+  /** Người đang xem đã ở trong lớp (chỉ có khi hỏi đúng một lớp). */
+  isMember?: boolean;
 }
 
 /** Thông tin công khai tối thiểu của lớp (qua API; luật Firestore không cho người ngoài lớp đọc tài liệu lớp). */

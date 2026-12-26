@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { loadClassExams } from "@/lib/examSummaryQuery";
 import { verifyAuth } from "@/lib/verifyAuth";
+import { scoreBoardForStudent } from "@/utils/classRanking";
 import type { ClassLeaderboardStudent, ClassLeaderboardView } from "@/utils/classroomTypes";
 
 export const runtime = "nodejs";
@@ -166,7 +167,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       studentCount: studentIds.length,
       participatingStudentCount,
       viewerStudentId: isStudent ? authUser.uid : null,
-      students,
+      ...(isStudent && !isTeacher ? scoreBoardForStudent(students, authUser.uid) : { students }),
       viewerHistory: [...viewerScores.values()].sort((a, b) => a.atMillis - b.atMillis),
     };
     return NextResponse.json(response, { headers: { "Cache-Control": "private, no-store" } });

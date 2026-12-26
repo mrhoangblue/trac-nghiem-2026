@@ -8,6 +8,42 @@ export function flattenCourseResources(lessons: ClassCourseLesson[]): ClassCours
   return lessons.flatMap((lesson) => lesson.resources);
 }
 
+/** Lời giải nhận ra theo tên giáo viên đặt: "Lời giải…", "Đáp án…", đuôi "_GV", "Bản giáo viên". */
+export function isSolutionResource(resource: Pick<ClassCourseResource, "title" | "type">): boolean {
+  return resource.type !== "exam" && /lời giải|đáp án|bản giáo viên|(^|[\s_-])gv\s*$/i.test(resource.title.normalize("NFC"));
+}
+
+/**
+ * Nội dung còn phải học trước khi mở được `resourceId`; null khi mở được, undefined khi không có trong khóa.
+ * Học sinh vào thẳng bài nào cũng được, trừ hai trường hợp:
+ * - lời giải chờ em học xong phiếu đứng trước nó trong cùng bài;
+ * - bài kiểm tra có điểm sàn chặn mọi nội dung đứng sau cho tới khi đạt.
+ */
+export function resourceBlocker(lessons: ClassCourseLesson[], resourceId: string, completed: ReadonlySet<string>): ClassCourseResource | null | undefined {
+  const all = flattenCourseResources(lessons);
+  const index = all.findIndex((item) => item.id === resourceId);
+  if (index < 0) return undefined;
+  const gate = all.slice(0, index).find((item) => item.type === "exam" && (item.passScore ?? 0) > 0 && !completed.has(item.id));
+  if (gate) return gate;
+  if (!isSolutionResource(all[index])) return null;
+  const siblings = lessons.find((lesson) => lesson.resources.some((item) => item.id === resourceId))?.resources ?? [];
+  const position = siblings.findIndex((item) => item.id === resourceId);
+  return siblings.slice(0, position).find((item) => !isSolutionResource(item) && !completed.has(item.id)) ?? null;
+}
+
+const ROMAN: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+
+function chapterNumber(title: string): number {
+  const found = title.normalize("NFC").match(/^\s*chương\s+([ivx]+|\d+)(?![\p{L}\d])/iu)?.[1].toUpperCase();
+  if (!found) return Number.MAX_SAFE_INTEGER;
+  return ROMAN[found] ?? (Number(found) || Number.MAX_SAFE_INTEGER);
+}
+
+/** Xếp "Chương I … Chương VI" theo số chương; tên khác giữ thứ tự cũ, đứng sau. */
+export function compareCourseTitles(a: string, b: string): number {
+  return chapterNumber(a) - chapterNumber(b);
+}
+
 /** Thời gian xem tối thiểu mặc định (giây) khi giáo viên không đặt riêng. */
 const DEFAULT_MIN_SECONDS: Record<string, number> = { video: 60, pdf: 30, slides: 30 };
 export const MAX_MIN_SECONDS = 3600;

@@ -286,7 +286,8 @@
 }
 
 @media (max-width: 640px) {
-  .app-main :where(button, a[role="button"]) { min-height: 2.5rem; }
+  /* Nút đã tự đặt min-h-10 trở lên thì giữ nguyên: quy tắc này nằm ngoài @layer nên sẽ đè mất. */
+  .app-main :where(button, a[role="button"]):where(:not([class*="min-h-1"])) { min-height: 2.5rem; }
   .workspace-header { padding-bottom: 1rem; }
 }
 
@@ -383,6 +384,9 @@ body {
 
 /* Màn làm bài: cột câu hỏi cao đúng phần màn hình còn lại (QuizClient đặt
    --stage-h), thẻ câu hỏi giãn giữa thanh tiêu đề và thanh điều hướng. */
+/* Đang làm bài: chỉ còn đề thi trên màn hình (QuizClient đặt data-exam). */
+body[data-exam] :is(.site-header, .site-footer, .site-sidebar) { display: none; }
+
 .quiz-stage { height: var(--stage-h, auto); }
 /* Chừa sẵn chỗ thanh cuộn: máy bật "luôn hiện thanh cuộn" không bị đổi bề rộng chữ khi thanh cuộn hiện/ẩn. */
 .quiz-question-shell { scrollbar-gutter: stable; }

@@ -236,9 +236,9 @@ export default function PdfViewer({ url, title, contained = false }: { url: stri
     >
       <div className={`z-10 flex shrink-0 items-center gap-1.5 border-b border-gray-200 bg-white/90 px-2 py-1.5 backdrop-blur-md sm:gap-2 sm:px-3 ${scrollsInside ? "" : "sticky top-16"}`}>
         <div className="flex items-center rounded-xl bg-gray-100 p-0.5">
-          <button type="button" aria-label="Thu nhỏ" disabled={zoomIndex === 0} onClick={() => setZoomIndex((index) => Math.max(0, index - 1))} className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-700 transition hover:bg-white disabled:opacity-30"><Minus size={16} aria-hidden="true" /></button>
-          <button type="button" aria-label="Vừa khung" title="Vừa khung" onClick={() => setZoomIndex(ZOOM_STEPS.indexOf(1))} className="flex h-9 min-w-14 items-center justify-center rounded-lg px-1.5 font-display text-xs font-bold tabular-nums text-gray-700 transition hover:bg-white">{Math.round(zoom * 100)}%</button>
-          <button type="button" aria-label="Phóng to" disabled={zoomIndex === ZOOM_STEPS.length - 1} onClick={() => setZoomIndex((index) => Math.min(ZOOM_STEPS.length - 1, index + 1))} className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-700 transition hover:bg-white disabled:opacity-30"><Plus size={16} aria-hidden="true" /></button>
+          <button type="button" aria-label="Thu nhỏ" disabled={zoomIndex === 0} onClick={() => setZoomIndex((index) => Math.max(0, index - 1))} className="flex h-11 w-10 min-h-11 sm:h-9 sm:w-9 sm:min-h-0 items-center justify-center rounded-lg text-gray-700 transition hover:bg-white disabled:opacity-30"><Minus size={16} aria-hidden="true" /></button>
+          <button type="button" aria-label="Vừa khung" title="Vừa khung" onClick={() => setZoomIndex(ZOOM_STEPS.indexOf(1))} className="flex h-11 min-h-11 min-w-11 sm:h-9 sm:min-h-0 sm:min-w-14 items-center justify-center rounded-lg px-1.5 font-display text-xs font-bold tabular-nums text-gray-700 transition hover:bg-white">{Math.round(zoom * 100)}%</button>
+          <button type="button" aria-label="Phóng to" disabled={zoomIndex === ZOOM_STEPS.length - 1} onClick={() => setZoomIndex((index) => Math.min(ZOOM_STEPS.length - 1, index + 1))} className="flex h-11 w-10 min-h-11 sm:h-9 sm:w-9 sm:min-h-0 items-center justify-center rounded-lg text-gray-700 transition hover:bg-white disabled:opacity-30"><Plus size={16} aria-hidden="true" /></button>
         </div>
         {focusMode
           ? <span className="ml-1 hidden min-w-0 truncate font-display text-sm font-bold text-gray-800 md:block">{title}</span>
@@ -250,19 +250,19 @@ export default function PdfViewer({ url, title, contained = false }: { url: stri
             value={currentPage}
             onChange={(event) => goToPage(Number(event.target.value))}
             disabled={!pdf}
-            className="h-9 rounded-lg border border-gray-200 bg-white px-2 font-display text-xs font-bold tabular-nums text-gray-800 outline-none focus:border-brand-400"
+            className="h-11 rounded-lg border sm:h-9 border-gray-200 bg-white px-2 font-display text-xs font-bold tabular-nums text-gray-800 outline-none focus:border-brand-400"
           >
             {sizes.map((_, index) => <option key={index} value={index + 1}>Trang {index + 1}</option>)}
             {!pdf && <option value={1}>Trang 1</option>}
           </select>
           <span className="hidden whitespace-nowrap tabular-nums sm:inline">/ {sizes.length || "…"}</span>
         </label>
-        <a href={url} target="_blank" rel="noreferrer" download aria-label="Tải PDF" title="Tải PDF" className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100"><Download size={16} aria-hidden="true" /></a>
+        <a href={url} target="_blank" rel="noreferrer" download aria-label="Tải PDF" title="Tải PDF" className="flex h-11 w-10 min-h-11 sm:h-9 sm:w-9 sm:min-h-0 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100"><Download size={16} aria-hidden="true" /></a>
         <a href={url} target="_blank" rel="noreferrer" aria-label="Mở trong tab mới" title="Mở trong tab mới" className="hidden h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 sm:flex"><ExternalLink size={16} aria-hidden="true" /></a>
         <button
           type="button"
           onClick={() => setFocusMode((value) => !value)}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-600 px-2.5 text-xs font-semibold text-white transition hover:bg-brand-700"
+          className="inline-flex h-11 min-h-11 min-w-11 justify-center shrink-0 sm:h-9 sm:min-h-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-brand-600 px-2.5 text-xs font-semibold text-white transition hover:bg-brand-700"
         >
           {focusMode ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
           <span className="hidden sm:inline">{focusMode ? "Thoát toàn màn hình" : "Toàn màn hình"}</span>

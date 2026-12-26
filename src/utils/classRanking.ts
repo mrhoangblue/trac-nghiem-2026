@@ -3,7 +3,7 @@ import type { ClassLeaderboardStudent } from "@/utils/classroomTypes";
 export type RankingKey = "completion" | "score";
 export interface RankedStudent { student: ClassLeaderboardStudent; rank: number }
 
-const valueOf = (student: ClassLeaderboardStudent, key: RankingKey) => (key === "completion" ? student.completedExamCount : student.bestScoreAverage);
+const valueOf = (student: ClassLeaderboardStudent, key: RankingKey) => (key === "completion" ? student.completedExamCount : student.bestScoreAverage ?? 0);
 
 /** Chỉ xếp em đã làm ít nhất một bài; bằng giá trị thì cùng hạng. */
 export function rankStudents(students: ClassLeaderboardStudent[], key: RankingKey): RankedStudent[] {
@@ -14,6 +14,17 @@ export function rankStudents(students: ClassLeaderboardStudent[], key: RankingKe
     || left.fullName.localeCompare(right.fullName, "vi")
   ));
   return sorted.map((student) => ({ student, rank: sorted.findIndex((item) => valueOf(item, key) === valueOf(student, key)) + 1 }));
+}
+
+/**
+ * Bảng điểm cho học sinh: ba bạn đầu và chính em. Điểm trung bình của các bạn còn lại
+ * bị bỏ ngay ở máy chủ, không chỉ giấu trên màn hình.
+ */
+export function scoreBoardForStudent(students: ClassLeaderboardStudent[], viewerId: string): { students: ClassLeaderboardStudent[]; scoreBoard: RankedStudent[] } {
+  return {
+    scoreBoard: rankStudents(students, "score").filter((row, index) => index < 3 || row.student.studentId === viewerId),
+    students: students.map((student) => ({ ...student, bestScoreAverage: null })),
+  };
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;

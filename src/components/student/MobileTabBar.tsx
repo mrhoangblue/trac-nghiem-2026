@@ -20,7 +20,7 @@ export default function MobileTabBar() {
   if (!student || HIDDEN.some((prefix) => pathname.startsWith(prefix))) return null;
   return (
     <>
-      <div aria-hidden="true" className="h-[calc(4rem+env(safe-area-inset-bottom))] shrink-0 bg-[#0B0F2E] md:hidden" />
+      <div aria-hidden="true" className="h-[calc(4rem+env(safe-area-inset-bottom))] shrink-0 bg-white md:hidden" />
       <nav aria-label="Điều hướng nhanh" className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
         <ul className="grid h-16 grid-cols-4">
           {TABS.map(({ href, label, icon: Icon, match }) => {

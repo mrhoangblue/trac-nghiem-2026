@@ -18,6 +18,8 @@ export interface TodoItem {
 }
 export interface TodayView {
   classCount: number;
+  /** Lớp em đã xin vào, đang chờ giáo viên duyệt. Chỉ có khi em chưa vào lớp nào. */
+  pendingClasses?: string[];
   todos: TodoItem[];
   recent: Array<{ id: string; title: string; total: number | null; href: string }>;
   /** Số bài đã nộp trong 7 ngày qua. */
@@ -28,7 +30,7 @@ const NO_DEADLINE = Number.MAX_SAFE_INTEGER;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Gom việc chưa làm của mọi lớp thành một danh sách: làm dở trước, rồi hạn gần nhất. */
-export function buildToday(source: TodaySource, now: number): Omit<TodayView, "classCount"> {
+export function buildToday(source: TodaySource, now: number): Omit<TodayView, "classCount" | "pendingClasses"> {
   // Một đề có thể giao cho nhiều lớp mà học sinh cùng tham gia.
   const exams = [...new Map([...source.exams].reverse().map((exam) => [exam.id, exam])).values()].reverse();
   const todos: TodoItem[] = [

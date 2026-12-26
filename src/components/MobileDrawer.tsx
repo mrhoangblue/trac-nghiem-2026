@@ -254,6 +254,36 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                 Hôm nay & kho đề
               </DrawerLink>
 
+              <div className="space-y-0.5">
+                <DrawerLink
+                  href="/student/classes" tone="sky"
+                  icon={GraduationCap}
+                  active={pathname.startsWith("/student/classes")}
+                  onClose={onClose}
+                >
+                  Lớp học của tôi
+                </DrawerLink>
+                <DrawerLink
+                  href="/student/history" tone="violet"
+                  icon={History}
+                  active={pathname === "/student/history"}
+                  onClose={onClose}
+                >
+                  Kết quả của em
+                </DrawerLink>
+                <DrawerLink
+                  href="/tai-khoan" tone="amber"
+                  icon={UserRound}
+                  active={pathname === "/tai-khoan"}
+                  onClose={onClose}
+                >
+                  Tài khoản & cài đặt
+                </DrawerLink>
+                <DrawerLink href="/cai-app" tone="emerald" icon={Smartphone} active={pathname === "/cai-app"} onClose={onClose}>
+                  Cài app vào máy
+                </DrawerLink>
+              </div>
+
               <SectionLabel>Danh mục đề</SectionLabel>
 
               {GRADE_LEVELS.map((grade) => {
@@ -293,7 +323,7 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                         <Link
                           href={gradeHref(grade)}
                           onClick={onClose}
-                          className="block px-3 py-2 rounded-lg text-xs font-medium text-gray-500 hover:bg-brand-50 hover:text-brand-700 transition-all"
+                          className="flex min-h-11 items-center px-3 rounded-lg text-sm font-medium text-gray-600 hover:bg-brand-50 hover:text-brand-700 transition-all"
                         >
                           Tất cả đề
                         </Link>
@@ -302,7 +332,7 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                             key={type}
                             href={`${gradeHref(grade)}?type=${encodeURIComponent(type)}`}
                             onClick={onClose}
-                            className="block px-3 py-2 rounded-lg text-xs font-medium text-gray-500 hover:bg-brand-50 hover:text-brand-700 transition-all"
+                            className="flex min-h-11 items-center px-3 rounded-lg text-sm font-medium text-gray-600 hover:bg-brand-50 hover:text-brand-700 transition-all"
                           >
                             {type}
                           </Link>
@@ -312,36 +342,6 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                   </div>
                 );
               })}
-
-              <div className="pt-2 space-y-0.5">
-                <DrawerLink
-                  href="/student/classes" tone="sky"
-                  icon={GraduationCap}
-                  active={pathname.startsWith("/student/classes")}
-                  onClose={onClose}
-                >
-                  Lớp học của tôi
-                </DrawerLink>
-                <DrawerLink
-                  href="/student/history" tone="violet"
-                  icon={History}
-                  active={pathname === "/student/history"}
-                  onClose={onClose}
-                >
-                  Kết quả của em
-                </DrawerLink>
-                <DrawerLink
-                  href="/tai-khoan" tone="amber"
-                  icon={UserRound}
-                  active={pathname === "/tai-khoan"}
-                  onClose={onClose}
-                >
-                  Tài khoản & cài đặt
-                </DrawerLink>
-                <DrawerLink href="/cai-app" tone="emerald" icon={Smartphone} active={pathname === "/cai-app"} onClose={onClose}>
-                  Cài app vào máy
-                </DrawerLink>
-              </div>
             </>
           )}
         </nav>

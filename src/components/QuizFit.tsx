@@ -5,11 +5,11 @@ import { useEffect, useRef, type ReactNode } from "react";
 // Dưới chiều cao này (điện thoại nằm ngang, cửa sổ rất thấp) cột câu hỏi trở
 // về chiều cao tự nhiên và trang cuộn như bình thường.
 const MIN_STAGE_HEIGHT = 420;
-// Chữ đề không nhỏ hơn 80% cỡ đã chọn (88% trên điện thoại để vẫn dễ đọc);
-// nếu vẫn chưa vừa thì thẻ câu hỏi cuộn, có vệt mờ ở đáy báo còn nội dung.
-const minFit = () => (window.innerWidth < 640 ? 0.88 : 0.8);
-// Hình vẽ co tối đa còn 45% chiều cao mặc định.
-const MIN_FIGURE = 0.45;
+// Chữ đề không nhỏ hơn 92% cỡ đã chọn: thà cuộn một chút còn hơn đọc chữ nhỏ.
+// Chưa vừa thì thẻ câu hỏi cuộn, có vệt mờ ở đáy báo còn nội dung.
+const MIN_FIT = 0.92;
+// Hình vẽ co tối đa còn 60% chiều cao mặc định (em bấm Phóng to hình khi cần xem rõ).
+const MIN_FIGURE = 0.6;
 // Chênh lệch nhỏ hơn mức này (thanh công cụ trình duyệt, làm tròn pixel) thì bỏ qua.
 const JITTER_PX = 3;
 // Lưới an toàn: quá số lần co lại này trong 1 giây là đang bị vòng lặp, ngừng
@@ -97,8 +97,7 @@ export function FitCard({ className = "", children }: { className?: string; chil
         };
         const overflowing = () => box.scrollHeight > box.clientHeight + 1;
         apply();
-        const floor = minFit();
-        while (overflowing() && scale > floor) {
+        while (overflowing() && scale > MIN_FIT) {
           scale = Math.round((scale - 0.04) * 100) / 100;
           figure = Math.max(MIN_FIGURE, 1 - (1 - scale) * 2.75);
           apply();

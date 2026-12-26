@@ -121,24 +121,24 @@ export default function LessonDiscussion({ classId, courseId, lessonId, resource
       {persistent ? (
         <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 text-left text-sm font-bold text-brand-800 sm:px-5">
           <span className="flex min-w-0 items-center gap-2"><MessageCircle className="h-4 w-4 shrink-0" /><span className="truncate">Hỏi đáp{contextLabel ? ` · ${contextLabel}` : " bài học"}</span></span>
-          <span className="text-xs text-gray-400">{loaded ? `${comments.length} trao đổi` : "Đang tải"}</span>
+          <span className="text-xs text-gray-500">{loaded ? `${comments.length} trao đổi` : "Đang tải"}</span>
         </div>
       ) : (
       <button type="button" onClick={toggle} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-bold text-brand-800 hover:bg-brand-50 sm:px-5">
         <span className="flex min-w-0 items-center gap-2"><MessageCircle className="h-4 w-4 shrink-0" /><span className="truncate">Hỏi đáp{contextLabel ? ` · ${contextLabel}` : " bài học"}</span></span>
-        <span className="text-xs text-gray-400">{loaded ? `${comments.length} trao đổi` : open ? "Đang mở" : "Mở"}</span>
+        <span className="text-xs text-gray-500">{loaded ? `${comments.length} trao đổi` : open ? "Đang mở" : "Mở"}</span>
       </button>
       )}
       {open && (
         <div className={`border-t border-gray-100 ${persistent ? "flex min-h-0 flex-1 flex-col" : "space-y-3 px-4 py-4 sm:px-5"}`}>
           <div className={persistent ? "min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 sm:px-5" : "contents"}>
-            {loading && <p className="text-sm text-gray-400">Đang tải trao đổi…</p>}
-            {!loading && comments.length === 0 && <p className="rounded-xl bg-white px-4 py-3 text-sm text-gray-400">Chưa có câu hỏi nào về nội dung này. Có câu mới, người liên quan sẽ được báo.</p>}
+            {loading && <p className="text-sm text-gray-500">Đang tải trao đổi…</p>}
+            {!loading && comments.length === 0 && <p className="rounded-xl bg-white px-4 py-3 text-sm text-gray-500">Chưa có câu hỏi nào về nội dung này. Có câu mới, người liên quan sẽ được báo.</p>}
             {comments.map((comment) => (
               <article key={comment.id} className="rounded-2xl border border-gray-100 bg-white p-3.5">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0"><p className="truncate text-sm font-extrabold text-gray-800">{comment.authorName} {comment.authorRole === "teacher" && <span className="ml-1 rounded-full bg-brand-100 px-2 py-0.5 text-[10px] uppercase text-brand-800">Giáo viên</span>}</p><p className="mt-0.5 text-[11px] text-gray-400">{formatTime(comment.createdAt)}</p></div>
-                  {(canModerate || viewerId === comment.authorId) && <button type="button" disabled={saving} onClick={() => void remove(comment.id)} title="Xóa bình luận" className="rounded-lg p-2 text-gray-400 hover:bg-danger-50 hover:text-danger-600"><Trash2 className="h-4 w-4" /></button>}
+                  <div className="min-w-0"><p className="truncate text-sm font-extrabold text-gray-800">{comment.authorName} {comment.authorRole === "teacher" && <span className="ml-1 rounded-full bg-brand-100 px-2 py-0.5 text-[10px] uppercase text-brand-800">Giáo viên</span>}</p><p className="mt-0.5 text-[11px] text-gray-500">{formatTime(comment.createdAt)}</p></div>
+                  {(canModerate || viewerId === comment.authorId) && <button type="button" disabled={saving} onClick={() => void remove(comment.id)} title="Xóa bình luận" className="rounded-lg p-2 text-gray-500 hover:bg-danger-50 hover:text-danger-600"><Trash2 className="h-4 w-4" /></button>}
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-700">{comment.body}</p>
               </article>

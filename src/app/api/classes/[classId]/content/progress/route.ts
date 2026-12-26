@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { loadStudentResults } from "@/lib/examResults";
 import { verifyAuth } from "@/lib/verifyAuth";
-import { heartbeatCredit, progressDocumentId, requiredWatchSeconds } from "@/utils/courseProgress";
+import { heartbeatCredit, progressDocumentId, requiredWatchSeconds, resourceBlocker } from "@/utils/courseProgress";
 import type { ClassCourseLesson, ClassCourseResource } from "@/utils/classroomTypes";
 
 interface RouteParams {
@@ -18,13 +18,12 @@ interface ProgressBody {
   mode?: unknown;
 }
 
-function courseResources(data: FirebaseFirestore.DocumentData): ClassCourseResource[] {
+function courseLessons(data: FirebaseFirestore.DocumentData): ClassCourseLesson[] {
   if (Array.isArray(data.lessons)) {
-    return (data.lessons as ClassCourseLesson[]).flatMap((lesson) =>
-      Array.isArray(lesson.resources) ? lesson.resources : [],
-    );
+    return (data.lessons as ClassCourseLesson[]).map((lesson) => ({ ...lesson, resources: Array.isArray(lesson.resources) ? lesson.resources : [] }));
   }
-  return Array.isArray(data.resources) ? data.resources : [];
+  // Khóa học cũ chưa chia bài: coi mọi tài nguyên là một bài.
+  return [{ id: "", title: "", resources: Array.isArray(data.resources) ? data.resources as ClassCourseResource[] : [] } as unknown as ClassCourseLesson];
 }
 
 export async function PUT(request: NextRequest, { params }: RouteParams) {
@@ -55,7 +54,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "COURSE_NOT_PUBLISHED" }, { status: 403 });
     }
 
-    const resources = courseResources(courseSnapshot.data() ?? {});
+    const lessons = courseLessons(courseSnapshot.data() ?? {});
+    const resources = lessons.flatMap((lesson) => lesson.resources);
     const resourceIndex = resources.findIndex((resource) => resource.id === resourceId);
     if (resourceIndex < 0) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
 
@@ -70,10 +70,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       const previousCompleted = progressSnapshot.data()?.completedResourceIds;
       const completedResourceIds: string[] = Array.isArray(previousCompleted) ? previousCompleted : [];
       const completedSet = new Set(completedResourceIds);
-      const prerequisitesMet = resources
-        .slice(0, resourceIndex)
-        .every((resource) => completedSet.has(resource.id));
-      if (!prerequisitesMet) {
+      if (resourceBlocker(lessons, resourceId, completedSet)) {
         return NextResponse.json({ error: "PREREQUISITE_REQUIRED" }, { status: 409 });
       }
 

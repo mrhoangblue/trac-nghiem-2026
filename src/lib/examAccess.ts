@@ -43,3 +43,13 @@ export function parseExamDateTime(value: unknown): Date | null {
   const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
 }
+
+/** Đề đang mở, sắp mở hay đã đóng theo giờ giáo viên đặt. */
+export function examStatus(startTime: unknown, endTime: unknown): "upcoming" | "open" | "closed" {
+  const now = Date.now();
+  const start = parseExamDateTime(startTime)?.getTime();
+  const end = parseExamDateTime(endTime)?.getTime();
+  if (start !== undefined && now < start) return "upcoming";
+  if (end !== undefined && now > end) return "closed";
+  return "open";
+}

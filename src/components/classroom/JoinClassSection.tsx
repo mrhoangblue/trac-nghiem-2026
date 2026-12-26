@@ -3,10 +3,8 @@
 import { useState } from "react";
 import type { User } from "firebase/auth";
 import { joinClass } from "@/lib/classroomService";
+import { readClassCode } from "@/utils/classCode";
 import { CheckCircle2, XCircle } from "lucide-react";
-
-// Only valid class code characters (no O/I/0/1)
-const VALID_CLASS_CODE_RE = /[^A-Z2-9]/g;
 
 interface Props {
   user: User;
@@ -15,12 +13,14 @@ interface Props {
 
 export default function JoinClassSection({ user, onRequested }: Props) {
   const [code, setCode] = useState("");
+  const [rejected, setRejected] = useState("");
   const [joining, setJoining] = useState(false);
   const [result, setResult] = useState<{ success: boolean; message: string } | null>(null);
 
   const handleCodeChange = (raw: string) => {
-    const clean = raw.toUpperCase().replace(VALID_CLASS_CODE_RE, "").slice(0, 6);
-    setCode(clean);
+    const next = readClassCode(raw);
+    setCode(next.code);
+    setRejected(next.rejected);
     if (result) setResult(null);
   };
 
@@ -84,7 +84,9 @@ export default function JoinClassSection({ user, onRequested }: Props) {
             onChange={(e) => handleCodeChange(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleJoin()}
             placeholder="AB3C7X"
-            maxLength={6}
+            aria-label="Mã lớp gồm 6 ký tự"
+            aria-describedby="class-code-hint"
+            autoComplete="off"
             spellCheck={false}
             autoCapitalize="characters"
             className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-brand-500 focus:outline-none text-center text-2xl font-black tracking-[0.35em] text-gray-800 transition-colors placeholder:text-gray-300 placeholder:text-xl placeholder:tracking-widest"
@@ -120,9 +122,14 @@ export default function JoinClassSection({ user, onRequested }: Props) {
         </button>
       </div>
 
+      <p id="class-code-hint" role="status" className={rejected ? "mt-6 text-sm font-semibold text-amber-800" : "sr-only"}>
+        {rejected ? `Mã lớp không có ký tự ${[...rejected].join(", ")}. Mã lớp không dùng O, I, 0, 1; em xem lại mã nhé.` : ""}
+      </p>
+
       {/* Result message */}
       {result && (
         <div
+          role={result.success ? "status" : "alert"}
           className={`mt-6 flex items-start gap-3 p-4 rounded-xl text-sm font-medium border ${
             result.success
               ? "bg-success-50 border-success-200 text-success-800"

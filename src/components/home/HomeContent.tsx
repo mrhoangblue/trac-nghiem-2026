@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { ArrowRight, ArrowUpRight, BookOpenCheck, Check, ChevronRight, Clock3, FileQuestion, Inbox, LockKeyhole, RotateCcw, Search, Sparkles, Target, TrendingUp, Trophy } from "lucide-react";
 import { GRADE_LEVELS } from "@/components/Sidebar";
@@ -11,7 +12,9 @@ import { useAuth } from "@/lib/AuthContext";
 import { useStudentView } from "@/lib/useStudentView";
 import ExamPartsBar from "@/components/ExamPartsBar";
 import { trackSpotlight } from "@/utils/spotlight";
+import InstallCard from "@/components/student/InstallCard";
 import type { PartCounts } from "@/utils/examStructure";
+import { gradeFromClassName, matchesSearch, sortCatalog, type CatalogStatus } from "@/utils/examCatalog";
 
 interface Exam {
   id: string;
@@ -27,6 +30,13 @@ interface Exam {
   targetType?: "all" | "classes" | "both";
   targetClassIds?: string[];
   partCounts?: PartCounts | null;
+  status?: CatalogStatus;
+  /** Bài em đã nộp gần nhất ở đề này. */
+  submissionId?: string | null;
+  /** Đã làm nhưng còn lượt. */
+  canRetake?: boolean;
+  /** null: chưa làm hoặc còn chờ chấm. */
+  total?: number | null;
 }
 
 // ── Grade themes ──────────────────────────────────────────────────────────────
@@ -50,11 +60,23 @@ const TOPICS = [
 // Elements marked data-reveal fade up once they enter the viewport. The
 // container only hides them after JS runs, so content never depends on it.
 
-function useReveal(key: string) {
+/** Ghi từ khóa lên địa chỉ để bấm Lùi từ một đề về vẫn còn kết quả tìm. */
+function keepSearch(query: string) {
+  const url = new URL(window.location.href);
+  if (query.trim()) url.searchParams.set("q", query.trim()); else url.searchParams.delete("q");
+  window.history.replaceState(window.history.state, "", url);
+}
+
+function useReveal(key: string, enabled: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const root = ref.current;
     if (!root || typeof IntersectionObserver === "undefined") return;
+    if (!enabled) {
+      // Lúc chưa biết em đã đăng nhập, trang có thể đã bật chế độ hiện dần: gỡ ra để thẻ đề hiện ngay.
+      root.classList.remove("edu-reveal-ready");
+      return;
+    }
     root.classList.add("edu-reveal-ready");
     const io = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -65,7 +87,7 @@ function useReveal(key: string) {
     }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
     root.querySelectorAll("[data-reveal]:not(.is-visible)").forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [key]);
+  }, [enabled, key]);
   return ref;
 }
 
@@ -116,6 +138,10 @@ const CURVES: Record<string, string> = {
 function ExamCard({ exam, index }: { exam: Exam; index: number }) {
   const theme = themeFor(exam.gradeLevel);
   const curve = CURVES[theme.short] ?? CURVES["12"];
+  const done = Boolean(exam.submissionId);
+  const locked = exam.status === "closed" || exam.status === "upcoming";
+  // Còn lượt thì vào bìa đề: ở đó có cả điểm lần trước, "Xem lại" và nút bắt đầu.
+  const action = done && exam.canRetake ? { href: `/quiz/${exam.id}`, label: "Làm lại" } : done ? { href: `/student/review/${exam.submissionId}`, label: "Xem lại" } : { href: `/quiz/${exam.id}`, label: "Làm bài" };
 
   return (
     <article data-reveal style={delay((index % 4) * 70)} onPointerMove={trackSpotlight} className="edu-card group flex flex-col overflow-hidden rounded-2xl">
@@ -141,7 +167,10 @@ function ExamCard({ exam, index }: { exam: Exam; index: number }) {
       </div>
 
       <div className="relative z-[3] flex flex-1 flex-col p-4">
-        <span className={`w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ${theme.tint}`}>{exam.examType || "Đề ôn tập"}</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={`w-fit rounded-full px-2 py-0.5 text-[11px] font-semibold ${theme.tint}`}>{exam.examType || "Đề ôn tập"}</span>
+          {done && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">{typeof exam.total === "number" ? `Đã làm: ${exam.total.toLocaleString("vi-VN", { maximumFractionDigits: 2 })} điểm` : "Đã làm, chờ chấm"}</span>}
+        </div>
         <h3 className="mt-2 line-clamp-2 font-display text-[15px] font-bold leading-6 transition-colors group-hover:text-edu-indigo" title={exam.title}>{exam.title}</h3>
         {exam.description && <p className="mt-1 line-clamp-1 text-xs leading-5 text-edu-muted">{exam.description}</p>}
         {exam.partCounts && <ExamPartsBar counts={exam.partCounts} compact className="mt-3" />}
@@ -150,9 +179,9 @@ function ExamCard({ exam, index }: { exam: Exam; index: number }) {
             <span className="inline-flex items-center gap-1"><FileQuestion size={13} aria-hidden="true" className="text-edu-indigo" />{exam.questionCount ?? 0} câu</span>
             <span className="inline-flex items-center gap-1"><Clock3 size={13} aria-hidden="true" className="text-edu-indigo" />{exam.duration || 90}′</span>
           </p>
-          <Link href={`/quiz/${exam.id}`} aria-label={`Làm bài: ${exam.title}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-edu-surface px-3.5 text-xs font-semibold text-edu-indigo ring-1 ring-indigo-100 transition-all duration-300 after:absolute after:inset-0 after:content-[''] group-hover:bg-gradient-to-r group-hover:from-indigo-600 group-hover:to-violet-600 group-hover:text-white group-hover:shadow-md group-hover:shadow-indigo-500/30 group-hover:ring-transparent">
-            Làm bài<ArrowRight size={14} aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-0.5" />
-          </Link>
+          {locked && !done ? <span className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-gray-100 px-3.5 text-xs font-semibold text-gray-600"><LockKeyhole size={13} aria-hidden="true" />{exam.status === "closed" ? "Đã đóng" : "Chưa mở"}</span> : <Link href={action.href} aria-label={`${action.label}: ${exam.title}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-edu-surface px-3.5 text-xs font-semibold text-edu-indigo ring-1 ring-indigo-100 transition-all duration-300 after:absolute after:inset-0 after:content-[''] group-hover:bg-gradient-to-r group-hover:from-indigo-600 group-hover:to-violet-600 group-hover:text-white group-hover:shadow-md group-hover:shadow-indigo-500/30 group-hover:ring-transparent">
+            {action.label}<ArrowRight size={14} aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-0.5" />
+          </Link>}
         </div>
       </div>
     </article>
@@ -216,10 +245,22 @@ function HeroVisual() {
 const subscribeNever = () => () => {};
 const hasCachedProfile = () => { try { return window.localStorage.getItem("profile:v1") !== null; } catch { return false; } };
 
+/** Đọc ?type= và ?q= trên máy em để trang được dựng sẵn, không phải dựng lại mỗi lần mở. */
+function TypeParam({ onChange, onSearch }: { onChange: (type: string | null) => void; onSearch: (query: string) => void }) {
+  const params = useSearchParams();
+  const type = params.get("type");
+  // Chỉ lấy lúc mở trang (quay lại từ một đề): khi đang gõ, ô tìm là nguồn đúng.
+  const initial = useRef(params.get("q"));
+  useEffect(() => { if (initial.current) onSearch(initial.current); }, [onSearch]);
+  useEffect(() => onChange(type), [onChange, type]);
+  return null;
+}
+
 // ── Home content (reads search params) ───────────────────────────────────────
 
-export default function HomeContent({ grade = null, type = null, heading, description }: { grade?: string | null; type?: string | null; heading?: string; description?: string }) {
-  const { user, login, loading: authLoading } = useAuth();
+export default function HomeContent({ grade = null, heading, description }: { grade?: string | null; heading?: string; description?: string }) {
+  const { user, userProfile, login, loading: authLoading } = useAuth();
+  const [type, setType] = useState<string | null>(null);
   const { student } = useStudentView();
   // Lần trước đã đăng nhập trên máy này: giữ chỗ thay vì nháy banner giới thiệu rồi mới đổi.
   const returning = useSyncExternalStore(subscribeNever, hasCachedProfile, () => false);
@@ -258,18 +299,20 @@ export default function HomeContent({ grade = null, type = null, heading, descri
     return () => controller.abort();
   }, [user]);
 
-  const filtered = exams.filter((e) => {
-    if (search.trim() && !e.title.toLocaleLowerCase("vi").includes(search.trim().toLocaleLowerCase("vi"))) return false;
+  const ownGrade = student ? gradeFromClassName(userProfile?.class) : null;
+  const filtered = sortCatalog(exams, grade ? null : ownGrade).filter((e) => {
+    if (!matchesSearch(e.title, search)) return false;
     if (grade && e.gradeLevel !== grade) return false;
     if (type && e.examType !== type) return false;
     return true;
   });
 
   const filterLabel = grade ? `${grade}${type ? ` · ${type}` : ""}` : "Tất cả đề thi";
-  const revealRef = useReveal(`${authLoading}-${!!user}-${loading}-${error}-${filtered.map((e) => e.id).join(",")}`);
+  const revealRef = useReveal(`${authLoading}-${!!user}-${loading}-${error}-${filtered.map((e) => e.id).join(",")}`, !compact);
 
   return (
     <div ref={revealRef} className="home-edu w-full overflow-hidden">
+      <Suspense fallback={null}><TypeParam onChange={setType} onSearch={setSearch} /></Suspense>
       {compact && (heading ? (
         <header className="mx-auto max-w-6xl px-4 pt-8 sm:px-8 sm:pt-12"><h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">{heading}</h1></header>
       ) : waiting ? (
@@ -332,7 +375,7 @@ export default function HomeContent({ grade = null, type = null, heading, descri
           <label className="group flex min-h-14 w-full items-center gap-3 rounded-2xl border border-edu-line bg-white px-5 shadow-[var(--shadow-edu)] transition focus-within:border-indigo-300 focus-within:ring-4 focus-within:ring-indigo-100 lg:max-w-sm">
             <Search size={20} aria-hidden="true" className="text-edu-muted transition-colors group-focus-within:text-edu-indigo" />
             <span className="sr-only">Tìm kiếm đề thi</span>
-            <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Tìm theo tên đề thi…" className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-edu-muted" />
+            <input type="search" value={search} aria-label="Tìm theo tên đề thi" onChange={e => { setSearch(e.target.value); keepSearch(e.target.value); }} placeholder="Tìm theo tên đề thi…" className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-edu-muted" />
           </label>
         </div>
 
@@ -378,6 +421,9 @@ export default function HomeContent({ grade = null, type = null, heading, descri
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">{filtered.map((exam, i) => <ExamCard key={exam.id} exam={exam} index={i} />)}</div>
         )}
       </section>
+
+      {/* Cuối trang: đề và việc cần làm quan trọng hơn lời mời cài app. */}
+      {compact && !heading && !waiting && <div className="mx-auto max-w-6xl px-4 pb-10 sm:px-8"><InstallCard /></div>}
 
       {!compact && <section className="relative bg-edu-surface" aria-labelledby="learning-path-title">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 sm:py-24">

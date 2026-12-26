@@ -123,10 +123,9 @@ export default function StudentClassesPage() {
         {classesLoading ? <Spinner /> : loadError ? (
           <div className="rounded-2xl border border-danger-200 bg-danger-50 p-5 text-sm text-danger-700"><p>Chưa tải được danh sách lớp. Kiểm tra mạng rồi thử lại.</p><button type="button" onClick={() => void fetchMemberships()} className="mt-3 min-h-11 rounded-xl border border-danger-200 bg-white px-4 font-semibold">Thử lại</button></div>
         ) : activeClasses.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-gray-200 bg-white py-14 text-center">
-            <GraduationCap className="mx-auto h-12 w-12 text-brand-400" />
-            <p className="mt-4 text-lg font-bold text-gray-800">Chưa có lớp đã được duyệt</p>
-            <p className="mt-1 text-sm text-gray-500">Gửi mã lớp bên dưới và chờ giáo viên xác nhận.</p>
+          <div className="flex items-center gap-3 rounded-2xl border border-dashed border-gray-300 bg-white p-4">
+            <GraduationCap className="h-8 w-8 shrink-0 text-brand-500" aria-hidden="true" />
+            <p className="text-sm text-gray-700">{pendingClasses.length > 0 ? "Được duyệt là lớp hiện ở đây." : "Em chưa vào lớp nào. Nhập mã lớp giáo viên gửi ở ngay bên dưới."}</p>
           </div>
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

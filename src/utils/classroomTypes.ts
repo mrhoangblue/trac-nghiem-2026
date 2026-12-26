@@ -118,7 +118,8 @@ export interface ClassLeaderboardStudent {
   fullName: string;
   avatarUrl: string;
   completedExamCount: number;
-  bestScoreAverage: number;
+  /** null: học sinh đang xem không được thấy điểm của bạn này. */
+  bestScoreAverage: number | null;
   attemptCount: number;
 }
 
@@ -128,6 +129,8 @@ export interface ClassLeaderboardView {
   participatingStudentCount: number;
   viewerStudentId: string | null;
   students: ClassLeaderboardStudent[];
+  /** Chỉ có với học sinh: ba bạn điểm cao nhất và chính em. */
+  scoreBoard?: Array<{ student: ClassLeaderboardStudent; rank: number }>;
   /** Điểm cao nhất từng đề của chính người xem, cũ trước mới sau. */
   viewerHistory: Array<{ title: string; score: number; atMillis: number }>;
 }

@@ -1,10 +1,26 @@
+"use client";
+
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowUpRight, BookOpen, GraduationCap, History, Mail, Phone } from "lucide-react";
+import { useAuth } from "@/lib/AuthContext";
 
+/** Đã đăng nhập thì menu có đủ đường đi, chân trang chỉ giữ phần liên hệ. */
 export default function Footer() {
+  const { user } = useAuth();
+  if (user) return (
+    <footer className="site-footer mt-auto border-t border-gray-200 bg-white px-4 py-3 text-sm text-gray-600 sm:px-6">
+      <p className="flex flex-wrap items-center justify-center gap-x-4 sm:justify-between">
+        <span>© 2026 Thầy Hoàng Blue</span>
+        <span className="flex flex-wrap items-center gap-x-4">
+          <a href="mailto:mrhoangblue@gmail.com" className="inline-flex min-h-11 items-center gap-1.5 hover:text-brand-700"><Mail size={15} aria-hidden="true" />Góp ý</a>
+          <a href="tel:0962543567" className="inline-flex min-h-11 items-center gap-1.5 hover:text-brand-700"><Phone size={15} aria-hidden="true" />0962 543 567</a>
+        </span>
+      </p>
+    </footer>
+  );
   return (
-    <footer className="relative mt-auto overflow-hidden bg-[#0B0F2E] text-white">
+    <footer className="site-footer relative mt-auto overflow-hidden bg-[#0B0F2E] text-white">
       <div aria-hidden="true" className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-indigo-400/70 to-transparent" />
       <div aria-hidden="true" className="pointer-events-none absolute -left-40 -top-40 h-96 w-96 rounded-full bg-indigo-600/25 blur-3xl" />
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-48 right-0 h-96 w-96 rounded-full bg-violet-600/20 blur-3xl" />

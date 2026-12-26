@@ -119,7 +119,7 @@ export default function Header() {
               <button
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Mở menu"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-gray-600 transition-colors hover:bg-brand-50 hover:text-brand-700 md:hidden"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-gray-600 transition-colors hover:bg-brand-50 hover:text-brand-700 md:hidden"
               >
                 <Menu size={22} />
               </button>
@@ -157,8 +157,8 @@ export default function Header() {
             {loading ? (
               <div className="h-10 w-32 animate-pulse rounded-full bg-gray-100" />
             ) : user ? (
-              <div className="flex items-center gap-2 rounded-full border border-gray-200 bg-white/80 py-1 pl-1 pr-1 shadow-sm sm:pr-1.5">
-                <Link href="/tai-khoan" title="Tài khoản & cài đặt" className="flex items-center gap-2 rounded-full transition hover:opacity-80">
+              <div className="flex items-center gap-2 rounded-full border border-gray-200 bg-white/80 shadow-sm sm:px-1.5">
+                <Link href="/tai-khoan" title="Tài khoản & cài đặt" className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full transition hover:opacity-80">
                   {avatarUrl ? (
                     <img
                       src={avatarUrl}

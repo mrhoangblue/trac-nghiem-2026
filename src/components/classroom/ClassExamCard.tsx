@@ -53,7 +53,7 @@ export default function ClassExamCard({ exam, href, canEdit }: { exam: ClassExam
 
   let countdown = "";
   if (now) {
-    if (exam.status === "open") countdown = end ? `Còn ${duration(end - now)}` : "Không giới hạn thời gian";
+    if (exam.status === "open") countdown = end ? `Còn ${duration(end - now)}` : "Không có hạn nộp";
     else if (exam.status === "upcoming" && start) countdown = `Mở sau ${duration(start - now)}`;
     else if (exam.status === "closed" && end) countdown = `Đóng ${duration(now - end)} trước`;
   }
@@ -89,7 +89,7 @@ export default function ClassExamCard({ exam, href, canEdit }: { exam: ClassExam
         </p>
         {exam.partCounts && <ExamPartsBar counts={exam.partCounts} compact className="mt-2.5" />}
 
-        <div className="mt-3 rounded-xl bg-gray-50 px-3 py-2 text-[11px] ring-1 ring-gray-100">
+        {(start !== null || end !== null) && <div className="mt-3 rounded-xl bg-gray-50 px-3 py-2 text-[11px] ring-1 ring-gray-100">
           <p className="flex items-center gap-1.5 font-semibold tabular-nums text-gray-700">
             <span className="truncate">{shortDate(exam.startTime, "Mở ngay")}</span>
             <ArrowRight size={11} aria-hidden="true" className="shrink-0 text-gray-300" />
@@ -100,18 +100,18 @@ export default function ClassExamCard({ exam, href, canEdit }: { exam: ClassExam
               <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500" style={{ width: `${elapsed}%` }} />
             </div>
           )}
-        </div>
+        </div>}
 
         <div className="mt-auto flex items-center justify-between gap-2 pt-3">
           <p className={`inline-flex min-w-0 items-center gap-1 text-xs font-semibold ${exam.status === "open" ? "text-emerald-700" : exam.status === "upcoming" ? "text-indigo-700" : "text-gray-500"}`}>
             {countdown && <><Hourglass size={12} aria-hidden="true" className="shrink-0" /><span className="truncate">{countdown}</span></>}
           </p>
           {canOpen ? (
-            <Link href={href} aria-label={`${buttonLabel}: ${exam.title}`} className="edu-btn inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white">
+            <Link href={href} aria-label={`${buttonLabel}: ${exam.title}`} className="edu-btn inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white">
               {buttonLabel}<ArrowRight size={14} aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-0.5" />
             </Link>
           ) : (
-            <span className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl bg-gray-100 px-3 text-xs font-semibold text-gray-500">
+            <span className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-gray-100 px-3 text-xs font-semibold text-gray-500">
               {exam.status === "upcoming" ? <><CalendarClock size={13} aria-hidden="true" />Chưa mở</> : <><Lock size={12} aria-hidden="true" />Đã đóng</>}
             </span>
           )}

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, ChevronRight, ClipboardList, FileQuestion, GraduationCap, Hourglass, RotateCcw } from "lucide-react";
-import InstallCard from "@/components/student/InstallCard";
 import { duration, useMinuteNow } from "@/components/classroom/ClassExamCard";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentView } from "@/lib/useStudentView";
@@ -48,7 +47,9 @@ export default function TodayPanel() {
 
   const firstName = (userProfile?.fullName ?? "").trim().split(/\s+/).pop() ?? "";
   const todos = data?.todos ?? [];
+  const waiting = data?.classCount === 0 && (data.pendingClasses?.length ?? 0) > 0;
   const summary = !data ? "Đang xem các lớp của em…"
+    : waiting ? "Yêu cầu vào lớp của em đã gửi."
     : data.classCount === 0 ? "Vào lớp để nhận bài từ giáo viên."
     : todos.length === 0 ? "Em đã làm hết bài được giao."
     : `Em còn ${todos.length} bài cần làm${data.weekDone ? `, tuần này đã nộp ${data.weekDone} bài` : ""}.`;
@@ -70,6 +71,12 @@ export default function TodayPanel() {
           <section aria-label="Việc cần làm" className="overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-[var(--shadow-soft)]">
             {!data ? (
               <div aria-hidden="true" className="space-y-3 p-4 motion-safe:animate-pulse">{[0, 1, 2].map((item) => <div key={item} className="h-16 rounded-2xl bg-gray-100" />)}</div>
+            ) : waiting ? (
+              <div className="px-5 py-8 text-center">
+                <Hourglass size={36} className="mx-auto text-amber-600" aria-hidden="true" />
+                <p className="mt-3 font-semibold text-gray-900">Đang chờ giáo viên duyệt vào {data.pendingClasses?.join(", ")}</p>
+                <p className="mt-1 text-sm text-gray-600">Được duyệt là bài của lớp hiện ở đây. Trong lúc chờ, em luyện đề bên dưới nhé.</p>
+              </div>
             ) : data.classCount === 0 ? (
               <div className="px-5 py-8 text-center">
                 <GraduationCap size={36} className="mx-auto text-indigo-500" aria-hidden="true" />
@@ -130,7 +137,6 @@ export default function TodayPanel() {
                 </ul>
               </section>
             )}
-            <InstallCard />
           </div>
         </div>
       )}

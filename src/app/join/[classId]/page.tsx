@@ -134,7 +134,12 @@ export default function JoinClassByLinkPage() {
           </p>
         </div>
 
-        {result?.success ? (
+        {classData?.isMember ? (
+          <div className="text-center">
+            <p className="text-base font-semibold text-gray-800">Em đã ở trong lớp này rồi.</p>
+            <Link href={`/student/classes/${classId}`} className="edu-btn mt-5 inline-flex min-h-12 w-full items-center justify-center rounded-xl px-5 text-sm font-semibold text-white">Vào lớp</Link>
+          </div>
+        ) : result?.success ? (
           <div className="flex flex-col items-center gap-4 py-4">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-lg shadow-emerald-500/30"><Check size={28} aria-hidden="true" /></div>
             <p className="text-success-700 font-bold text-center">{result.message}</p>

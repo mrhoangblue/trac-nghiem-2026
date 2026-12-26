@@ -60,7 +60,7 @@ export default function StudentAssignmentResultPage() {
 
   const { assignment, current } = state.data;
   return (
-    <main className="workspace-page mx-auto w-full max-w-4xl px-4 py-8">
+    <div className="workspace-page mx-auto w-full max-w-4xl px-4 py-8">
       {back}
       <h1 className="mt-5 font-display text-2xl font-extrabold text-gray-900">{assignment.title}</h1>
       {!current ? (
@@ -90,6 +90,6 @@ export default function StudentAssignmentResultPage() {
           </section>
         </>
       )}
-    </main>
+    </div>
   );
 }

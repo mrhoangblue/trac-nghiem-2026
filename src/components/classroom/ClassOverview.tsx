@@ -142,7 +142,7 @@ export default function ClassOverview({
                         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
                           <span>{item.kind === "exam" ? "Bài thi" : "Bài tập"} · {item.detail}</span>
                           {left !== null && (
-                            <span className={`inline-flex items-center gap-1 font-semibold ${left < 0 ? "text-gray-400" : urgent ? "text-rose-600" : "text-emerald-700"}`}>
+                            <span className={`inline-flex items-center gap-1 font-semibold ${left < 0 ? "text-gray-500" : urgent ? "text-rose-600" : "text-emerald-700"}`}>
                               <Hourglass size={11} aria-hidden="true" />{left < 0 ? "Đã quá hạn" : `Còn ${duration(left)}`}
                             </span>
                           )}

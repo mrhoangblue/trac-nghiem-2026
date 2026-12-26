@@ -137,6 +137,9 @@ export async function GET(request: NextRequest) {
     const completedCount = owned.filter(({ data }) =>
       data.status === "COMPLETED" && data.isTeacherPreview !== true
     ).length;
+    // Lần nộp gần nhất: bìa đề nhắc điểm cũ và cho mở lại bài.
+    const last = owned.filter(({ data }) => data.status === "COMPLETED" && data.isTeacherPreview !== true)
+      .sort((left, right) => (timestampMillis(right.data.submittedAt) ?? 0) - (timestampMillis(left.data.submittedAt) ?? 0))[0];
     const inProgress = owned
       .filter(({ data }) => data.status === "IN_PROGRESS")
       .sort((left, right) => (
@@ -163,6 +166,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       completedCount,
+      previous: last ? {
+        id: last.id,
+        total: last.data.gradingStatus !== "pending" && typeof last.data.scores?.total === "number" ? last.data.scores.total : null,
+      } : null,
       essayUpload: essayStage ? {
         id: essayStage.id,
         uploadDeadlineMillis: uploadWindow(essayStage.data).deadline,

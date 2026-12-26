@@ -3,9 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { deleteFromR2, getR2ObjectMetadata } from "@/lib/r2Storage";
 import { verifyAuth, type AuthContextData } from "@/lib/verifyAuth";
-import { parseExamDateTime } from "@/lib/examAccess";
+import { examStatus } from "@/lib/examAccess";
 import { normalizeResourceLink } from "@/utils/classResourceLinks";
-import { flattenCourseResources, progressDocumentId } from "@/utils/courseProgress";
+import { compareCourseTitles, flattenCourseResources, progressDocumentId, resourceBlocker } from "@/utils/courseProgress";
 import { loadStudentResults } from "@/lib/examResults";
 import { examQuestionCount, loadClassExams } from "@/lib/examSummaryQuery";
 import type { ExamResultSummary } from "@/utils/examResultSummary";
@@ -13,7 +13,6 @@ import { partCountsFromDoc } from "@/utils/examStructure";
 import type {
   ClassCourseLesson,
   ClassCourseResource,
-  ClassExamStatus,
   ClassResourceSource,
   ClassResourceType,
 } from "@/utils/classroomTypes";
@@ -99,15 +98,6 @@ function toIso(value: unknown): string | null {
     return new Date(value).toISOString();
   }
   return null;
-}
-
-function examStatus(startTime: unknown, endTime: unknown): ClassExamStatus {
-  const now = Date.now();
-  const start = parseExamDateTime(startTime)?.getTime();
-  const end = parseExamDateTime(endTime)?.getTime();
-  if (start !== undefined && now < start) return "upcoming";
-  if (end !== undefined && now > end) return "closed";
-  return "open";
 }
 
 async function getAccess(request: NextRequest, classId: string): Promise<ClassAccess | NextResponse> {
@@ -214,16 +204,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       const responseCourse = access.isTeacher
         ? serialized
         : (() => {
-            const flattened = flattenCourseResources(serialized.lessons);
             const completed = new Set(progress[serialized.id] ?? []);
             return {
               ...serialized,
               lessons: serialized.lessons.map((lesson) => ({
                 ...lesson,
                 resources: lesson.resources.map((resource) => {
-                  const index = flattened.findIndex((item) => item.id === resource.id);
-                  const unlocked = flattened.slice(0, index).every((item) => completed.has(item.id));
-                  return unlocked ? resource : { ...resource, url: "", embedUrl: "", storageKey: undefined, examId: undefined };
+                  return resourceBlocker(serialized.lessons, resource.id, completed) === null ? resource : { ...resource, url: "", embedUrl: "", storageKey: undefined, examId: undefined };
                 }),
               })),
             };
@@ -257,6 +244,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       .filter((course) => access.isTeacher || course.data().published === true)
       .map(serializeCourse)
       .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+    // Học sinh thấy Chương I trước; giáo viên giữ thứ tự mới tạo trước để tìm khóa vừa làm.
+    if (!access.isTeacher) fullCourses.sort((a, b) => compareCourseTitles(a.title, b.title));
 
     const progress: Record<string, string[]> = {};
     if (!access.isTeacher && fullCourses.length > 0) {

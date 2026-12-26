@@ -6,6 +6,7 @@ import { ChevronRight, GraduationCap, Hourglass, RotateCcw, Sparkles } from "luc
 import StateIcon from "@/components/StateIcon";
 import { useAuth } from "@/lib/AuthContext";
 import { readView, writeView } from "@/lib/viewCache";
+import { personalTrend } from "@/utils/classRanking";
 import { formatDateTime } from "@/utils/examTypes";
 
 interface Submission {
@@ -80,6 +81,9 @@ export default function StudentHistoryPage() {
     return result;
   }, [items]);
 
+  // Bài gần nhất so với mức trung bình các bài trước, cùng cách tính với "Tiến bộ của em" trong lớp.
+  const trend = personalTrend(items.filter((item) => item.gradingStatus !== "pending" && !item.isTeacherPreview).slice(0, 10).reverse().map((item) => ({ score: item.scores.total })));
+
   if (!authLoading && !user) {
     return (
       <div className="mx-auto max-w-md px-4 py-24 text-center">
@@ -97,6 +101,14 @@ export default function StudentHistoryPage() {
         <h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Kết quả của em</h1>
         {submissions && items.length > 0 && <p className="mt-1 text-base text-gray-600">{items.length} bài đã nộp{pendingCount ? `, ${pendingCount} bài đang chờ chấm` : ""}. Bấm vào bài để xem lời giải.</p>}
       </header>
+
+      {trend && (
+        <p className={`rounded-2xl border px-4 py-3 text-base leading-7 ${trend.change > 0 ? "border-emerald-200 bg-emerald-50 text-emerald-950" : "border-indigo-200 bg-indigo-50 text-indigo-950"}`}>
+          {trend.change > 0 ? <>Bài gần nhất cao hơn mức trung bình các bài trước <b>{fmt(trend.change)} điểm</b>.</>
+            : trend.change === 0 ? "Bài gần nhất bằng mức trung bình các bài trước."
+            : <>Bài gần nhất được <b>{fmt(trend.latest)}</b>, trung bình các bài trước là <b>{fmt(trend.previousAverage)}</b>. Mở bài ra xem câu sai rồi thử lại nhé.</>}
+        </p>
+      )}
 
       {failed && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger-200 bg-danger-50 p-4">
