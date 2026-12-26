@@ -113,6 +113,8 @@ export interface ClassExamSummary {
   submitted: boolean;
   submissionId?: string;
   totalScore?: number;
+  /** Chỉ học sinh: đã làm mà đề còn mở và còn lượt. */
+  canRetake?: boolean;
 }
 
 export interface ClassLeaderboardStudent {

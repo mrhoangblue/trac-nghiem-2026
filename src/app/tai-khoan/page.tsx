@@ -255,7 +255,7 @@ function AccountForm() {
       <section className="relative overflow-hidden rounded-3xl p-4 text-white sm:p-7">
         <MathCover seed={user.uid} place="right" />
         <div className="relative flex items-center gap-4 sm:gap-5">
-          <div className="relative h-20 w-20 shrink-0 sm:h-24 sm:w-24">
+          <div className="relative mb-3 mr-3 h-20 w-20 shrink-0 sm:h-24 sm:w-24">
             {avatarUrl ? (
               // Ảnh Google hoặc R2: kích thước nhỏ, không cần tối ưu qua next/image.
               // eslint-disable-next-line @next/next/no-img-element
@@ -268,7 +268,7 @@ function AccountForm() {
               onClick={() => fileRef.current?.click()}
               disabled={avatarBusy}
               aria-label="Đổi ảnh đại diện"
-              className="absolute -bottom-1.5 -right-1.5 flex h-11 w-11 items-center justify-center rounded-full bg-white text-indigo-700 shadow-lg transition hover:scale-105 disabled:opacity-60"
+              className="absolute -bottom-4 -right-4 flex h-11 w-11 items-center justify-center rounded-full bg-white text-indigo-700 shadow-lg transition hover:scale-105 disabled:opacity-60"
             >
               {avatarBusy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Camera size={16} aria-hidden="true" />}
             </button>
@@ -292,7 +292,7 @@ function AccountForm() {
       </section>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start">
-        <nav aria-label="Mục tài khoản" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:sticky lg:top-24 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
+        <nav aria-label="Mục tài khoản" className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl border border-gray-200 bg-white p-1.5 lg:sticky lg:top-24 lg:flex lg:flex-col">
           {tabs.map(({ id, label, icon: Icon }) => {
             const active = tab === id;
             return (
@@ -301,15 +301,13 @@ function AccountForm() {
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => selectTab(id)}
-                className={`inline-flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold transition lg:w-full ${active ? "bg-white text-brand-700 shadow-sm ring-1 ring-brand-200" : "text-gray-600 hover:bg-white/70 hover:text-gray-900"}`}
+                className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[13px] font-semibold transition-colors sm:min-h-12 sm:flex-row sm:gap-2.5 sm:px-3.5 sm:text-sm lg:w-full lg:justify-start ${active ? "bg-brand-100 text-brand-900" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"}`}
               >
-                <span className={`flex h-7 w-7 items-center justify-center rounded-lg ${active ? "bg-gradient-to-br from-indigo-500 to-violet-500 text-white" : "bg-gray-100 text-gray-500"}`}><Icon size={15} aria-hidden="true" /></span>
+                <Icon size={18} aria-hidden="true" className="shrink-0" />
                 {label}
               </button>
             );
           })}
-          <Link href="/cai-app" className="inline-flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold text-gray-600 hover:bg-white/70 hover:text-gray-900 lg:w-full"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-100 text-gray-600"><Smartphone size={15} aria-hidden="true" /></span>Cài app</Link>
-          <button type="button" onClick={logout} className="inline-flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold text-danger-700 hover:bg-danger-50 lg:w-full"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-danger-50"><LogOut size={15} aria-hidden="true" /></span>Đăng xuất</button>
         </nav>
 
         <div className="min-w-0">
@@ -476,6 +474,10 @@ function AccountForm() {
               </div>
             </Panel>
           )}
+          <div className="mt-6 grid gap-3 sm:grid-cols-2">
+            <Link href="/cai-app" className="inline-flex min-h-12 items-center justify-center gap-2.5 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800 hover:bg-gray-50"><Smartphone size={18} aria-hidden="true" />Cài app lên điện thoại</Link>
+            <button type="button" onClick={logout} className="inline-flex min-h-12 items-center justify-center gap-2.5 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-danger-700 hover:bg-danger-50"><LogOut size={18} aria-hidden="true" />Đăng xuất</button>
+          </div>
         </div>
       </div>
     </div>

@@ -9,6 +9,7 @@ import { ScoreResult, P2_TABLE, normalizeAnswer } from "@/utils/examTypes";
 import ReviewMode, { type EssayReview } from "@/components/ReviewMode";
 import EssayGradedWork, { useEssayResult } from "@/components/essay/EssayGradedWork";
 import { useAuth } from "@/lib/AuthContext";
+import { usePageTitle } from "@/lib/usePageTitle";
 import { essayQuestionPoints, examMaxScore, hasEssayPart } from "@/utils/examStructure";
 import { answersToDisplay, buildExamVersion } from "@/utils/examVersions";
 import StateIcon from "@/components/StateIcon";
@@ -118,6 +119,7 @@ export default function ReviewPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [examTitle, setExamTitle] = useState("");
+  usePageTitle(examTitle && `Xem lại: ${examTitle}`);
   const [questions, setQuestions] = useState<ParsedQuestion[]>([]);
   const [p1Ans, setP1Ans] = useState<Record<number, number>>({});
   const [p2Ans, setP2Ans] = useState<Record<number, (boolean | null)[]>>({});

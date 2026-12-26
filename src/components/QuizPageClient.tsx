@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { AlertCircle, BookOpenCheck, KeyRound, LockKeyhole, LogIn, RefreshCw } from "lucide-react";
 import QuizClient, { QuizClientProps } from "@/components/QuizClient";
 import { useAuth } from "@/lib/AuthContext";
+import { usePageTitle } from "@/lib/usePageTitle";
 import { ScoringConfig, TimingConfig } from "@/utils/examTypes";
 import { formatDateTime } from "@/utils/examTypes";
 import { normalizeStructure, orderQuestionsByPart } from "@/utils/examStructure";
@@ -45,6 +46,7 @@ export default function QuizPageClient({ examId }: { examId: string }) {
   const { user, login } = useAuth();
   const [quiz, setQuiz] = useState<QuizData | null>(null);
   const [metadata, setMetadata] = useState<AccessMetadata | null>(null);
+  usePageTitle(metadata?.title);
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [needsPassword, setNeedsPassword] = useState(false);

@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { rememberCourse } from "@/lib/viewCache";
 import { useAuth } from "@/lib/AuthContext";
+import { usePageTitle } from "@/lib/usePageTitle";
 import { useStudentMode } from "@/lib/StudentModeContext";
 const LessonDiscussion = dynamic(() => import("@/components/classroom/LessonDiscussion"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 const ClassActivityHub = dynamic(() => import("@/components/classroom/ClassActivityHub"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
@@ -26,6 +27,7 @@ import type {
 } from "@/utils/classroomTypes";
 import StateIcon from "@/components/StateIcon";
 import ClassExamCard from "@/components/classroom/ClassExamCard";
+import StudentExams from "@/components/classroom/StudentExams";
 import TeacherOverview from "@/components/classroom/TeacherOverview";
 import CourseEditor from "@/components/classroom/CourseEditor";
 import { CourseForm, LessonForm, ResourceForm, type CourseDraft, type LessonDraft, type ResourceDraft } from "@/components/classroom/CourseForms";
@@ -952,6 +954,8 @@ export default function ClassLearningContent({
     return () => window.clearTimeout(timer);
   }, [praise]);
 
+  usePageTitle((courseId && data?.courses[0]?.title) || data?.class.name);
+
   const visibleExams = useMemo(() => {
     const filtered = (data?.exams ?? []).filter((exam) => examFilter === "all" || exam.status === examFilter);
     return [...filtered].sort((a, b) => {
@@ -974,10 +978,12 @@ export default function ClassLearningContent({
   }
   if (loading) {
     return (
-      <div role="status" aria-label="Đang tải lớp học" className="space-y-5 motion-safe:animate-pulse">
-        <div className="h-40 rounded-3xl bg-gradient-to-br from-indigo-100 to-violet-100" />
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((item) => <div key={item} className="h-[4.25rem] rounded-2xl bg-gray-100" />)}</div>
-        <div className="h-64 rounded-3xl bg-gray-100" />
+      <div role="status" aria-label="Đang tải lớp học" className="space-y-4 motion-safe:animate-pulse">
+        {/* Đúng chỗ của bìa lớp, thanh tab và thẻ đầu tiên, để lúc có dữ liệu trang không giật. */}
+        <div className="h-[4.5rem] rounded-2xl bg-indigo-200 sm:h-[5.25rem]" />
+        <div className="h-[3.75rem] rounded-2xl bg-white" />
+        <div className="h-48 rounded-3xl bg-indigo-100" />
+        <div className="space-y-3">{[0, 1, 2].map((item) => <div key={item} className="h-20 rounded-2xl bg-white" />)}</div>
         <span className="sr-only">Đang tải lớp học…</span>
       </div>
     );
@@ -1180,8 +1186,8 @@ export default function ClassLearningContent({
 <section className="space-y-4" aria-labelledby="exam-section-title">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <h2 id="exam-section-title" className="font-display text-xl font-extrabold text-gray-900">Bài thi</h2>
-          {/* Ít đề thì nhìn một lượt là thấy hết: học sinh không cần bộ lọc. */}
-          {data.exams.length >= 6 && <div className="flex flex-wrap gap-2">
+          {/* Học sinh đã có đề chia nhóm sẵn nên không cần bộ lọc. */}
+          {canEdit && data.exams.length >= 6 && <div className="flex flex-wrap gap-2">
             <select aria-label="Lọc theo trạng thái" value={examFilter} onChange={(event) => setExamFilter(event.target.value as "all" | ClassExamStatus)} className="min-h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold outline-none focus:border-brand-500">
               <option value="all">Tất cả trạng thái</option>
               <option value="open">Đang mở</option>
@@ -1197,18 +1203,14 @@ export default function ClassLearningContent({
           {canEdit && <Link href={createExamHref} className="edu-btn inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white"><Plus size={17} aria-hidden="true" />Tạo đề cho lớp</Link>}
         </div>
 
-        {visibleExams.length === 0 ? (
+        {!canEdit && data.exams.length > 0 ? <StudentExams exams={data.exams} /> : visibleExams.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-600">{data.exams.length > 0 ? "Không có bài thi nào trong bộ lọc này." : canEdit ? <>Lớp chưa có bài thi. Đề đã có sẵn thì vào <Link href="/admin/exam-list" className="font-semibold text-brand-700 underline">Đề của tôi</Link>, bấm Sửa rồi chọn lớp ở mục Ai được làm bài.</> : "Chưa có bài thi nào."}</div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {visibleExams.map((exam) => {
-              const href = canEdit
-                ? `/admin/exam/${exam.id}?classId=${encodeURIComponent(classId)}`
-                : exam.submitted && exam.submissionId
-                  ? `/student/review/${exam.submissionId}`
-                  : `/quiz/${exam.id}`;
+              const href = `/admin/exam/${exam.id}?classId=${encodeURIComponent(classId)}`;
               return (
-                <ClassExamCard key={exam.id} exam={exam} href={href} canEdit={canEdit} />
+                <ClassExamCard key={exam.id} exam={exam} href={href} />
               );
             })}
           </div>

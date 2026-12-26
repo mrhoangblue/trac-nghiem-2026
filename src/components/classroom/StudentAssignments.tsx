@@ -26,7 +26,7 @@ function RowStatus({ item, now }: { item: ClassAssignmentView; now: number }) {
   if (item.status !== "open") return <span className="text-gray-600">Đã khóa, em chưa nộp</span>;
   if (!item.dueAt) return <span className="text-gray-600">Không có hạn nộp</span>;
   const left = Date.parse(item.dueAt) - now;
-  return <span className={left < 86_400_000 ? "font-semibold text-rose-700" : "text-gray-600"}>{now && left > 0 ? `Còn ${duration(left)} · ` : ""}hạn {when(item.dueAt)}</span>;
+  return <span className={left < 86_400_000 ? "font-semibold text-rose-700" : "text-gray-600"}>{now && left > 0 ? `Còn ${duration(left)} · ` : ""}<span className="whitespace-nowrap">hạn {when(item.dueAt)}</span></span>;
 }
 
 /**

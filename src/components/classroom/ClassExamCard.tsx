@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowRight, CalendarClock, CheckCircle2, Clock3, Eye, FileQuestion, Hourglass, Lock, Pencil, PenLine } from "lucide-react";
+import { ArrowRight, CalendarClock, Clock3, Eye, FileQuestion, Hourglass, Lock, Pencil, PenLine } from "lucide-react";
 import ActionMenu from "@/components/ActionMenu";
 import ExamPartsBar from "@/components/ExamPartsBar";
 import { trackSpotlight } from "@/utils/spotlight";
@@ -44,13 +44,12 @@ export function duration(ms: number): string {
   return `${Math.round(hours / 24)} ngày`;
 }
 
-/** Thẻ bài thi được giao cho lớp. */
-export default function ClassExamCard({ exam, href, canEdit }: { exam: ClassExamSummary; href: string; canEdit: boolean }) {
+/** Thẻ bài thi trong lớp của giáo viên. Học sinh dùng StudentExams. */
+export default function ClassExamCard({ exam, href }: { exam: ClassExamSummary; href: string }) {
   const now = useMinuteNow();
   const style = STATUS_STYLE[exam.status];
   const start = parseTime(exam.startTime);
   const end = parseTime(exam.endTime);
-  const canOpen = canEdit || exam.status === "open" || exam.submitted;
 
   let countdown = "";
   if (now) {
@@ -61,8 +60,6 @@ export default function ClassExamCard({ exam, href, canEdit }: { exam: ClassExam
   const elapsed = now && exam.status === "open" && start && end && end > start
     ? Math.min(100, Math.max(0, ((now - start) / (end - start)) * 100))
     : null;
-
-  const buttonLabel = canEdit ? "Kết quả" : exam.submitted ? "Xem lại" : "Làm bài";
 
   return (
     <article onPointerMove={trackSpotlight} className="edu-card group flex overflow-hidden rounded-2xl">
@@ -75,16 +72,10 @@ export default function ClassExamCard({ exam, href, canEdit }: { exam: ClassExam
             ) : exam.status === "upcoming" ? <CalendarClock size={12} aria-hidden="true" /> : <Lock size={11} aria-hidden="true" />}
             {style.label}
           </span>
-          {canEdit && <ActionMenu label={`Thao tác với ${exam.title}`} className="-my-2 -mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-gray-500 hover:bg-gray-100" items={[
+          <ActionMenu label={`Thao tác với ${exam.title}`} className="-my-2 -mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-gray-500 hover:bg-gray-100" items={[
             { label: "Xem đề", icon: Eye, href: `/admin/exam/${exam.id}/review`, newTab: true },
             { label: "Sửa đề, đổi giờ, đổi lớp", icon: Pencil, href: `/admin/edit-exam/${exam.id}` },
-          ]} />}
-          {exam.submitted && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-sm shadow-indigo-500/30">
-              <CheckCircle2 size={12} aria-hidden="true" />
-              {typeof exam.totalScore === "number" ? `${String(exam.totalScore).replace(".", ",")} điểm` : "Chờ chấm"}
-            </span>
-          )}
+          ]} />
         </div>
 
         <h3 className="mt-2 line-clamp-2 font-display text-[15px] font-bold leading-6 text-gray-900 transition-colors group-hover:text-brand-700" title={exam.title}>{exam.title}</h3>
@@ -111,16 +102,10 @@ export default function ClassExamCard({ exam, href, canEdit }: { exam: ClassExam
           <p className={`inline-flex min-w-0 items-center gap-1 text-xs font-semibold ${exam.status === "open" ? "text-emerald-700" : exam.status === "upcoming" ? "text-indigo-700" : "text-gray-500"}`}>
             {countdown && <><Hourglass size={12} aria-hidden="true" className="shrink-0" /><span className="truncate">{countdown}</span></>}
           </p>
-          {canEdit && Boolean(exam.pendingEssays) && <Link href={`/admin/grade/${exam.id}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 px-3 text-xs font-semibold text-violet-800 hover:bg-violet-100"><PenLine size={14} aria-hidden="true" />Chấm {exam.pendingEssays} bài</Link>}
-          {canOpen ? (
-            <Link href={href} aria-label={`${buttonLabel}: ${exam.title}`} className="edu-btn inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white">
-              {buttonLabel}<ArrowRight size={14} aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-0.5" />
-            </Link>
-          ) : (
-            <span className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-gray-100 px-3 text-xs font-semibold text-gray-500">
-              {exam.status === "upcoming" ? <><CalendarClock size={13} aria-hidden="true" />Chưa mở</> : <><Lock size={12} aria-hidden="true" />Đã đóng</>}
-            </span>
-          )}
+          {Boolean(exam.pendingEssays) && <Link href={`/admin/grade/${exam.id}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 px-3 text-xs font-semibold text-violet-800 hover:bg-violet-100"><PenLine size={14} aria-hidden="true" />Chấm {exam.pendingEssays} bài</Link>}
+          <Link href={href} aria-label={`Kết quả: ${exam.title}`} className="edu-btn inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white">
+            Kết quả<ArrowRight size={14} aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-0.5" />
+          </Link>
         </div>
       </div>
     </article>

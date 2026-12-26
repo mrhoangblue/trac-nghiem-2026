@@ -9,6 +9,7 @@ import { compareCourseTitles, flattenCourseResources, progressDocumentId, resour
 import { loadStudentResults } from "@/lib/examResults";
 import { examQuestionCount, loadClassExams } from "@/lib/examSummaryQuery";
 import type { ExamResultSummary } from "@/utils/examResultSummary";
+import { canRetake } from "@/utils/examCatalog";
 import { partCountsFromDoc } from "@/utils/examStructure";
 import type {
   ClassCourseLesson,
@@ -300,7 +301,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         // Giáo viên: chỉ đề có tự luận mới phải chấm tay, nên chỉ đọc bài của những đề đó.
         ...(access.isTeacher && partCounts?.p4 ? { pendingEssays: await pendingEssayCount(document.id) } : {}),
         submitted: Boolean(submission),
-        ...(submission && { submissionId: submission.id, totalScore: submission.totalScore }),
+        ...(result && submission && {
+          submissionId: submission.id, totalScore: submission.totalScore,
+          canRetake: canRetake(examStatus(data.startTime, data.endTime), Number(data.maxRetries ?? 1), result.attempts),
+        }),
       };
     }));
 

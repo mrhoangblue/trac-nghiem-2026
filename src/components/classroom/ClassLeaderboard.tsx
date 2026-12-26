@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Award, CheckCircle2, RefreshCw, Sprout, Trophy } from "lucide-react";
+import { ArrowRight, Award, CheckCircle2, RefreshCw, Sprout, Trophy } from "lucide-react";
+import ScoreLine from "@/components/student/ScoreLine";
+import { selectClassTab } from "@/components/classroom/ClassTabs";
 import { useAuth } from "@/lib/AuthContext";
 import { personalTrend, rankStudents, type RankingKey as BoardKey } from "@/utils/classRanking";
 import type { ClassLeaderboardStudent, ClassLeaderboardView } from "@/utils/classroomTypes";
@@ -9,7 +11,6 @@ import type { ClassLeaderboardStudent, ClassLeaderboardView } from "@/utils/clas
 const BOARD_META: Record<BoardKey, {
   title: string;
   description: string;
-  accent: string;
   icon: typeof Trophy;
   value: (student: ClassLeaderboardStudent) => string;
   detail: (student: ClassLeaderboardStudent) => string;
@@ -17,7 +18,6 @@ const BOARD_META: Record<BoardKey, {
   completion: {
     title: "Hoàn thành nhiều nhất",
     description: "Số đề khác nhau đã hoàn thành",
-    accent: "from-emerald-500 to-teal-600",
     icon: CheckCircle2,
     value: (student) => `${student.completedExamCount} đề`,
     detail: (student) => `${student.attemptCount} lượt nộp hợp lệ`,
@@ -25,7 +25,6 @@ const BOARD_META: Record<BoardKey, {
   score: {
     title: "Điểm số nổi bật",
     description: "Điểm tốt nhất trung bình mỗi đề",
-    accent: "from-amber-400 to-orange-600",
     icon: Award,
     value: (student) => `${(student.bestScoreAverage ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}/10`,
     detail: (student) => `Đã hoàn thành ${student.completedExamCount} đề`,
@@ -49,32 +48,32 @@ function RankingRow({
 }) {
   const meta = BOARD_META[board];
   const medalClasses = rank === 1
-    ? "bg-gradient-to-br from-amber-300 to-amber-500 text-amber-950 shadow-amber-200"
+    ? "bg-amber-300 text-amber-950"
     : rank === 2
-      ? "bg-gradient-to-br from-slate-200 to-slate-400 text-slate-800 shadow-slate-200"
+      ? "bg-slate-300 text-slate-900"
       : rank === 3
-        ? "bg-gradient-to-br from-orange-300 to-orange-500 text-orange-950 shadow-orange-200"
-        : "bg-gray-100 text-gray-500";
+        ? "bg-orange-300 text-orange-950"
+        : "bg-gray-100 text-gray-700";
 
   return (
-    <li className={`grid grid-cols-[1.5rem_1.75rem_minmax(0,1fr)] sm:grid-cols-[1.75rem_2rem_minmax(0,1fr)_auto] items-center gap-2 rounded-xl px-2.5 py-2.5 transition ${current ? "bg-brand-50 ring-1 ring-brand-200" : "hover:bg-gray-50"}`}>
-      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-black shadow-sm ${medalClasses}`} aria-label={`Hạng ${rank}`}>
+    <li className={`flex min-h-14 items-center gap-3 rounded-xl px-2.5 py-2 ${current ? "bg-brand-50 ring-1 ring-brand-200" : "hover:bg-gray-50"}`}>
+      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold tabular-nums ${medalClasses}`} aria-label={`Hạng ${rank}`}>
         {rank}
       </span>
-      <span className="relative flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100 text-[10px] font-black text-brand-800 ring-2 ring-white">
+      <span className="relative hidden h-9 w-9 min-[380px]:flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100 text-xs font-bold text-brand-800">
         {student.avatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={student.avatarUrl} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
         ) : initials(student.fullName)}
       </span>
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 overflow-x-auto whitespace-nowrap text-[13px] sm:text-sm font-extrabold leading-5 text-gray-900" title={student.fullName}>{student.fullName}</span>
-          {current && <span className="shrink-0 rounded-full bg-brand-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">Em</span>}
+          <span className="min-w-0 truncate text-[15px] font-bold leading-6 text-gray-900" title={student.fullName}>{student.fullName}</span>
+          {current && <span className="shrink-0 rounded-full bg-brand-600 px-2 py-0.5 text-xs font-bold text-white">Em</span>}
         </span>
-        <span className="block overflow-hidden text-ellipsis whitespace-nowrap text-[11px] leading-4 text-gray-500">{meta.detail(student)}</span>
+        <span className="block overflow-hidden text-ellipsis whitespace-nowrap text-[13px] leading-5 text-gray-600">{meta.detail(student)}</span>
       </span>
-      <strong className="col-start-3 whitespace-nowrap text-left text-sm font-black sm:col-auto sm:text-right text-gray-900">{meta.value(student)}</strong>
+      <strong className="shrink-0 whitespace-nowrap text-right text-base font-bold tabular-nums text-gray-900">{meta.value(student)}</strong>
     </li>
   );
 }
@@ -99,7 +98,7 @@ function RankingBoard({ board, data }: { board: BoardKey; data: ClassLeaderboard
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3 className="text-base font-extrabold leading-6">{meta.title}</h3>
-            <p className="mt-1 text-[11px] font-medium leading-4 text-gray-500">{limited ? "Ba bạn dẫn đầu và vị trí của em" : meta.description}</p>
+            <p className="mt-0.5 text-sm leading-5 text-gray-600">{limited ? "Ba bạn dẫn đầu và vị trí của em" : meta.description}</p>
           </div>
           <span className="rounded-xl bg-white p-2 text-brand-700"><Icon className="h-4 w-4" /></span>
         </div>
@@ -148,9 +147,10 @@ function MyProgress({ data }: { data: ClassLeaderboardView }) {
   if (history.length === 0) {
     return (
       <div className="rounded-2xl border border-gray-200 bg-white px-5 py-9 text-center">
-        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600"><Sprout size={24} aria-hidden="true" /></span>
-        <p className="mt-3 font-semibold text-gray-800">Làm bài đầu tiên để bắt đầu theo dõi</p>
-        <p className="mt-1 text-sm text-gray-500">Từ đề thứ hai, em sẽ thấy mình tiến bộ thế nào.</p>
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700"><Sprout size={24} aria-hidden="true" /></span>
+        <p className="mt-3 font-display text-lg font-extrabold text-gray-900">{data.assignedExamCount ? "Em chưa làm bài thi nào của lớp" : "Lớp chưa có bài thi"}</p>
+        <p className="mx-auto mt-1 max-w-md text-base leading-7 text-gray-600">{data.assignedExamCount ? "Làm xong một bài là em thấy điểm của mình ở đây, từ bài thứ hai thì so được với lần trước." : "Khi giáo viên giao bài thi, điểm và tiến bộ của em sẽ hiện ở đây."}</p>
+        {data.assignedExamCount > 0 && <button type="button" onClick={() => selectClassTab("exams")} className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-700 px-6 text-base font-bold text-white hover:bg-brand-800">Xem bài thi của lớp<ArrowRight size={18} aria-hidden="true" /></button>}
       </div>
     );
   }
@@ -162,11 +162,12 @@ function MyProgress({ data }: { data: ClassLeaderboardView }) {
     <article className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
       <h3 className="font-display text-lg font-extrabold leading-7 text-gray-900">{headline}</h3>
       <p className="mt-0.5 text-sm text-gray-500">Đã làm {history.length}/{data.assignedExamCount} đề của lớp. Chỉ mình em thấy phần này.</p>
+      {history.length >= 3 && <div className="mt-4"><ScoreLine scores={history.slice(-8).map((item) => item.score)} label="Điểm từng đề, cũ đến mới" /></div>}
       <ol className="mt-4 space-y-3">
         {history.slice(-8).map((item, index, list) => (
           <li key={`${item.atMillis}-${index}`}>
             <p className="flex items-baseline justify-between gap-3 text-sm"><span className="min-w-0 truncate font-medium text-gray-700">{item.title}</span><strong className="tabular-nums text-gray-900">{point(item.score)}</strong></p>
-            <span aria-hidden="true" className="mt-1 block h-2 overflow-hidden rounded-full bg-gray-100"><span className={`block h-full rounded-full ${index === list.length - 1 ? "bg-emerald-500" : "bg-brand-300"}`} style={{ width: `${item.score * 10}%` }} /></span>
+            <span aria-hidden="true" className="mt-1 block h-2 overflow-hidden rounded-full bg-gray-100"><span className={`block h-full rounded-full ${index === list.length - 1 ? "bg-amber-500" : "bg-brand-500"}`} style={{ width: `${item.score * 10}%` }} /></span>
           </li>
         ))}
       </ol>
@@ -211,10 +212,8 @@ export default function ClassLeaderboard({ classId }: { classId: string }) {
   const boards = data?.viewerStudentId ? BOARDS : BOARDS.filter((item) => item.id !== "progress");
   const active = board ?? boards[0].id;
 
-  const participation = useMemo(() => {
-    if (!data?.studentCount) return 0;
-    return Math.round((data.participatingStudentCount / data.studentCount) * 100);
-  }, [data]);
+  // Chưa bạn nào làm bài: bảng trống không giúp gì, chỉ giữ phần của em.
+  const quiet = Boolean(data?.viewerStudentId) && data?.participatingStudentCount === 0;
 
   return (
     <section className="min-w-0 space-y-5" aria-labelledby="class-leaderboard-title">
@@ -227,9 +226,10 @@ export default function ClassLeaderboard({ classId }: { classId: string }) {
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /><span className="hidden sm:inline">Cập nhật</span>
         </button>
       </div>
-      {data && <p className="rounded-xl bg-brand-50 px-4 py-3 text-sm leading-6 text-brand-900"><strong>{data.participatingStudentCount}/{data.studentCount}</strong> học sinh đã làm bài · {data.assignedExamCount} đề được giao · {participation}% tham gia</p>}
+      {data && !quiet && <p className="text-base leading-7 text-gray-700"><strong>{data.participatingStudentCount}/{data.studentCount}</strong> {data.viewerStudentId ? "bạn" : "học sinh"} đã làm ít nhất một trong {data.assignedExamCount} đề của lớp.</p>}
       {loading && !data ? <p role="status" className="py-12 text-center text-sm text-gray-500">Đang tổng hợp thành tích…</p>
         : error ? <p role="alert" className="rounded-xl bg-danger-50 p-4 text-sm text-danger-700">{error}</p>
+        : data && quiet ? <MyProgress data={data} />
         : data ? <>
           <div role="radiogroup" aria-label="Tiêu chí xếp hạng" className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl bg-gray-100 p-1">
             {boards.map((item) => (
@@ -241,10 +241,10 @@ export default function ClassLeaderboard({ classId }: { classId: string }) {
           </div>
           {active === "progress" ? <MyProgress data={data} /> : <RankingBoard key={active} board={active} data={data} />}
         </> : null}
-      <details className="text-xs leading-6 text-gray-500">
+      {!quiet && <details className="text-sm leading-6 text-gray-600">
         <summary className="min-h-11 cursor-pointer py-2 font-semibold text-gray-700">Cách tính xếp hạng</summary>
         <p>Mỗi đề chỉ tính một lần vào số bài hoàn thành. Điểm là trung bình kết quả cao nhất của từng đề. Em chưa làm bài nào thì chưa xếp hạng, bằng nhau thì cùng hạng. Bảng điểm chỉ hiện ba bạn dẫn đầu, điểm của em chỉ mình em và giáo viên thấy nếu em ngoài nhóm này. Chỉ tính bài thi được giao cho lớp.</p>
-      </details>
+      </details>}
     </section>
   );
 }

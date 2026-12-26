@@ -2,7 +2,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebaseAdmin";
 
 /** Các trường đủ để hiện một thẻ đề. Không kéo nội dung câu hỏi (mỗi đề nặng hàng trăm KB). */
-const SUMMARY_FIELDS = ["title", "description", "questionCount", "duration", "startTime", "endTime", "createdAt", "part1Count", "part2Count", "part3Count", "part4Count"];
+const SUMMARY_FIELDS = ["title", "description", "questionCount", "duration", "startTime", "endTime", "createdAt", "part1Count", "part2Count", "part3Count", "part4Count", "maxRetries"];
 
 /** Đề được giao cho lớp (cả trường cũ `classIds`), không trùng nhau. */
 export async function loadClassExams(classId: string, fields: string[] = SUMMARY_FIELDS): Promise<FirebaseFirestore.QueryDocumentSnapshot[]> {
