@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowRight, BookOpen, Clock3, GraduationCap, UserRound } from "lucide-react";
 import JoinClassSection from "@/components/classroom/JoinClassSection";
+import SignInNotice from "@/components/student/SignInNotice";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentMode } from "@/lib/StudentModeContext";
 
@@ -84,13 +85,7 @@ export default function StudentClassesPage() {
 
   if (authLoading) return <Spinner />;
   if (!user) {
-    return (
-      <div className="mx-auto max-w-md px-4 py-24 text-center">
-        <h2 className="text-2xl font-extrabold text-gray-800">Cần đăng nhập</h2>
-        <p className="mt-3 text-gray-500">Vui lòng đăng nhập để xem lớp học của em.</p>
-        <Link href="/" className="mt-7 inline-flex rounded-xl bg-brand-600 px-8 py-3 font-bold text-white">Về trang chủ</Link>
-      </div>
-    );
+    return <SignInNotice>Đăng nhập để xem lớp học của em.</SignInNotice>;
   }
 
   const activeClasses = memberships.filter((item) => item.status === "active" && item.isActive);
@@ -147,7 +142,7 @@ export default function StudentClassesPage() {
       </section>
 
       <div className="flex items-center gap-4"><div className="h-px flex-1 bg-gray-200" /><span className="text-xs font-extrabold uppercase tracking-[0.18em] text-gray-400">Tham gia lớp mới</span><div className="h-px flex-1 bg-gray-200" /></div>
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-2">
         <JoinClassSection user={user} onRequested={() => fetchMemberships(false)} />
         <FindTeacherSection />
       </div>

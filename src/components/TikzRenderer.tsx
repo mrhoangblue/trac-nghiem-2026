@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 interface TikzRendererProps {
   code: string;
@@ -25,6 +25,9 @@ interface TikzRendererProps {
  */
 const TikzRenderer = memo(function TikzRenderer({ code, caption }: TikzRendererProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  // Quá lâu chưa vẽ xong: nói rõ và cho thử lại, thay vì để một ô trắng.
+  const [slow, setSlow] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // useMemo ensures the string is only rebuilt when `code` actually changes.
   // Without this, every parent render produces a new string reference, causing
@@ -82,23 +85,29 @@ const TikzRenderer = memo(function TikzRenderer({ code, caption }: TikzRendererP
 
   // Listen for the height message from the iframe
   useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 12_000);
     function onMessage(e: MessageEvent) {
       if (
+        // Mỗi khung chỉ nghe hình của chính nó; trang xem lại có nhiều hình cùng lúc.
+        e.source === iframeRef.current?.contentWindow &&
         e.data?.type === "tikz-height" &&
         typeof e.data.height === "number" &&
         e.data.height > 0 &&
         iframeRef.current
       ) {
         iframeRef.current.style.height = `${e.data.height + 16}px`;
+        window.clearTimeout(timer);
+        setSlow(false);
       }
     }
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, []);
+    return () => { window.clearTimeout(timer); window.removeEventListener("message", onMessage); };
+  }, [attempt]);
 
   return (
     <div className="exam-tikz-frame flex w-full flex-col items-center gap-2">
       <iframe
+        key={attempt}
         ref={iframeRef}
         srcDoc={htmlContent}
         style={{ border: "none" }}
@@ -107,6 +116,12 @@ const TikzRenderer = memo(function TikzRenderer({ code, caption }: TikzRendererP
         scrolling="no"
         title="TikZ figure"
       />
+      {slow && (
+        <p role="status" className="flex flex-wrap items-center justify-center gap-x-2 text-sm text-gray-700">
+          Hình chưa vẽ xong.
+          <button type="button" onClick={() => { setSlow(false); setAttempt((value) => value + 1); }} className="min-h-11 px-2 font-semibold text-indigo-700 underline underline-offset-4">Tải lại hình</button>
+        </p>
+      )}
       {caption && (
         <p className="text-xs text-gray-500 italic text-center">{caption}</p>
       )}

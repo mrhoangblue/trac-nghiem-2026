@@ -49,7 +49,7 @@ export default function StudentAssignmentResultPage() {
     return () => { cancelled = true; };
   }, [assignmentId, classId, user]);
 
-  const back = <Link href={`/student/classes/${classId}`} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50"><ArrowLeft size={16} aria-hidden="true" />Về lớp học</Link>;
+  const back = <Link href={`/student/classes/${classId}?tab=assignments&bai=${assignmentId}`} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50"><ArrowLeft size={16} aria-hidden="true" />Về lớp học</Link>;
 
   if (authLoading || (user && !state.done)) {
     return <p role="status" className="flex items-center justify-center py-24 text-sm text-gray-500"><Loader2 size={18} className="mr-2 animate-spin" aria-hidden="true" />Đang tải bài tập…</p>;

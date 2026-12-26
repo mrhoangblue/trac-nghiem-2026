@@ -1,16 +1,15 @@
 "use client";
 
-import { gradeHref } from "@/lib/seo";
-
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import {
   ChevronRight, CirclePlus, FileStack, Gauge,
-  GraduationCap, History, Home, LibraryBig, School, Settings2, ShieldCheck, Sparkles,
-  Smartphone, Target, UserRound, UsersRound, PanelLeftClose, PanelLeftOpen,
+  GraduationCap, History, LibraryBig, School, Settings2, ShieldCheck, Sparkles,
+  UserRound, UsersRound, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
+import StudentSidebar from "@/components/student/StudentSidebar";
 import { useStudentMode } from "@/lib/StudentModeContext";
 import { useEffect, useState } from "react";
 
@@ -107,7 +106,6 @@ export default function Sidebar() {
   const { user, userProfile, isMod, isAdmin, loading } = useAuth();
   const { isStudentMode } = useStudentMode();
   const pathname = usePathname();
-  const [expandedGrade, setExpandedGrade] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -123,15 +121,13 @@ export default function Sidebar() {
   };
 
   if (pathname.startsWith("/quiz/") || loading || !user || !userProfile) return null;
-  const teacherView = isMod && !isStudentMode;
+  if (!isMod || isStudentMode) return <StudentSidebar />;
 
   return (
     <aside className={`site-sidebar sticky top-16 hidden h-[calc(100vh-4rem)] shrink-0 flex-col transition-[width] duration-300 md:flex ${collapsed ? "w-[4.75rem]" : "w-[16.5rem]"}`}>
       <nav aria-label="Menu chính" className={`no-scrollbar min-h-0 flex-1 overflow-y-auto ${collapsed ? "px-2.5 pb-3 pt-4" : "px-3.5 pb-4 pt-4"}`}>
-        <ProfileCard name={userProfile.fullName || user.email || "Người dùng"} teacher={teacherView} collapsed={collapsed} />
+        <ProfileCard name={userProfile.fullName || user.email || "Người dùng"} teacher collapsed={collapsed} />
 
-        {teacherView ? (
-          <>
             <SectionLabel collapsed={collapsed}>Tổng quan</SectionLabel>
             <SideLink collapsed={collapsed} href="/admin/dashboard" icon={Gauge} tone="indigo" active={pathname === "/admin/dashboard"}>Bảng điều khiển</SideLink>
 
@@ -156,43 +152,6 @@ export default function Sidebar() {
             <SideLink collapsed={collapsed} href="/student/history" icon={History} tone="slate" active={pathname === "/student/history"}>Lịch sử làm bài</SideLink>
 
             {!collapsed && <TipCard href="/admin/create-exam" title="Trộn nhiều mã đề" text="Bật “Trộn mã đề” khi tạo đề để mỗi học sinh nhận một mã khác nhau." cta="Tạo đề ngay" />}
-          </>
-        ) : (
-          <>
-            <SectionLabel collapsed={collapsed}>Học tập</SectionLabel>
-            <SideLink collapsed={collapsed} href="/" icon={Home} tone="indigo" active={pathname === "/"}>Hôm nay & kho đề</SideLink>
-            <SideLink collapsed={collapsed} href="/student/classes" icon={GraduationCap} tone="sky" active={pathname.startsWith("/student/classes")}>Lớp học của tôi</SideLink>
-            <SideLink collapsed={collapsed} href="/student/history" icon={History} tone="violet" active={pathname === "/student/history"}>Kết quả của em</SideLink>
-            <SideLink collapsed={collapsed} href="/tai-khoan" icon={UserRound} tone="amber" active={pathname === "/tai-khoan"}>Tài khoản & cài đặt</SideLink>
-            <SideLink collapsed={collapsed} href="/cai-app" icon={Smartphone} tone="emerald" active={pathname === "/cai-app"}>Cài app vào máy</SideLink>
-
-            <SectionLabel collapsed={collapsed}>Ôn luyện theo khối</SectionLabel>
-            {GRADE_LEVELS.map((grade) => {
-              const tone = GRADE_TONES[grade];
-              if (grade === "Thi Thử TN THPT") {
-                return <SideLink collapsed={collapsed} key={grade} href={gradeHref(grade)} icon={Target} tone={tone}>{grade}</SideLink>;
-              }
-              const expanded = expandedGrade === grade;
-              return (
-                <div key={grade} className="mb-0.5">
-                  <button type="button" title={collapsed ? grade : undefined} onClick={() => { if (collapsed) setCollapsed(false); setExpandedGrade(expanded ? null : grade); }} aria-expanded={expanded} className={`group flex min-h-10 w-full items-center rounded-xl py-1 text-[13.5px] font-semibold transition ${collapsed ? "justify-center px-1" : "gap-3 px-2"} ${expanded ? "bg-white/80 text-gray-900" : "text-gray-600 hover:bg-white/80 hover:text-gray-900"}`}>
-                    <NavGlyph text={grade.replace("Lớp ", "")} tone={tone} active={expanded} />
-                    {!collapsed && <span className="flex-1 text-left">{grade}</span>}
-                    {!collapsed && <ChevronRight aria-hidden="true" className={`h-4 w-4 text-gray-400 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`} />}
-                  </button>
-                  {expanded && !collapsed && (
-                    <div className="mb-1 ml-[1.625rem] mt-0.5 space-y-px border-l-2 border-indigo-100 py-0.5 pl-2.5">
-                      <Link href={gradeHref(grade)} className="block rounded-lg px-2.5 py-1.5 text-xs font-bold text-brand-700 hover:bg-brand-50">Tất cả đề</Link>
-                      {EXAM_TYPES.map((type) => <Link key={type} href={`${gradeHref(grade)}?type=${encodeURIComponent(type)}`} className="block rounded-lg px-2.5 py-1.5 text-xs leading-4 text-gray-500 hover:bg-brand-50 hover:text-brand-700">{type}</Link>)}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-
-            {!collapsed && <TipCard href="/student/history" title="Học đều mỗi ngày" text="Xem lịch sử để nhận ra phần kiến thức cần ôn lại." cta="Xem lịch sử" />}
-          </>
-        )}
       </nav>
       <div className={`border-t border-gray-200/70 bg-white/60 backdrop-blur ${collapsed ? "p-2.5" : "px-3.5 py-2.5"}`}>
         <button type="button" onClick={toggleCollapsed} title={collapsed ? "Mở rộng menu" : "Thu gọn menu"} aria-label={collapsed ? "Mở rộng menu" : "Thu gọn menu"} aria-expanded={!collapsed} className={`group flex min-h-10 w-full items-center rounded-xl text-xs font-semibold text-gray-500 transition hover:bg-white hover:text-brand-700 hover:shadow-sm ${collapsed ? "justify-center" : "gap-3 px-2"}`}>

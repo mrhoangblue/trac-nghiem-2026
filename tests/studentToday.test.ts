@@ -11,7 +11,7 @@ describe("việc hôm nay của học sinh", () => {
     const today = buildToday({ ...base, exams: [exam("khong-han"), exam("mai", { endMillis: now + 86_400_000 }), exam("do")], assignments: [task("chieu", { dueMillis: now + 3_600_000 })], inProgress: new Set(["do"]) }, now);
     expect(today.todos.map((item) => item.id)).toEqual(["do", "chieu", "mai", "khong-han"]);
     expect(today.todos[0]).toMatchObject({ resume: true, href: "/quiz/do" });
-    expect(today.todos[1].href).toBe("/student/classes/c?tab=assignments");
+    expect(today.todos[1].href).toBe("/student/classes/c?tab=assignments&bai=chieu");
   });
   test("bỏ bài đã nộp, đã đóng hoặc chưa mở; đề giao hai lớp chỉ hiện một lần", () => {
     const today = buildToday({ ...base, exams: [exam("a"), exam("a", { classId: "d" }), exam("nop", { submittedAtMillis: now - 1, submissionId: "s" }), exam("dong", { status: "closed" }), exam("sap", { status: "upcoming" })], assignments: [task("t", { submittedAtMillis: now }), task("khoa", { open: false })] }, now);

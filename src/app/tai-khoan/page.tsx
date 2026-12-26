@@ -4,11 +4,11 @@ import { TEACHER_HONORIFICS } from "@/utils/teacherHonorific";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  BookOpenCheck, Camera, Check, Globe2, Layers, Loader2, LogOut, Mail, MonitorSmartphone,
+  BookOpenCheck, Camera, Check, Globe2, Layers, Loader2, LogOut, Mail, MonitorSmartphone, Smartphone,
   Presentation, School, ShieldCheck, Trash2, UserRound, type LucideIcon,
 } from "lucide-react";
+import SignInNotice from "@/components/student/SignInNotice";
 import { useAuth } from "@/lib/AuthContext";
-import StateIcon from "@/components/StateIcon";
 import { EXAM_TYPES, GRADE_LEVELS } from "@/components/Sidebar";
 import { ChoiceCards, Field, NumberField, SelectMenu, SubHeading, Toggle, inputClass } from "@/components/exam-editor/EditorKit";
 import { EXAM_FONT_SCALE, resolveUserSettings, type ExamDefaults, type ExamFontScale, type UserSettings } from "@/utils/userSettings";
@@ -133,14 +133,7 @@ function AccountForm() {
   const [revokeMessage, setRevokeMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   if (!user || !userProfile) {
-    return (
-      <div className="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-28 text-center">
-        <StateIcon icon="lock" />
-        <h1 className="font-display text-2xl font-extrabold text-gray-900">Cần đăng nhập</h1>
-        <p className="text-gray-500">Đăng nhập để xem và chỉnh sửa tài khoản của bạn.</p>
-        <Link href="/" className="edu-btn inline-flex h-11 items-center rounded-xl px-6 text-sm font-semibold text-white">Về trang chủ</Link>
-      </div>
-    );
+    return <SignInNotice>Đăng nhập để xem và chỉnh sửa tài khoản.</SignInNotice>;
   }
 
   const authorizedFetch = async (input: string, init: RequestInit = {}) => {
@@ -274,7 +267,7 @@ function AccountForm() {
               onClick={() => fileRef.current?.click()}
               disabled={avatarBusy}
               aria-label="Đổi ảnh đại diện"
-              className="absolute -bottom-1.5 -right-1.5 flex h-9 w-9 items-center justify-center rounded-full bg-white text-indigo-700 shadow-lg transition hover:scale-105 disabled:opacity-60"
+              className="absolute -bottom-1.5 -right-1.5 flex h-11 w-11 items-center justify-center rounded-full bg-white text-indigo-700 shadow-lg transition hover:scale-105 disabled:opacity-60"
             >
               {avatarBusy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Camera size={16} aria-hidden="true" />}
             </button>
@@ -314,6 +307,8 @@ function AccountForm() {
               </button>
             );
           })}
+          <Link href="/cai-app" className="inline-flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold text-gray-600 hover:bg-white/70 hover:text-gray-900 lg:w-full"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-100 text-gray-600"><Smartphone size={15} aria-hidden="true" /></span>Cài app</Link>
+          <button type="button" onClick={logout} className="inline-flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-3.5 text-sm font-semibold text-danger-700 hover:bg-danger-50 lg:w-full"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-danger-50"><LogOut size={15} aria-hidden="true" /></span>Đăng xuất</button>
         </nav>
 
         <div className="min-w-0">

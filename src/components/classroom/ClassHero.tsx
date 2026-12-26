@@ -33,7 +33,7 @@ export default function ClassHero({ name, subtitle, description, back, children 
                 <span aria-current="page" className="text-white/70">Lớp học</span>
               </nav>
             )}
-            <h1 className="truncate font-display text-xl font-extrabold leading-tight tracking-tight sm:text-2xl" title={name}>{name}</h1>
+            <h1 className="line-clamp-2 font-display text-xl font-extrabold leading-tight tracking-tight sm:text-2xl" title={name}>{name}</h1>
             {meta.length > 0 && (
               <p className="mt-0.5 truncate text-xs text-white/80" title={typeof description === "string" ? description : undefined}>
                 {meta.map((item, index) => <span key={index}>{index > 0 && " · "}{item}</span>)}

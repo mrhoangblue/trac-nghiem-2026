@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Eye, GraduationCap, LogIn, LogOut, Menu, Presentation, X } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentMode, useSwitchStudentMode } from "@/lib/StudentModeContext";
+import { useStudentView } from "@/lib/useStudentView";
 import MobileDrawer from "@/components/MobileDrawer";
 import NotificationBell from "@/components/NotificationBell";
 
@@ -64,7 +65,7 @@ function StudentModeSwitch() {
 function StudentPreviewBar() {
   const switchMode = useSwitchStudentMode();
   return (
-    <div className="sticky top-16 z-20 border-b border-sky-200 bg-gradient-to-r from-sky-50 via-cyan-50 to-sky-50">
+    <div className="site-preview-bar sticky top-16 z-20 border-b border-sky-200 bg-gradient-to-r from-sky-50 via-cyan-50 to-sky-50">
       <div className="flex items-center gap-3 px-4 py-2 text-sm sm:px-6">
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-500 text-white">
           <Eye size={15} aria-hidden="true" />
@@ -90,6 +91,7 @@ function StudentPreviewBar() {
 export default function Header() {
   const { user, userProfile, loading, login, logout, isMod } = useAuth();
   const { isStudentMode } = useStudentMode();
+  const { student } = useStudentView();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // When a teacher is in student mode, show a "Học sinh" badge instead of their real role
@@ -115,7 +117,7 @@ export default function Header() {
 
           {/* Left: Hamburger (mobile) + Branding */}
           <div className="flex min-w-0 items-center gap-2">
-            {user && (
+            {user && !loading && !student && (
               <button
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Mở menu"
@@ -180,14 +182,15 @@ export default function Header() {
                     {roleBadge.label}
                   </span>
                 )}
-                <button
+                {/* Học sinh: nút Đăng xuất nằm trong Tài khoản, tránh bấm nhầm cạnh tên. */}
+                {!student && <button
                   onClick={logout}
                   title="Đăng xuất"
                   aria-label="Đăng xuất"
-                  className="hidden h-8 w-8 items-center justify-center rounded-full text-gray-500 transition hover:bg-danger-50 hover:text-danger-600 md:flex"
+                  className="hidden h-11 w-11 items-center justify-center rounded-full text-gray-500 transition hover:bg-danger-50 hover:text-danger-600 md:flex"
                 >
                   <LogOut size={16} aria-hidden="true" />
-                </button>
+                </button>}
               </div>
             ) : (
               <button
@@ -205,7 +208,7 @@ export default function Header() {
       {showStudentModeToggle && isStudentMode && <StudentPreviewBar />}
 
       {/* Mobile slide-in drawer */}
-      <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      {!student && <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />}
     </>
   );
 }

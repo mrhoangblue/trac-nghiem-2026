@@ -76,8 +76,8 @@ export default function JoinClassSection({ user, onRequested }: Props) {
       </div>
 
       {/* Input row */}
-      <div className="flex gap-3">
-        <div className="flex-1 relative">
+      <div className="flex flex-col gap-3">
+        <div className="relative">
           <input
             type="text"
             value={code}
@@ -89,27 +89,14 @@ export default function JoinClassSection({ user, onRequested }: Props) {
             autoComplete="off"
             spellCheck={false}
             autoCapitalize="characters"
-            className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-brand-500 focus:outline-none text-center text-2xl font-black tracking-[0.35em] text-gray-800 transition-colors placeholder:text-gray-300 placeholder:text-xl placeholder:tracking-widest"
+            className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-brand-500 focus:outline-none text-center text-2xl font-black tracking-[0.2em] text-gray-800 transition-colors placeholder:text-gray-300 placeholder:text-xl placeholder:tracking-widest"
           />
-          {/* Progress dots */}
-          {code.length > 0 && code.length < 6 && (
-            <div className="absolute -bottom-5 left-0 right-0 flex justify-center gap-1">
-              {[...Array(6)].map((_, i) => (
-                <div
-                  key={i}
-                  className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                    i < code.length ? "bg-brand-500" : "bg-gray-200"
-                  }`}
-                />
-              ))}
-            </div>
-          )}
         </div>
 
         <button
           onClick={handleJoin}
           disabled={code.length !== 6 || joining}
-          className="px-6 py-3 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl transition-all hover:-translate-y-0.5 hover:shadow-md text-sm whitespace-nowrap"
+          className="min-h-12 px-6 py-3 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl transition-all hover:-translate-y-0.5 hover:shadow-md text-sm whitespace-nowrap"
         >
           {joining ? (
             <span className="flex items-center gap-2">

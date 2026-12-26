@@ -2,14 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { LucideIcon } from "lucide-react";
-import { ChevronRight, CirclePlus, FileStack, Gauge, GraduationCap, History, Home, LibraryBig, LogOut, School, ShieldCheck, Smartphone, Target, UserRound, UsersRound, X } from "lucide-react";
+import { CirclePlus, FileStack, Gauge, History, LibraryBig, LogOut, School, ShieldCheck, UserRound, UsersRound, X } from "lucide-react";
 import Image from "next/image";
-import { gradeHref } from "@/lib/seo";
 import { useAuth } from "@/lib/AuthContext";
-import { useStudentMode, useSwitchStudentMode } from "@/lib/StudentModeContext";
-import { GRADE_LEVELS, EXAM_TYPES, GRADE_TONES, NavGlyph, type NavTone } from "@/components/Sidebar";
+import { NavGlyph, type NavTone } from "@/components/Sidebar";
 
 // ── Sub-components ─────────────────────────────────────────────────────────────
 
@@ -54,6 +52,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Chỉ dành cho giáo viên; học sinh dùng thanh đáy và thanh bên (studentNav.ts).
 // ── Main MobileDrawer ──────────────────────────────────────────────────────────
 
 interface MobileDrawerProps {
@@ -62,11 +61,8 @@ interface MobileDrawerProps {
 }
 
 export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
-  const { user, userProfile, isMod, isAdmin, logout } = useAuth();
-  const { isStudentMode } = useStudentMode();
-  const switchStudentMode = useSwitchStudentMode();
+  const { user, userProfile, isAdmin, logout } = useAuth();
   const pathname = usePathname();
-  const [expandedGrade, setExpandedGrade] = useState<string | null>(null);
 
   // Lock body scroll while drawer is open
   useEffect(() => {
@@ -169,7 +165,6 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
 
         {/* Nav links — scrollable */}
         <nav className="flex-1 overflow-y-auto px-3 pb-3">
-          {isMod && !isStudentMode ? (
             <>
               <SectionLabel>Quản lý</SectionLabel>
               <DrawerLink
@@ -247,121 +242,11 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                 Lịch sử làm bài
               </DrawerLink>
             </>
-          ) : (
-            /* Student nav */
-            <>
-              <DrawerLink href="/" tone="indigo" icon={Home} active={pathname === "/"} onClose={onClose}>
-                Hôm nay & kho đề
-              </DrawerLink>
-
-              <div className="space-y-0.5">
-                <DrawerLink
-                  href="/student/classes" tone="sky"
-                  icon={GraduationCap}
-                  active={pathname.startsWith("/student/classes")}
-                  onClose={onClose}
-                >
-                  Lớp học của tôi
-                </DrawerLink>
-                <DrawerLink
-                  href="/student/history" tone="violet"
-                  icon={History}
-                  active={pathname === "/student/history"}
-                  onClose={onClose}
-                >
-                  Kết quả của em
-                </DrawerLink>
-                <DrawerLink
-                  href="/tai-khoan" tone="amber"
-                  icon={UserRound}
-                  active={pathname === "/tai-khoan"}
-                  onClose={onClose}
-                >
-                  Tài khoản & cài đặt
-                </DrawerLink>
-                <DrawerLink href="/cai-app" tone="emerald" icon={Smartphone} active={pathname === "/cai-app"} onClose={onClose}>
-                  Cài app vào máy
-                </DrawerLink>
-              </div>
-
-              <SectionLabel>Danh mục đề</SectionLabel>
-
-              {GRADE_LEVELS.map((grade) => {
-                const isExpanded = expandedGrade === grade;
-                const isThiThu = grade === "Thi Thử TN THPT";
-
-                if (isThiThu) {
-                  return (
-                    <DrawerLink
-                      key={grade}
-                      href={gradeHref(grade)}
-                      icon={Target}
-                      tone="amber"
-                      onClose={onClose}
-                    >
-                      {grade}
-                    </DrawerLink>
-                  );
-                }
-
-                return (
-                  <div key={grade}>
-                    <button
-                      onClick={() => setExpandedGrade(isExpanded ? null : grade)}
-                      aria-expanded={isExpanded}
-                      className={`group mb-0.5 flex min-h-11 w-full items-center justify-between rounded-xl px-2 text-sm font-semibold transition-all ${isExpanded ? "bg-white text-gray-900" : "text-gray-600 hover:bg-white hover:text-gray-900"}`}
-                    >
-                      <span className="flex items-center gap-3">
-                        <NavGlyph text={grade.replace("Lớp ", "")} tone={GRADE_TONES[grade]} active={isExpanded} />
-                        {grade}
-                      </span>
-                      <ChevronRight size={16} aria-hidden="true" className={`text-gray-400 transition-transform duration-200 ${isExpanded ? "rotate-90" : ""}`} />
-                    </button>
-
-                    {isExpanded && (
-                      <div className="ml-6 mt-0.5 mb-1 space-y-0.5 border-l-2 border-brand-100 pl-3">
-                        <Link
-                          href={gradeHref(grade)}
-                          onClick={onClose}
-                          className="flex min-h-11 items-center px-3 rounded-lg text-sm font-medium text-gray-600 hover:bg-brand-50 hover:text-brand-700 transition-all"
-                        >
-                          Tất cả đề
-                        </Link>
-                        {EXAM_TYPES.map((type) => (
-                          <Link
-                            key={type}
-                            href={`${gradeHref(grade)}?type=${encodeURIComponent(type)}`}
-                            onClick={onClose}
-                            className="flex min-h-11 items-center px-3 rounded-lg text-sm font-medium text-gray-600 hover:bg-brand-50 hover:text-brand-700 transition-all"
-                          >
-                            {type}
-                          </Link>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </>
-          )}
         </nav>
 
         {/* Footer: student-mode exit OR logout */}
         {user && (
           <div className="shrink-0 p-3 border-t border-gray-100 space-y-1">
-            {/* Return-to-teacher button — only when mod/admin is in student mode */}
-            {isMod && isStudentMode && (
-              <button
-                onClick={() => {
-                  switchStudentMode(false);
-                  onClose();
-                }}
-                className="w-full flex min-h-11 items-center gap-3 px-4 rounded-xl text-sm font-semibold text-violet-700 bg-violet-50 hover:bg-violet-100 border border-violet-200 transition-all"
-              >
-                <School size={16} className="shrink-0" aria-hidden="true" />
-                Quay lại chế độ Giáo viên
-              </button>
-            )}
             <button
               onClick={() => {
                 onClose();

@@ -127,6 +127,7 @@ export default function ReviewPage() {
   const [releaseMessage, setReleaseMessage] = useState<string | null>(null);
   const [part4TotalScore, setPart4TotalScore] = useState<number | null>(null);
   const [maxScore, setMaxScore] = useState(10);
+  const [retakeHref, setRetakeHref] = useState<string | null>(null);
   const { user } = useAuth();
   const getToken = useCallback(() => user!.getIdToken(), [user]);
   const essayResult = useEssayResult(gradingStatus === "graded" ? id : null, user ? getToken : null);
@@ -157,6 +158,7 @@ export default function ReviewPage() {
           answerRelease?: unknown;
           examTitle?: string;
           examId?: string;
+          canRetake?: boolean;
           answersJson?: string;
           scores?: ScoreResult | null;
           gradingStatus?: string;
@@ -185,6 +187,8 @@ export default function ReviewPage() {
           setGradingStatus("graded");
           setPart4TotalScore(Number(reviewPayload.scoringConfig?.part4TotalScore ?? 0));
         }
+
+        if (reviewPayload.canRetake && reviewPayload.examId) setRetakeHref(`/quiz/${encodeURIComponent(reviewPayload.examId)}`);
 
         // 3. Đề trộn nhiều mã: hiện đúng bản đề học sinh đã làm.
         const version = buildExamVersion(reviewPayload.questions, reviewPayload.versioning, reviewPayload.examCode, reviewPayload.examId ?? "");
@@ -275,6 +279,7 @@ export default function ReviewPage() {
         maxScore={maxScore}
         standalone
         essay={essayReview}
+        retakeHref={retakeHref}
       />
 
       {/* Footer */}

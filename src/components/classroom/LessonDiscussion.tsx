@@ -21,6 +21,8 @@ interface Props {
   contextLabel?: string;
   defaultOpen?: boolean;
   persistent?: boolean;
+  /** Khung chứa đã có tiêu đề "Hỏi đáp". */
+  hideHeader?: boolean;
 }
 
 function formatTime(value: string | null): string {
@@ -29,7 +31,7 @@ function formatTime(value: string | null): string {
   return Number.isNaN(date.getTime()) ? "Vừa xong" : date.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
 }
 
-export default function LessonDiscussion({ classId, courseId, lessonId, resourceId, contextLabel, defaultOpen = false, persistent = false }: Props) {
+export default function LessonDiscussion({ classId, courseId, lessonId, resourceId, contextLabel, defaultOpen = false, persistent = false, hideHeader = false }: Props) {
   const { user } = useAuth();
   const [open, setOpen] = useState(defaultOpen || persistent);
   const [loaded, setLoaded] = useState(false);
@@ -118,7 +120,7 @@ export default function LessonDiscussion({ classId, courseId, lessonId, resource
 
   return (
     <div className={`border-t border-gray-100 bg-[#F9FAFB] ${persistent ? "flex h-full min-h-0 flex-col" : ""}`}>
-      {persistent ? (
+      {hideHeader ? null : persistent ? (
         <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 text-left text-sm font-bold text-brand-800 sm:px-5">
           <span className="flex min-w-0 items-center gap-2"><MessageCircle className="h-4 w-4 shrink-0" /><span className="truncate">Hỏi đáp{contextLabel ? ` · ${contextLabel}` : " bài học"}</span></span>
           <span className="text-xs text-gray-500">{loaded ? `${comments.length} trao đổi` : "Đang tải"}</span>

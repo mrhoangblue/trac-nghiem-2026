@@ -7,6 +7,7 @@ import { assignmentMaxScore, autoPublishAssignment, runAssignmentAiGrading, ASSI
 import { HOLD_REASON_TEXT } from "@/utils/autoGradeDecision";
 import { notifyUsers } from "@/lib/notifications";
 import { verifyAuth, type AuthContextData } from "@/lib/verifyAuth";
+import { formatVnDateTime } from "@/utils/vnTime";
 
 export const runtime = "nodejs";
 // Đủ thời gian cho lượt AI tự chấm chạy sau khi đã trả lời học sinh.
@@ -261,7 +262,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         classId,
         teacherId: access.authUser.uid,
         title: `Bài tập mới: ${title}`,
-        body: dueAt ? `Hạn nộp: ${dueAt.toDate().toLocaleString("vi-VN")}` : "Giáo viên vừa giao một bài tập mới.",
+        body: dueAt ? `Hạn nộp: ${formatVnDateTime(dueAt.toDate())}` : "Giáo viên vừa giao một bài tập mới.",
         kind: "assignment",
         assignmentId: assignmentRef.id,
         createdAt: FieldValue.serverTimestamp(),
@@ -270,7 +271,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       after(() => notifyUsers(studentIdsOf(access.classData), {
         type: "assignment_new",
         title: `Bài tập mới: ${title}`,
-        body: `${className(access.classData)} · ${dueAt ? `Hạn nộp ${dueAt.toDate().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}` : "Không giới hạn thời gian"}`,
+        body: `${className(access.classData)} · ${dueAt ? `Hạn nộp ${formatVnDateTime(dueAt.toDate())}` : "Không giới hạn thời gian"}`,
         url: `/student/classes/${classId}?tab=assignments`,
         classId,
       }, { email: true }).catch((error) => console.error("Notify new assignment failed:", error)));

@@ -5,6 +5,9 @@ import { resolveExamQuestions } from "@/lib/examAnswerKey";
 import { answerReleaseState } from "@/lib/examAnswerRelease";
 import { uploadWindow } from "@/lib/essaySubmission";
 import { pendingEssayReopen } from "@/utils/essayReset";
+import { loadStudentResults } from "@/lib/examResults";
+import { parseExamDateTime } from "@/lib/examAccess";
+import { canRetake } from "@/utils/examCatalog";
 
 export const runtime = "nodejs";
 
@@ -57,7 +60,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Còn lượt và đề còn mở thì mời làm lại ngay ở trang kết quả. Lỗi ở bước này không được chặn em xem bài.
+    const now = Date.now();
+    const start = parseExamDateTime(exam.startTime)?.getTime() ?? null;
+    const end = parseExamDateTime(exam.endTime)?.getTime() ?? null;
+    const status = start !== null && now < start ? "upcoming" : end !== null && now > end ? "closed" : "open";
+    const attempts = status === "open"
+      ? await loadStudentResults(authUser.uid, authUser.email).then((results) => results.get(examSnapshot.id)?.attempts ?? 1).catch(() => null)
+      : null;
+
     return NextResponse.json({
+      canRetake: attempts !== null && canRetake(status, Number(exam.maxRetries ?? 1), attempts),
       examId: examSnapshot.id,
       examTitle: submission.examTitle ?? exam.title ?? "Bài thi",
       structure: exam.structure ?? null,

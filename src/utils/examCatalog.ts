@@ -27,3 +27,13 @@ export function sortCatalog<T extends { gradeLevel?: string | null; status?: Cat
 export function canRetake(status: CatalogStatus, maxRetries: number, attempts: number): boolean {
   return status === "open" && (maxRetries <= 0 || attempts < maxRetries);
 }
+
+/** Tìm trong một khối mà không ra: những khối khác có đề trùng tên, và bao nhiêu đề. */
+export function otherGradeMatches(exams: Array<{ title: string; gradeLevel?: string | null }>, grade: string, query: string): Array<{ grade: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const exam of exams) {
+    if (!exam.gradeLevel || exam.gradeLevel === grade || !matchesSearch(exam.title, query)) continue;
+    counts.set(exam.gradeLevel, (counts.get(exam.gradeLevel) ?? 0) + 1);
+  }
+  return [...counts].map(([name, count]) => ({ grade: name, count }));
+}

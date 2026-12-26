@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canRetake, gradeFromClassName, matchesSearch, sortCatalog } from "@/utils/examCatalog";
+import { canRetake, gradeFromClassName, matchesSearch, sortCatalog, otherGradeMatches } from "@/utils/examCatalog";
 
 describe("tìm đề không cần gõ dấu", () => {
   it("bỏ dấu, chữ hoa và khoảng trắng thừa", () => {
@@ -39,5 +39,12 @@ describe("làm lại đề", () => {
     expect(canRetake("open", 2, 2)).toBe(false);
     expect(canRetake("open", 0, 9)).toBe(true);
     expect(canRetake("closed", 0, 1)).toBe(false);
+  });
+});
+
+describe("tìm trong một khối", () => {
+  it("gợi ý khối khác có đề trùng tên, bỏ khối đang xem", () => {
+    const exams = [{ title: "Đề số 02", gradeLevel: "Lớp 11" }, { title: "Đề số 02 nâng cao", gradeLevel: "Lớp 11" }, { title: "Đề số 02", gradeLevel: "Lớp 12" }, { title: "Đề số 03", gradeLevel: "Lớp 10" }];
+    expect(otherGradeMatches(exams, "Lớp 12", "so 02")).toEqual([{ grade: "Lớp 11", count: 2 }]);
   });
 });

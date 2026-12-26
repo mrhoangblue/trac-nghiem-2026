@@ -67,7 +67,7 @@ export default function TodayPanel() {
           <button type="button" onClick={() => void load()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-danger-200 bg-white px-4 text-sm font-semibold text-danger-700"><RotateCcw size={16} aria-hidden="true" />Thử lại</button>
         </div>
       ) : (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className={`grid items-start gap-5 ${data && data.recent.length > 0 ? "xl:grid-cols-[minmax(0,1fr)_20rem]" : ""}`}>
           <section aria-label="Việc cần làm" className="overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-[var(--shadow-soft)]">
             {!data ? (
               <div aria-hidden="true" className="space-y-3 p-4 motion-safe:animate-pulse">{[0, 1, 2].map((item) => <div key={item} className="h-16 rounded-2xl bg-gray-100" />)}</div>

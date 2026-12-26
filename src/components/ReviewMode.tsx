@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import "katex/dist/katex.min.css";
-import { Award, BookOpenCheck, Check, ChevronDown, History, Home, Lightbulb, Minus, Target, TrendingUp, X } from "lucide-react";
+import { Award, BookOpenCheck, Check, ChevronDown, History, Home, Lightbulb, Minus, RotateCcw, Target, TrendingUp, X } from "lucide-react";
 import { ParsedQuestion } from "@/utils/latexParser";
 import { processLatexText } from "@/utils/textProcessor";
 import ExplanationRenderer from "@/components/ExplanationRenderer";
@@ -25,6 +25,8 @@ interface ReviewModeProps {
   standalone?: boolean;
   /** Đề có tự luận đã chấm: điểm, nhận xét từng câu và bài làm có nét chấm. */
   essay?: EssayReview;
+  /** Còn lượt làm: hiện nút "Làm lại đề" ngay dưới điểm. */
+  retakeHref?: string | null;
 }
 
 export interface EssayReview {
@@ -95,7 +97,7 @@ function ScoreRing({ total, max, color }: { total: number; max: number; color: s
         <circle cx="60" cy="60" r={radius} fill="none" stroke={color} strokeWidth="10" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - ratio)} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <p className="font-display text-5xl font-extrabold tabular-nums sm:text-6xl">{formatPoints(Math.round(shown * 100) / 100)}</p>
+        <p className="font-display text-5xl font-extrabold leading-[1.2] tabular-nums sm:text-6xl sm:leading-[1.2]">{formatPoints(Math.round(shown * 100) / 100)}</p>
         <p className="text-sm font-semibold text-white/75">trên {formatPoints(max)} điểm</p>
       </div>
     </div>
@@ -127,8 +129,16 @@ export default function ReviewMode({
   maxScore = 10,
   standalone = false,
   essay,
+  retakeHref = null,
 }: ReviewModeProps) {
   const [filter, setFilter] = useState<Filter>("all");
+  const mapRef = useRef<HTMLElement>(null);
+  /** Câu đang bị bộ lọc ẩn thì bỏ lọc trước rồi mới cuộn tới. */
+  const goTo = (index: number) => {
+    if (!document.getElementById(`review-q-${index + 1}`)) setFilter("all");
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`review-q-${index + 1}`)?.scrollIntoView({ block: "start" })));
+  };
+  const showWrong = () => { setFilter("wrong"); requestAnimationFrame(() => mapRef.current?.scrollIntoView({ block: "start" })); };
   const tier = tierFor((scoreResult.total / maxScore) * 10);
   const statuses = questions.map((q) => questionStatus(q, p1Ans, p2Ans, p3Ans, essay));
   const rightCount = statuses.filter((status) => status === "right").length;
@@ -172,6 +182,13 @@ export default function ReviewMode({
               {blankCount > 0 && <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><Minus size={16} aria-hidden="true" />{blankCount} câu bỏ trống</span>}
               {pendingCount > 0 && <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold ring-1 ring-white/20"><Minus size={16} aria-hidden="true" />{pendingCount} câu tự luận chờ chấm</span>}
             </div>
+            {(wrongCount > 0 || retakeHref) && (
+              <div className="mt-5 flex flex-wrap justify-center gap-2.5 sm:justify-start">
+                {wrongCount > 0 && <button type="button" onClick={showWrong} className="inline-flex min-h-12 items-center rounded-xl bg-white px-5 text-sm font-bold text-indigo-900 hover:bg-indigo-50">Xem {wrongCount} câu sai</button>}
+                {/* Tải hẳn trang: vừa nộp xong thì địa chỉ không đổi, chuyển trang kiểu Link sẽ đứng yên. */}
+                {retakeHref && <a href={retakeHref} className="inline-flex min-h-12 items-center gap-2 rounded-xl border-2 border-white/70 px-5 text-sm font-bold text-white hover:bg-white/15"><RotateCcw size={17} aria-hidden="true" />Làm lại đề</a>}
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -211,7 +228,7 @@ export default function ReviewMode({
       </section>
 
       {/* ── Question map + filter ─────────────────────────────────────────── */}
-      <section className="result-rise z-20 mt-6 lg:sticky lg:top-[4.5rem] rounded-3xl border border-gray-200 bg-white/85 p-4 shadow-[var(--shadow-soft)] backdrop-blur-xl sm:p-5" style={{ animationDelay: "380ms" }} aria-label="Bản đồ câu hỏi">
+      <section ref={mapRef} className="result-rise z-20 mt-6 scroll-mt-20 lg:sticky lg:top-[4.5rem] rounded-3xl border border-gray-200 bg-white/85 p-4 shadow-[var(--shadow-soft)] backdrop-blur-xl sm:p-5" style={{ animationDelay: "380ms" }} aria-label="Bản đồ câu hỏi">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="font-display text-lg font-bold text-gray-900">Xem lại từng câu</h2>
           <div className="grid grid-cols-2 gap-1 rounded-2xl bg-gray-100 p-1 sm:flex" role="tablist" aria-label="Lọc câu hỏi">
@@ -222,7 +239,7 @@ export default function ReviewMode({
         </div>
         <div className="no-scrollbar mt-3 flex flex-wrap gap-1.5 lg:flex-nowrap lg:overflow-x-auto lg:py-1">
           {questions.map((q, idx) => (
-            <a key={q.id} href={`#review-q-${idx + 1}`} title={`Câu ${idx + 1}: ${STATUS_STYLE[statuses[idx]].label}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-bold transition ${STATUS_STYLE[statuses[idx]].map}`}>
+            <a key={q.id} href={`#review-q-${idx + 1}`} onClick={(event) => { event.preventDefault(); goTo(idx); }} title={`Câu ${idx + 1}: ${STATUS_STYLE[statuses[idx]].label}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-bold transition ${STATUS_STYLE[statuses[idx]].map}`}>
               {idx + 1}
             </a>
           ))}
@@ -241,7 +258,7 @@ export default function ReviewMode({
           const hasExplanation = !!(q.explanation || q.explanationTikzImageUrl || q.explanationTikzCode);
 
           return (
-            <div key={q.id} id={`review-q-${idx + 1}`} className="scroll-mt-48">
+            <div key={q.id} id={`review-q-${idx + 1}`} className="scroll-mt-20 lg:scroll-mt-48">
               {isFirstOfSection && sectionMeta && (
                 <div className="mb-4 mt-8 flex items-center gap-3 first:mt-0">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 font-display text-sm font-extrabold text-white shadow-md shadow-indigo-500/25">{sectionMeta.roman}</span>
@@ -301,42 +318,27 @@ export default function ReviewMode({
 
                 {/* ── P2 review ── */}
                 {q.type === "true_false" && q.options && (
-                  <div className="mb-4 overflow-x-auto rounded-2xl border border-gray-200">
-                    <table className="w-full border-collapse text-sm">
-                      <thead>
-                        <tr className="border-b border-gray-200 bg-gray-50 text-xs">
-                          <th className="w-10 px-3 py-2.5 text-center font-semibold text-gray-500">Ý</th>
-                          <th className="px-3 py-2.5 text-left font-semibold text-gray-500">Phát biểu</th>
-                          <th className="w-24 px-2 py-2.5 text-center font-semibold text-gray-500">Em chọn</th>
-                          <th className="w-24 px-2 py-2.5 text-center font-semibold text-gray-500">Đáp án</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {q.options.map((stmt, i) => {
-                          const correctBool = (q.correctAnswer as boolean[])[i];
-                          const studentVal = (p2Ans[q.id] ?? [])[i];
-                          const answered = studentVal === true || studentVal === false;
-                          const isMatch = studentVal === correctBool;
-                          return (
-                            <tr key={i} className="border-t border-gray-100">
-                              <td className="px-3 py-3 text-center font-bold text-violet-600">{String.fromCharCode(97 + i)}</td>
-                              <td className="px-3 py-3 leading-relaxed text-gray-800">{processLatexText(stmt)}</td>
-                              <td className="px-2 py-2 text-center">
-                                {answered ? (
-                                  <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold ${isMatch ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"}`}>
-                                    {isMatch ? <Check size={12} aria-hidden="true" /> : <X size={12} aria-hidden="true" />}{studentVal ? "Đúng" : "Sai"}
-                                  </span>
-                                ) : <span className="inline-flex items-center gap-1 text-xs text-gray-500"><Minus size={12} aria-hidden="true" />Bỏ trống</span>}
-                              </td>
-                              <td className="px-2 py-2 text-center">
-                                <span className={`inline-block rounded-lg px-2 py-1 text-xs font-bold ${correctBool ? "bg-emerald-500 text-white" : "bg-rose-500 text-white"}`}>{correctBool ? "ĐÚNG" : "SAI"}</span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ul className="mb-4 divide-y divide-gray-200 rounded-2xl border border-gray-200 text-sm">
+                    {q.options.map((stmt, i) => {
+                      const correctBool = (q.correctAnswer as boolean[])[i];
+                      const studentVal = (p2Ans[q.id] ?? [])[i];
+                      const answered = studentVal === true || studentVal === false;
+                      const isMatch = studentVal === correctBool;
+                      return (
+                        <li key={i} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 gap-y-2 px-3 py-3 sm:grid-cols-[1.75rem_minmax(0,1fr)_auto] sm:items-center sm:px-4">
+                          <span className="font-bold text-violet-700">{String.fromCharCode(97 + i)}</span>
+                          <div className="min-w-0 leading-relaxed text-gray-900">{processLatexText(stmt)}</div>
+                          <div className="col-start-2 flex flex-wrap items-center gap-x-4 gap-y-1 sm:col-start-3 sm:justify-end">
+                            <span className={`inline-flex items-center gap-1 font-semibold ${!answered ? "text-gray-700" : isMatch ? "text-emerald-800" : "text-rose-800"}`}>
+                              {!answered ? <Minus size={15} aria-hidden="true" /> : isMatch ? <Check size={15} aria-hidden="true" /> : <X size={15} aria-hidden="true" />}
+                              {answered ? `Em chọn ${studentVal ? "Đúng" : "Sai"}` : "Em bỏ trống"}
+                            </span>
+                            {!isMatch && <span className="text-gray-800">Đáp án: <b>{correctBool ? "Đúng" : "Sai"}</b></span>}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
 
                 {q.type === "essay" && String(q.correctAnswer ?? "").trim() && (

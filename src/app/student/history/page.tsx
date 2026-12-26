@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, GraduationCap, Hourglass, RotateCcw, Sparkles } from "lucide-react";
 import StateIcon from "@/components/StateIcon";
+import SignInNotice from "@/components/student/SignInNotice";
 import { useAuth } from "@/lib/AuthContext";
 import { readView, writeView } from "@/lib/viewCache";
 import { personalTrend } from "@/utils/classRanking";
@@ -85,14 +86,7 @@ export default function StudentHistoryPage() {
   const trend = personalTrend(items.filter((item) => item.gradingStatus !== "pending" && !item.isTeacherPreview).slice(0, 10).reverse().map((item) => ({ score: item.scores.total })));
 
   if (!authLoading && !user) {
-    return (
-      <div className="mx-auto max-w-md px-4 py-24 text-center">
-        <StateIcon icon="lock" className="mb-6" />
-        <h1 className="mb-3 text-2xl font-extrabold text-gray-800">Cần đăng nhập</h1>
-        <p className="mb-8 text-gray-600">Đăng nhập để xem kết quả các bài em đã làm.</p>
-        <Link href="/" className="edu-btn inline-flex min-h-12 items-center rounded-xl px-8 font-semibold text-white">Về trang chủ</Link>
-      </div>
-    );
+    return <SignInNotice>Đăng nhập để xem kết quả các bài em đã làm.</SignInNotice>;
   }
 
   return (

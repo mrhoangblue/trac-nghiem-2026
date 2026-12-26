@@ -21,6 +21,7 @@ import {
 import { countQuestionsByPart, hasEssayPart, normalizeStructure, sanitizeScoringConfig, structureProblems } from "@/utils/examStructure";
 import { mapWithConcurrency } from "@/utils/asyncPool";
 import { normalizeVersioning } from "@/utils/examVersions";
+import { formatVnDateTime } from "@/utils/vnTime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -355,7 +356,7 @@ export async function POST(request: NextRequest) {
         await notifyUsers(ids, {
           type: "exam_new",
           title: `Bài thi mới: ${String(body.title ?? "").trim()}`,
-          body: closesAt ? `Làm trước ${closesAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}` : "Giáo viên vừa giao một bài thi cho lớp.",
+          body: closesAt ? `Làm trước ${formatVnDateTime(closesAt)}` : "Giáo viên vừa giao một bài thi cho lớp.",
           url: `/student/classes/${classId}?tab=exams`,
           classId,
         });

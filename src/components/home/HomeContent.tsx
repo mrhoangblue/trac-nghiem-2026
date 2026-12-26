@@ -13,31 +13,12 @@ import { useStudentView } from "@/lib/useStudentView";
 import ExamPartsBar from "@/components/ExamPartsBar";
 import { trackSpotlight } from "@/utils/spotlight";
 import InstallCard from "@/components/student/InstallCard";
-import type { PartCounts } from "@/utils/examStructure";
-import { gradeFromClassName, matchesSearch, sortCatalog, type CatalogStatus } from "@/utils/examCatalog";
+import StudentLibrary from "@/components/student/StudentLibrary";
+import ExamRow from "@/components/student/ExamRow";
+import { useExamCatalog, type CatalogExam } from "@/lib/useExamCatalog";
+import { gradeFromClassName, matchesSearch, sortCatalog } from "@/utils/examCatalog";
 
-interface Exam {
-  id: string;
-  title: string;
-  description: string;
-  questionCount: number;
-  gradeLevel?: string;
-  examType?: string;
-  coverImageUrl?: string;
-  duration?: number;
-  requiresPassword?: boolean;
-  /** Xem examAudience.ts. Kho đề chỉ nhận đề công khai ("all" | "both"). */
-  targetType?: "all" | "classes" | "both";
-  targetClassIds?: string[];
-  partCounts?: PartCounts | null;
-  status?: CatalogStatus;
-  /** Bài em đã nộp gần nhất ở đề này. */
-  submissionId?: string | null;
-  /** Đã làm nhưng còn lượt. */
-  canRetake?: boolean;
-  /** null: chưa làm hoặc còn chờ chấm. */
-  total?: number | null;
-}
+type Exam = CatalogExam;
 
 // ── Grade themes ──────────────────────────────────────────────────────────────
 
@@ -213,7 +194,7 @@ function HeroVisual() {
         </div>
       </div>
 
-      <div aria-hidden="true" className="edu-glass edu-float-slow absolute -left-12 top-[40%] hidden w-48 rounded-2xl p-3 sm:block lg:-left-16">
+      <div aria-hidden="true" className="edu-glass edu-float-slow absolute -left-12 top-[40%] hidden w-48 rounded-2xl p-3 sm:block lg:-left-4">
         <p className="text-xs font-semibold text-edu-indigo">Câu 3 · Lớp 12</p>
         <p className="mt-1 text-sm font-semibold">Đạo hàm của y = x³ là</p>
         <div className="mt-3 space-y-1.5 text-sm">
@@ -258,7 +239,7 @@ function TypeParam({ onChange, onSearch }: { onChange: (type: string | null) => 
 
 // ── Home content (reads search params) ───────────────────────────────────────
 
-export default function HomeContent({ grade = null, heading, description }: { grade?: string | null; heading?: string; description?: string }) {
+export default function HomeContent({ grade = null, library = false, heading, description }: { grade?: string | null; library?: boolean; heading?: string; description?: string }) {
   const { user, userProfile, login, loading: authLoading } = useAuth();
   const [type, setType] = useState<string | null>(null);
   const { student } = useStudentView();
@@ -268,36 +249,7 @@ export default function HomeContent({ grade = null, heading, description }: { gr
   const compact = student || waiting;
   const [search, setSearch] = useState("");
 
-  const [exams, setExams] = useState<Exam[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!user) return;
-    const controller = new AbortController();
-    (async () => {
-      await Promise.resolve();
-      if (controller.signal.aborted) return;
-      setLoading(true);
-      setError(null);
-      setExams([]);
-      try {
-        const token = await user.getIdToken();
-        const response = await fetch("/api/exams/catalog", {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error("Không thể tải danh sách đề thi.");
-        const payload = await response.json();
-        if (!controller.signal.aborted) setExams(payload.exams);
-      } catch (error) {
-        if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Không thể tải đề thi.");
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    })();
-    return () => controller.abort();
-  }, [user]);
+  const { exams, loading, error, reload } = useExamCatalog(user);
 
   const ownGrade = student ? gradeFromClassName(userProfile?.class) : null;
   const filtered = sortCatalog(exams, grade ? null : ownGrade).filter((e) => {
@@ -310,15 +262,36 @@ export default function HomeContent({ grade = null, heading, description }: { gr
   const filterLabel = grade ? `${grade}${type ? ` · ${type}` : ""}` : "Tất cả đề thi";
   const revealRef = useReveal(`${authLoading}-${!!user}-${loading}-${error}-${filtered.map((e) => e.id).join(",")}`, !compact);
 
+  const changeSearch = (query: string) => { setSearch(query); keepSearch(query); };
+
+  if (compact) {
+    const params = <Suspense fallback={null}><TypeParam onChange={setType} onSearch={setSearch} /></Suspense>;
+    if (waiting) return <div aria-hidden="true" className="mx-auto w-full max-w-6xl space-y-5 px-4 pt-6 motion-safe:animate-pulse sm:px-8 sm:pt-10"><div className="h-14 w-60 rounded-2xl bg-gray-200/70" /><div className="h-64 rounded-3xl bg-white" /></div>;
+    if (library || grade) return <>{params}<StudentLibrary grade={grade} ownGrade={ownGrade} exams={exams} loading={loading} error={error} reload={() => void reload()} search={search} onSearch={changeSearch} type={type} onType={setType} /></>;
+    // Trang Hôm nay chỉ gợi ý vài đề em làm được ngay; tìm và lọc nằm ở Kho đề.
+    const picks = sortCatalog(exams, ownGrade).filter((exam) => !exam.submissionId && exam.status !== "closed" && exam.status !== "upcoming").slice(0, 4);
+    return (
+      <div className="w-full pb-10">
+        <TodayPanel />
+        <section aria-labelledby="practice-title" className="mx-auto mt-8 w-full max-w-6xl px-4 sm:px-8">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="practice-title" className="font-display text-xl font-extrabold text-gray-900">Luyện thêm</h2>
+            <Link href="/de-thi" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-indigo-700 hover:underline">Vào kho đề<ChevronRight size={16} aria-hidden="true" /></Link>
+          </div>
+          {loading
+            ? <div aria-hidden="true" className="mt-2 grid gap-3 motion-safe:animate-pulse lg:grid-cols-2">{[0, 1].map((item) => <div key={item} className="h-[5.5rem] rounded-2xl bg-gray-200/70" />)}</div>
+            : picks.length > 0
+              ? <ul className="mt-2 grid gap-3 lg:grid-cols-2">{picks.map((exam) => <li key={exam.id}><ExamRow exam={exam} /></li>)}</ul>
+              : <p className="mt-2 rounded-2xl border border-gray-200 bg-white px-5 py-4 text-base text-gray-700">{error ?? "Em đã làm hết đề đang mở. Vào kho đề để làm lại hoặc xem lời giải nhé."}</p>}
+        </section>
+        <div className="mx-auto mt-8 max-w-6xl px-4 sm:px-8"><InstallCard /></div>
+      </div>
+    );
+  }
+
   return (
     <div ref={revealRef} className="home-edu w-full overflow-hidden">
       <Suspense fallback={null}><TypeParam onChange={setType} onSearch={setSearch} /></Suspense>
-      {compact && (heading ? (
-        <header className="mx-auto max-w-6xl px-4 pt-8 sm:px-8 sm:pt-12"><h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">{heading}</h1></header>
-      ) : waiting ? (
-        <div aria-hidden="true" className="mx-auto max-w-6xl space-y-5 px-4 pt-6 motion-safe:animate-pulse sm:px-8 sm:pt-10"><div className="h-14 w-60 rounded-2xl bg-gray-200/70" /><div className="h-64 rounded-3xl bg-white" /></div>
-      ) : <TodayPanel />)}
-      {!compact && <>
       {/* ── Hero ── */}
       <section className="relative">
         <div className="edu-aurora" aria-hidden="true"><span /><span /><span /></div>
@@ -363,19 +336,17 @@ export default function HomeContent({ grade = null, heading, description }: { gr
         </div>
       </div>
 
-      </>}
-
       {/* ── Exam library ── */}
-      <section id="kho-de" className={`relative mx-auto max-w-6xl px-4 sm:px-8 ${compact ? "py-9 sm:py-12" : "py-16 sm:py-24"}`} aria-labelledby="exam-library-title">
+      <section id="kho-de" className="relative mx-auto max-w-6xl px-4 py-16 sm:px-8 sm:py-24" aria-labelledby="exam-library-title">
         <div data-reveal className="mb-8 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
-            {!compact && <p className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-edu-indigo"><span className="h-px w-8 bg-gradient-to-r from-indigo-500 to-violet-500" />Luyện tập theo mục tiêu</p>}
-            <h2 id="exam-library-title" className={`font-display font-extrabold tracking-tight ${compact ? "text-xl sm:text-2xl" : "text-4xl sm:text-5xl"}`}>{compact ? "Kho đề luyện tập" : <>Kho đề <span className="edu-gradient-text">dành cho bạn</span></>}</h2>
+            <p className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-edu-indigo"><span className="h-px w-8 bg-gradient-to-r from-indigo-500 to-violet-500" />Luyện tập theo mục tiêu</p>
+            <h2 id="exam-library-title" className="font-display text-4xl font-extrabold tracking-tight sm:text-5xl">Kho đề <span className="edu-gradient-text">dành cho bạn</span></h2>
           </div>
           <label className="group flex min-h-14 w-full items-center gap-3 rounded-2xl border border-edu-line bg-white px-5 shadow-[var(--shadow-edu)] transition focus-within:border-indigo-300 focus-within:ring-4 focus-within:ring-indigo-100 lg:max-w-sm">
             <Search size={20} aria-hidden="true" className="text-edu-muted transition-colors group-focus-within:text-edu-indigo" />
             <span className="sr-only">Tìm kiếm đề thi</span>
-            <input type="search" value={search} aria-label="Tìm theo tên đề thi" onChange={e => { setSearch(e.target.value); keepSearch(e.target.value); }} placeholder="Tìm theo tên đề thi…" className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-edu-muted" />
+            <input type="search" value={search} aria-label="Tìm theo tên đề thi" onChange={e => changeSearch(e.target.value)} placeholder="Tìm theo tên đề thi…" className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-edu-muted" />
           </label>
         </div>
 
@@ -422,10 +393,7 @@ export default function HomeContent({ grade = null, heading, description }: { gr
         )}
       </section>
 
-      {/* Cuối trang: đề và việc cần làm quan trọng hơn lời mời cài app. */}
-      {compact && !heading && !waiting && <div className="mx-auto max-w-6xl px-4 pb-10 sm:px-8"><InstallCard /></div>}
-
-      {!compact && <section className="relative bg-edu-surface" aria-labelledby="learning-path-title">
+      <section className="relative bg-edu-surface" aria-labelledby="learning-path-title">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 sm:py-24">
           <div data-reveal className="mx-auto mb-14 max-w-2xl text-center">
             <p className="mb-3 text-sm font-semibold text-edu-indigo">Một vòng học khép kín</p>
@@ -452,7 +420,7 @@ export default function HomeContent({ grade = null, heading, description }: { gr
           </ol>
           </div>
         </div>
-      </section>}
+      </section>
     </div>
   );
 }

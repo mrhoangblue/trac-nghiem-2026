@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, CalendarClock, ClipboardList, FileDown, PenLine, Send, Sparkles, Users } from "lucide-react";
-import AssignmentPages, { type AssignmentPage } from "@/components/classroom/AssignmentPages";
+import { Bell, CalendarClock, ClipboardList, FileDown, PenLine, Sparkles, Users } from "lucide-react";
+import StudentAssignments from "@/components/classroom/StudentAssignments";
 import Switch from "@/components/Switch";
 import { useAuth } from "@/lib/AuthContext";
 import type { AssignmentFileView, ClassAnnouncementView, ClassAssignmentView } from "@/utils/classroomTypes";
@@ -24,11 +24,6 @@ interface ActivityResponse {
   aiAutoGrade?: boolean;
   aiAutoPublish?: boolean;
   aiConfigured?: boolean;
-}
-
-interface SubmissionDraft {
-  files: AssignmentPage[];
-  note: string;
 }
 
 function formatDate(value: string | null): string {
@@ -56,7 +51,6 @@ export default function ClassActivityHub({ classId, teacherMode = false, section
   const [assignment, setAssignment] = useState({ title: "", description: "", dueAt: "", maxScore: "10", gradingGuide: "" });
   const [assignmentFile, setAssignmentFile] = useState<AssignmentFileView | null>(null);
   const [uploading, setUploading] = useState("");
-  const [submissionDrafts, setSubmissionDrafts] = useState<Record<string, SubmissionDraft>>({});
   const [deadlineDrafts, setDeadlineDrafts] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
@@ -70,12 +64,12 @@ export default function ClassActivityHub({ classId, teacherMode = false, section
         cache: "no-store",
       });
       const payload = await response.json() as ActivityResponse & { error?: string };
-      if (!response.ok) throw new Error(payload.error ?? "Không thể tải hoạt động lớp học.");
+      if (!response.ok) throw new Error(section === "assignments" ? "Chưa tải được bài tập. Kiểm tra mạng rồi thử lại." : "Chưa tải được thông báo của lớp. Kiểm tra mạng rồi thử lại.");
       setData(payload);
       setDeadlineDrafts((current) => Object.fromEntries(payload.assignments.map((item) => [item.id, current[item.id] ?? localDateTime(item.dueAt)])));
       return true;
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Không thể tải hoạt động lớp học.");
+      setError(loadError instanceof TypeError || !(loadError instanceof Error) ? "Chưa tải được. Kiểm tra mạng rồi thử lại." : loadError.message);
       return false;
     } finally {
       setLoading(false);
@@ -152,7 +146,7 @@ export default function ClassActivityHub({ classId, teacherMode = false, section
       const payload = await response.json().catch(() => null) as { error?: string } | null;
       if (!response.ok) {
         const messages: Record<string, string> = { ASSIGNMENT_CLOSED: "Bài tập đã hết hạn hoặc giáo viên đã khóa nhận bài." };
-        throw new Error(messages[payload?.error ?? ""] ?? "Không thể lưu thay đổi.");
+        throw new Error(messages[payload?.error ?? ""] ?? (body.action === "submit_assignment" ? "Chưa nộp được bài. Ảnh của em vẫn còn đây, em bấm Nộp lại lần nữa." : "Không thể lưu thay đổi."));
       }
       await load();
     } catch (saveError) {
@@ -164,8 +158,19 @@ export default function ClassActivityHub({ classId, teacherMode = false, section
   };
 
   if (loading && !data) return <div className="rounded-3xl border border-gray-200 bg-white px-6 py-10 text-center text-sm font-semibold text-gray-500">Đang tải thông báo và bài tập…</div>;
-  if (!data) return <div className="rounded-2xl border border-danger-200 bg-danger-50 p-4 text-sm text-danger-700">{error || "Không thể tải hoạt động lớp học."}</div>;
+  if (!data) return <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger-200 bg-danger-50 p-4 text-sm font-semibold text-danger-700"><p>{error || "Chưa tải được."}</p><button type="button" onClick={() => void load()} className="min-h-11 rounded-xl border border-danger-200 bg-white px-4">Thử lại</button></div>;
   const isTeacher = teacherMode && data.viewerRole === "teacher";
+
+  if (section === "assignments" && !isTeacher) {
+    return (
+      <section aria-labelledby="assignment-heading">
+        <h2 id="assignment-heading" className="sr-only">Bài tập</h2>
+        <StudentAssignments classId={classId} assignments={data.assignments} saving={saving} error={error} reload={load}
+          upload={(file, assignmentId) => uploadFile(file, "submission", assignmentId)}
+          submit={async (assignmentId, files, note) => { await mutate("POST", { action: "submit_assignment", assignmentId, files, note }); onSubmitted?.(); }} />
+      </section>
+    );
+  }
 
   return (
     <div className="space-y-8">
@@ -236,7 +241,6 @@ export default function ClassActivityHub({ classId, teacherMode = false, section
 
         <div className="grid gap-4">
           {data.assignments.map((item) => {
-            const draft = submissionDrafts[item.id] ?? { files: [], note: "" };
             return (
               <article key={item.id} className="overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-[var(--shadow-soft)]">
                 <div className="p-5 sm:p-7">
@@ -259,28 +263,12 @@ export default function ClassActivityHub({ classId, teacherMode = false, section
                     </div>}
                   </div>}
 
-                  {!isTeacher && item.mySubmission?.graded && typeof item.mySubmission.score === "number" && (
-                    <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-violet-200 bg-violet-50/70 px-4 py-3">
-                      <p className="font-display text-2xl font-extrabold tabular-nums text-violet-800">{String(item.mySubmission.score).replace(".", ",")}<span className="text-sm font-bold text-violet-500"> / {String(item.maxScore ?? 10).replace(".", ",")}</span></p>
-                      <p className="min-w-0 flex-1 text-sm text-gray-700">{item.mySubmission.comment?.replaceAll("$", "") || (item.mySubmission.gradedByAi ? "AI đã chấm bài của em." : "Giáo viên đã chấm bài của em.")}</p>
-                      <Link href={`/student/classes/${classId}/assignments/${item.id}`} className="inline-flex min-h-10 items-center rounded-xl border border-violet-300 bg-white px-3.5 text-sm font-semibold text-violet-800 hover:bg-violet-100">Xem bài đã chấm</Link>
-                    </div>
-                  )}
                   {isTeacher ? (
                     <div className="mt-5 grid gap-4 border-t border-gray-100 pt-5 lg:grid-cols-[1fr_auto]">
                       <details className="rounded-2xl bg-gray-50 p-4"><summary className="cursor-pointer list-none font-bold text-gray-800"><Users className="mr-2 inline h-4 w-4" />Đã nộp {item.submittedCount}/{item.totalStudents} học sinh</summary><div className="mt-4 space-y-3">{item.submissions?.map((submission) => <div key={submission.id} className="rounded-xl border border-gray-100 bg-white p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-bold text-gray-900">{submission.studentName}</p><p className="text-xs text-gray-500">{formatDate(submission.submittedAt)}</p></div><div className="flex flex-wrap gap-2">{submission.files.map((file, index) => <a key={file.key} href={file.downloadUrl} target="_blank" rel="noreferrer" className="rounded-lg bg-brand-50 px-3 py-2 text-xs font-bold text-brand-700">File {index + 1}</a>)}</div></div>{submission.note && <p className="mt-2 text-sm text-gray-600">{submission.note}</p>}</div>)}{item.submissions?.length === 0 && <p className="text-sm text-gray-500">Chưa có học sinh nộp bài.</p>}<div className="border-t border-gray-200 pt-3"><p className="text-xs font-bold uppercase tracking-wider text-danger-600">Chưa nộp ({item.missingStudents?.length ?? 0})</p><p className="mt-2 text-sm leading-6 text-gray-600">{item.missingStudents?.map((student) => student.studentName).join(", ") || "Không có"}</p></div></div></details>
                       <div className="flex flex-col gap-2"><Link href={`/teacher/classes/${classId}/assignments/${item.id}`} className="edu-btn inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-white"><PenLine size={16} aria-hidden="true" />Chấm bài · {item.gradedCount ?? 0}/{item.submittedCount ?? 0} đã chấm</Link><input type="datetime-local" value={deadlineDrafts[item.id] ?? ""} onChange={(event) => setDeadlineDrafts((current) => ({ ...current, [item.id]: event.target.value }))} className="rounded-xl border border-gray-200 px-3 py-2 text-sm" /><button disabled={saving} onClick={() => void mutate("PATCH", { action: "update_deadline", assignmentId: item.id, dueAt: deadlineDrafts[item.id] ? new Date(deadlineDrafts[item.id]).toISOString() : null })} className="rounded-xl bg-brand-700 px-4 py-2 text-sm font-bold text-white">Gia hạn / mở lại</button><button disabled={saving} onClick={() => void mutate("PATCH", { action: "toggle_assignment", assignmentId: item.id, acceptingSubmissions: !item.acceptingSubmissions })} className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-bold text-gray-600">{item.acceptingSubmissions ? "Khóa nhận bài" : "Mở nhận bài"}</button></div>
                     </div>
-                  ) : item.status === "open" ? (
-                    <div className="mt-5 space-y-3 border-t border-gray-100 pt-5">
-                      {item.mySubmission && <div className="flex flex-wrap items-center justify-between gap-x-4 rounded-xl bg-success-50 px-4 py-2 text-sm font-semibold text-success-700"><p>Đã nộp lúc {formatDate(item.mySubmission.submittedAt)}. Nộp lại sẽ thay thế lần nộp trước.</p>{!item.mySubmission.graded && <Link href={`/student/classes/${classId}/assignments/${item.id}`} className="inline-flex min-h-11 items-center underline underline-offset-4">Xem bài đã nộp</Link>}</div>}
-                      <AssignmentPages pages={draft.files} disabled={saving} onBusyChange={(busy) => setUploading(busy ? item.id : "")}
-                        upload={(file) => uploadFile(file, "submission", item.id)}
-                        onChange={(update) => setSubmissionDrafts((current) => { const now = current[item.id] ?? { files: [], note: "" }; return { ...current, [item.id]: { ...now, files: update(now.files) } }; })} />
-                      <textarea rows={2} maxLength={1500} value={draft.note} onChange={(event) => setSubmissionDrafts((current) => ({ ...current, [item.id]: { ...draft, note: event.target.value } }))} aria-label="Ghi chú cho giáo viên" placeholder="Ghi chú cho giáo viên (không bắt buộc)…" className="w-full resize-y rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-brand-400" />
-                      <div className="flex justify-end"><button disabled={saving || uploading === item.id || draft.files.length === 0} onClick={async () => { try { await mutate("POST", { action: "submit_assignment", assignmentId: item.id, files: draft.files.map(({ key, name, contentType, size }) => ({ key, name, contentType, size })), note: draft.note }); setSubmissionDrafts((current) => ({ ...current, [item.id]: { files: [], note: "" } })); onSubmitted?.(); } catch { /* lỗi đã hiện ở trên, giữ nguyên các trang để nộp lại */ } }} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand-700 px-5 py-3 text-sm font-bold text-white disabled:opacity-40"><Send size={16} aria-hidden="true" />{saving ? "Đang nộp…" : draft.files.length ? `Nộp ${draft.files.length} trang` : "Nộp bài"}</button></div>
-                    </div>
-                  ) : <p className="mt-5 rounded-xl bg-gray-100 px-4 py-3 text-sm font-semibold text-gray-500">Bài tập đã hết hạn hoặc giáo viên đã khóa nhận bài.</p>}
+                  ) : null}
                 </div>
               </article>
             );

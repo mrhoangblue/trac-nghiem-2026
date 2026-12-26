@@ -22,7 +22,7 @@ interface TodoItem {
   title: string;
   deadline: number | null;
   detail: string;
-  action: { label: string; href?: string; tab?: string };
+  action: { label: string; href?: string; tab?: string; bai?: string };
 }
 
 const parse = (value: string | null | undefined) => {
@@ -34,6 +34,8 @@ const parse = (value: string | null | undefined) => {
 export default function ClassOverview({
   exams,
   assignments,
+  assignmentsFailed = false,
+  onRetryAssignments,
   courses,
   isStudent,
   classId,
@@ -42,16 +44,19 @@ export default function ClassOverview({
   exams: ClassExamSummary[];
   /** null khi đang tải bài tập. */
   assignments: ClassAssignmentView[] | null;
+  /** Không tải được bài tập: phải nói rõ, đừng để em tưởng đã hết việc. */
+  assignmentsFailed?: boolean;
+  onRetryAssignments?: () => void;
   courses: OverviewCourse[];
   isStudent: boolean;
   classId: string;
   announcements: ReactNode;
 }) {
   const now = useMinuteNow();
-  // Học sinh: chương chưa có bài thì chưa học được; chương đang học dở lên trước.
-  const inProgress = (course: OverviewCourse) => Number(course.progressPercent > 0 && course.progressPercent < 100);
+  // Học sinh: chương chưa có bài thì chưa học được; chương đang học dở lên trước, học xong xuống cuối.
+  const rank = (course: OverviewCourse) => course.progressPercent >= 100 ? 2 : course.progressPercent > 0 ? 0 : 1;
   const shownCourses = (isStudent
-    ? courses.filter((course) => course.lessonCount > 0).sort((a, b) => inProgress(b) - inProgress(a))
+    ? courses.filter((course) => course.lessonCount > 0).sort((a, b) => rank(a) - rank(b))
     : courses).slice(0, 4);
 
   const todo: TodoItem[] = [
@@ -75,7 +80,7 @@ export default function ClassOverview({
         title: item.title,
         deadline: parse(item.dueAt),
         detail: isStudent ? "Nộp PDF hoặc ảnh bài làm" : `${item.submittedCount ?? 0}/${item.totalStudents ?? 0} học sinh đã nộp`,
-        action: { label: isStudent ? "Nộp bài" : "Xem bài nộp", tab: "assignments" },
+        action: { label: isStudent ? "Nộp bài" : "Xem bài nộp", tab: "assignments", bai: isStudent ? item.id : undefined },
       })),
   ].sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity));
 
@@ -116,7 +121,13 @@ export default function ClassOverview({
               </div>
               {todo.length > 0 && <span className="rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold tabular-nums text-rose-600 ring-1 ring-rose-100">{todo.length}</span>}
             </div>
-            {todo.length === 0 ? (
+            {assignmentsFailed && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm font-semibold text-amber-950">
+                <p>Chưa tải được danh sách bài tập. Có thể còn bài em chưa thấy.</p>
+                <button type="button" onClick={onRetryAssignments} className="min-h-11 rounded-xl border border-amber-400 bg-white px-4">Thử lại</button>
+              </div>
+            )}
+            {todo.length === 0 && assignmentsFailed ? null : todo.length === 0 ? (
               assignments === null ? (
                 <p role="status" className="flex items-center justify-center gap-2 px-5 py-10 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" aria-hidden="true" />Đang tải…</p>
               ) : (
@@ -151,7 +162,7 @@ export default function ClassOverview({
                       {item.action.href ? (
                         <Link href={item.action.href} className={actionClass}>{item.action.label}<ArrowRight size={13} aria-hidden="true" /></Link>
                       ) : (
-                        <button type="button" onClick={() => selectClassTab(item.action.tab!)} className={actionClass}>{item.action.label}<ArrowRight size={13} aria-hidden="true" /></button>
+                        <button type="button" onClick={() => selectClassTab(item.action.tab!, item.action.bai)} className={actionClass}>{item.action.label}<ArrowRight size={13} aria-hidden="true" /></button>
                       )}
                     </li>
                   );

@@ -80,13 +80,23 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Đề em tự luyện ngoài lớp cũng là kết quả gần đây.
+    const classExamIds = new Set(perClass.flatMap((item) => item.exams.map((exam) => exam.id)));
+    const practised = [...results].filter(([id, result]) => !classExamIds.has(id) && result.latestSubmissionId && result.latestSubmittedAtMillis)
+      .sort(([, a], [, b]) => (b.latestSubmittedAtMillis ?? 0) - (a.latestSubmittedAtMillis ?? 0)).slice(0, 10);
+    const practiceDocuments = practised.length ? await adminDb.getAll(...practised.map(([id]) => adminDb.collection("exams").doc(id)), { fieldMask: ["title"] }) : [];
+    const practice: TodayExam[] = practised.flatMap(([id, result], index) => practiceDocuments[index]?.exists ? [{
+      id, classId: "", className: "", title: String(practiceDocuments[index].data()?.title ?? "Đề luyện tập"), questionCount: 0, duration: 0,
+      status: "closed" as const, endMillis: null, submittedAtMillis: result.latestSubmittedAtMillis ?? null, submissionId: result.latestSubmissionId ?? null, total: result.latestTotal ?? null,
+    }] : []);
+
     const inProgress = new Set(progressSnapshot.docs
       .filter((item) => !item.data().uid || item.data().uid === authUser.uid)
       .map((item) => String(item.data().examId ?? "")));
     const view: TodayView = {
       classCount: active.length,
       pendingClasses,
-      ...buildToday({ exams: perClass.flatMap((item) => item.exams), assignments: perClass.flatMap((item) => item.assignments), inProgress }, now),
+      ...buildToday({ exams: [...perClass.flatMap((item) => item.exams), ...practice], assignments: perClass.flatMap((item) => item.assignments), inProgress }, now),
     };
     return NextResponse.json(view, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

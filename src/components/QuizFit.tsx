@@ -5,6 +5,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 // Dưới chiều cao này (điện thoại nằm ngang, cửa sổ rất thấp) cột câu hỏi trở
 // về chiều cao tự nhiên và trang cuộn như bình thường.
 const MIN_STAGE_HEIGHT = 420;
+// Điện thoại nằm ngang: đề và đáp án chia hai cột nên khung thấp vẫn dùng được.
+const MIN_STAGE_LANDSCAPE = 240;
 // Chữ đề không nhỏ hơn 92% cỡ đã chọn: thà cuộn một chút còn hơn đọc chữ nhỏ.
 // Chưa vừa thì thẻ câu hỏi cuộn, có vệt mờ ở đáy báo còn nội dung.
 const MIN_FIT = 0.92;
@@ -30,7 +32,7 @@ export function FitStage({ className = "", children }: { className?: string; chi
     const measure = () => {
       const top = stage.getBoundingClientRect().top + window.scrollY;
       const available = Math.floor(window.innerHeight - top - 12);
-      const next = available >= MIN_STAGE_HEIGHT ? available : null;
+      const next = available >= (window.innerHeight <= 500 ? MIN_STAGE_LANDSCAPE : MIN_STAGE_HEIGHT) ? available : null;
       // Không đặt lại khi chỉ lệch vài pixel: tránh vòng lặp đo → đổi chiều cao
       // → trang cuộn/thanh cuộn hiện → đo lại (gây giật trên một số máy Mac).
       if (next !== null && current !== null && Math.abs(next - current) < JITTER_PX) return;

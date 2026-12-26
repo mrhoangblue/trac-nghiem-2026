@@ -1,5 +1,6 @@
 "use client";
 
+import ExamDialog from "@/components/ExamDialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, Camera, FileText, ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { ESSAY_MAX_FILES } from "@/utils/examStructure";
@@ -82,6 +83,9 @@ export default function EssayUploadPanel({
     })();
     return () => { cancelled = true; };
   }, [getToken, submissionId, updateFiles]);
+
+  const [removing, setRemoving] = useState<{ key: string; page: number } | null>(null);
+  const [zoomed, setZoomed] = useState<{ url: string; page: number } | null>(null);
 
   const handleFiles = async (list: FileList | null) => {
     if (!list?.length || locked) return;
@@ -173,27 +177,53 @@ export default function EssayUploadPanel({
             <li key={file.key} className="overflow-hidden rounded-xl border border-gray-200 bg-white">
               <div className="relative aspect-[3/4] bg-gray-50">
                 {file.kind === "image" ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={file.url} alt={`Trang ${index + 1}`} className="h-full w-full object-contain" loading="lazy" />
+                  <button type="button" onClick={() => setZoomed({ url: file.url, page: index + 1 })} aria-label={`Xem lớn trang ${index + 1}`} className="block h-full w-full">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={file.url} alt={`Trang ${index + 1}`} className="h-full w-full object-contain" loading="lazy" />
+                  </button>
                 ) : (
                   <a href={file.url} target="_blank" rel="noreferrer" className="flex h-full flex-col items-center justify-center gap-2 text-gray-500">
                     <FileText size={32} aria-hidden="true" /><span className="max-w-full truncate px-2 text-xs">{file.name ?? "PDF"}</span>
                   </a>
                 )}
-                <span className="absolute left-1.5 top-1.5 rounded-md bg-gray-900/75 px-1.5 py-0.5 text-[11px] font-bold text-white">{index + 1}</span>
+                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-md bg-gray-900/75 px-1.5 py-0.5 text-[11px] font-bold text-white">{index + 1}</span>
               </div>
               {!locked && (
-                <div className="flex items-center justify-between border-t border-gray-100 px-1 py-1">
-                  <button type="button" onClick={() => void move(index, -1)} disabled={index === 0 || Boolean(busy)} aria-label={`Đưa trang ${index + 1} lên trước`} className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ArrowLeft size={16} aria-hidden="true" /></button>
-                  <button type="button" onClick={() => void remove(file.key)} disabled={Boolean(busy)} aria-label={`Xóa trang ${index + 1}`} className="flex h-9 w-9 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 disabled:opacity-30"><Trash2 size={16} aria-hidden="true" /></button>
-                  <button type="button" onClick={() => void move(index, 1)} disabled={index === files.length - 1 || Boolean(busy)} aria-label={`Đưa trang ${index + 1} ra sau`} className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ArrowRight size={16} aria-hidden="true" /></button>
+                <div className="flex items-center justify-between border-t border-gray-100 px-0.5 py-0.5">
+                  <button type="button" onClick={() => void move(index, -1)} disabled={index === 0 || Boolean(busy)} aria-label={`Đưa trang ${index + 1} lên trước`} className="flex h-11 w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ArrowLeft size={16} aria-hidden="true" /></button>
+                  <button type="button" onClick={() => setRemoving({ key: file.key, page: index + 1 })} disabled={Boolean(busy)} aria-label={`Xóa trang ${index + 1}`} className="flex h-11 w-11 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 disabled:opacity-30"><Trash2 size={16} aria-hidden="true" /></button>
+                  <button type="button" onClick={() => void move(index, 1)} disabled={index === files.length - 1 || Boolean(busy)} aria-label={`Đưa trang ${index + 1} ra sau`} className="flex h-11 w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ArrowRight size={16} aria-hidden="true" /></button>
                 </div>
               )}
             </li>
           ))}
         </ol>
       ) : !loading && (
-        <p className="mt-3 rounded-xl border border-dashed border-violet-200 bg-white px-3 py-5 text-center text-xs text-gray-500">Chưa có trang nào. {locked ? "" : "Em có thể nộp ngay hoặc sau khi bấm Nộp bài (có thêm 5 phút)."}</p>
+        <p className="mt-3 rounded-xl border border-dashed border-violet-200 bg-white px-3 py-5 text-center text-sm text-gray-700">Chưa có trang nào. {locked ? "" : onStateLoaded ? "Bấm Chụp ảnh để thêm trang đầu tiên." : "Em nộp ảnh ngay bây giờ, hoặc bấm Nộp bài rồi có thêm 5 phút để chụp."}</p>
+      )}
+      {removing && (
+        <ExamDialog labelledBy="remove-page-title" onEscape={() => setRemoving(null)}>
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
+            <h2 id="remove-page-title" className="font-display text-xl font-extrabold text-gray-900">Xóa trang {removing.page}?</h2>
+            <p className="mt-2 text-base leading-7 text-gray-700">Muốn nộp lại trang này em phải chụp lại.</p>
+            <div className="mt-5 flex gap-3">
+              <button type="button" onClick={() => { setRemoving(null); void remove(removing.key); }} className="min-h-12 flex-1 rounded-2xl border border-rose-300 text-sm font-semibold text-rose-800">Xóa trang</button>
+              <button type="button" data-autofocus onClick={() => setRemoving(null)} className="edu-btn min-h-12 flex-1 rounded-2xl text-sm font-semibold text-white">Giữ lại</button>
+            </div>
+          </div>
+        </ExamDialog>
+      )}
+      {zoomed && (
+        <ExamDialog labelledBy="zoom-page-title" onEscape={() => setZoomed(null)}>
+          <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between pl-4 pr-1.5"><h2 id="zoom-page-title" className="text-base font-bold text-gray-900">Trang {zoomed.page}</h2><button type="button" data-autofocus onClick={() => setZoomed(null)} className="min-h-12 px-4 text-sm font-semibold text-indigo-700">Đóng</button></div>
+            {/* Rộng hơn khung trên điện thoại để đọc được nét chữ; kéo để xem hết. */}
+            <div className="min-h-0 flex-1 overflow-auto bg-gray-100">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={zoomed.url} alt={`Trang ${zoomed.page}`} className="w-[160%] max-w-none sm:w-full" />
+            </div>
+          </div>
+        </ExamDialog>
       )}
     </section>
   );

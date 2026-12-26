@@ -5,6 +5,7 @@ import { sweepExpiredAttempts } from "@/lib/attemptSubmission";
 import { sweepAutoGrades } from "@/lib/essayGrading";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { notifyUsers } from "@/lib/notifications";
+import { formatVnDateTime } from "@/utils/vnTime";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
       await notifyUsers(late, {
         type: "assignment_due",
         title: `Sắp hết hạn: ${String(data.title ?? "Bài tập")}`,
-        body: `Hạn nộp: ${(data.dueAt as Timestamp).toDate().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" })}`,
+        body: `Hạn nộp: ${formatVnDateTime((data.dueAt as Timestamp).toDate())}`,
         url: `/student/classes/${data.classId}`,
         classId: String(data.classId),
       }, { email: true }).catch((error) => console.error("Due reminder failed:", error));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, Camera, FileText, ImagePlus, Loader2, Trash2 } from "lucide-react";
 import type { AssignmentFileView } from "@/utils/classroomTypes";
 import { prepareFile } from "@/utils/prepareUpload";
@@ -9,14 +9,16 @@ import { appendPages, movePage } from "@/utils/uploadPages";
 const MAX_PAGES = 10;
 
 export interface AssignmentPage extends AssignmentFileView {
-  /** Ảnh xem trước nằm trên máy em, không gửi lên máy chủ. */
+  /** Ảnh xem trước nằm trên máy em, không gửi lên máy chủ. Nơi giữ danh sách trang lo giải phóng. */
   preview?: string;
 }
 
 /** Chụp hoặc chọn từng trang bài làm, xem lại, xóa, đổi thứ tự rồi mới nộp. */
-export default function AssignmentPages({ pages, disabled, upload, onChange, onBusyChange }: {
+export default function AssignmentPages({ pages, disabled, preferCamera = true, upload, onChange, onBusyChange }: {
   pages: AssignmentPage[];
   disabled: boolean;
+  /** Máy tính thường không chụp được: đưa "Chọn ảnh/PDF" lên làm nút chính. */
+  preferCamera?: boolean;
   upload: (file: File) => Promise<AssignmentFileView>;
   onChange: (update: (pages: AssignmentPage[]) => AssignmentPage[]) => void;
   onBusyChange: (busy: boolean) => void;
@@ -25,8 +27,6 @@ export default function AssignmentPages({ pages, disabled, upload, onChange, onB
   const [errors, setErrors] = useState<string[]>([]);
   const cameraRef = useRef<HTMLInputElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
-  const previews = useRef<string[]>([]);
-  useEffect(() => () => previews.current.forEach((url) => URL.revokeObjectURL(url)), []);
 
   const add = async (list: File[]) => {
     if (!list.length) return;
@@ -48,7 +48,6 @@ export default function AssignmentPages({ pages, disabled, upload, onChange, onB
         const name = prepared.contentType === "image/jpeg" ? `${file.name.replace(/\.[^.]*$/, "").slice(0, 200) || "bai-lam"}.jpg` : file.name;
         const stored = await upload(new File([prepared.blob], name, { type: prepared.contentType }));
         const preview = prepared.contentType === "image/jpeg" ? URL.createObjectURL(prepared.blob) : undefined;
-        if (preview) previews.current.push(preview);
         onChange((current) => appendPages(current, [{ ...stored, preview }], MAX_PAGES));
       } catch (uploadError) {
         failed.push(`“${file.name}”: ${uploadError instanceof Error ? uploadError.message : "Chưa tải lên được."}`);
@@ -65,13 +64,16 @@ export default function AssignmentPages({ pages, disabled, upload, onChange, onB
     void add(list);
   };
   const locked = disabled || Boolean(busy) || pages.length >= MAX_PAGES;
+  const choice = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold disabled:opacity-50";
+  const primary = "bg-brand-700 text-white hover:bg-brand-800";
+  const secondary = "border border-brand-200 bg-white text-brand-800 hover:bg-brand-50";
   const tool = "flex h-11 w-11 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 disabled:opacity-30";
 
   return (
     <div>
       <div className="grid grid-cols-2 gap-2">
-        <button type="button" disabled={locked} onClick={() => cameraRef.current?.click()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-50 px-3 text-sm font-semibold text-brand-800 hover:bg-brand-100 disabled:opacity-50"><Camera size={18} aria-hidden="true" />{pages.length ? "Chụp thêm" : "Chụp ảnh"}</button>
-        <button type="button" disabled={locked} onClick={() => pickerRef.current?.click()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-brand-200 bg-white px-3 text-sm font-semibold text-brand-800 hover:bg-brand-50 disabled:opacity-50"><ImagePlus size={18} aria-hidden="true" />Chọn ảnh/PDF</button>
+        <button type="button" disabled={locked} onClick={() => cameraRef.current?.click()} className={`${choice} ${preferCamera && !pages.length ? primary : secondary}`}><Camera size={18} aria-hidden="true" />{pages.length ? "Chụp thêm" : "Chụp ảnh"}</button>
+        <button type="button" disabled={locked} onClick={() => pickerRef.current?.click()} className={`${choice} ${!preferCamera && !pages.length ? `${primary} order-first` : secondary}`}><ImagePlus size={18} aria-hidden="true" />Chọn ảnh/PDF</button>
         <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-label="Chụp ảnh bài làm" onChange={pick} />
         <input ref={pickerRef} type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf" className="sr-only" tabIndex={-1} aria-label="Chọn ảnh hoặc PDF bài làm" onChange={pick} />
       </div>

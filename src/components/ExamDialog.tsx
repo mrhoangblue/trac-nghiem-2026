@@ -18,7 +18,7 @@ export default function ExamDialog({ labelledBy, describedBy, onEscape, children
     const dialog = ref.current;
     if (!dialog) return;
     dialog.showModal();
-    dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true });
     return () => dialog.close();
   }, []);
   return (

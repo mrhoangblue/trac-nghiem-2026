@@ -41,7 +41,7 @@ export function buildToday(source: TodaySource, now: number): Omit<TodayView, "c
     })),
     ...source.assignments.filter((item) => item.open && item.submittedAtMillis === null).map((item) => ({
       id: item.id, kind: "assignment" as const, title: item.title, className: item.className, detail: "Nộp ảnh hoặc PDF",
-      deadlineMillis: item.dueMillis, resume: false, href: `/student/classes/${item.classId}?tab=assignments`,
+      deadlineMillis: item.dueMillis, resume: false, href: `/student/classes/${item.classId}?tab=assignments&bai=${item.id}`,
     })),
   ].sort((a, b) => Number(b.resume) - Number(a.resume) || (a.deadlineMillis ?? NO_DEADLINE) - (b.deadlineMillis ?? NO_DEADLINE));
   const inWeek = (value: number | null) => value !== null && now - value < WEEK_MS;
