@@ -22,6 +22,7 @@
 
 import React from "react";
 import katex from "katex";
+import WideContent from "@/components/WideContent";
 import { normalizeExTestLatex, readGroup } from "@/utils/latexNormalize";
 
 const MATH_BLOCK_REGEX = /(\$\$[\s\S]*?\$\$|\$(?:[^$\\]|\\.)*\$)/g;
@@ -252,7 +253,7 @@ function MathNode({ source, nodeKey }: { source: string; nodeKey: React.Key }): 
   if (result.html === null) {
     return <span key={nodeKey} className="exam-math exam-math-raw italic">{plainMath(body)}</span>;
   }
-  return (
+  const node = (
     // Inline thường (không overflow/inline-block) để công thức nằm đúng đường chân
     // chữ; công thức hiển thị tự cuộn ngang qua .katex-display. HTML do KaTeX
     // sinh ra với trust: false nên không mang được thẻ hay thuộc tính tùy ý.
@@ -260,6 +261,7 @@ function MathNode({ source, nodeKey }: { source: string; nodeKey: React.Key }): 
       <span className="__Latex__" dangerouslySetInnerHTML={{ __html: result.html }} />
     </span>
   );
+  return display ? <WideContent key={nodeKey}>{node}</WideContent> : node;
 }
 
 // ── Giữ chỗ cho công thức ─────────────────────────────────────────────────────
@@ -372,7 +374,8 @@ function parseTabularToHTML(raw: string): React.ReactNode {
     if (rows.length === 0) return null;
 
     return (
-      <div className="overflow-x-auto overflow-y-hidden max-w-full my-4">
+      <div className="my-4 max-w-full">
+        <WideContent>
         <table className="table-auto border-collapse border border-gray-400 min-w-max max-w-full">
           <tbody>
             {rows.map((row, ri) => {
@@ -394,7 +397,7 @@ function parseTabularToHTML(raw: string): React.ReactNode {
                     cell = cell.replace(/\\multirow\s*\{[^{}]*\}\s*\{[^{}]*\}/g, "");
                     column += span;
                     return (
-                      <td key={ci} colSpan={span > 1 ? span : undefined} className={`border border-gray-300 px-3 py-2 align-middle ${align}`}>
+                      <td key={ci} colSpan={span > 1 ? span : undefined} className={`border border-gray-300 px-[.4em] sm:px-[.7em] py-[.45em] align-middle ${align}`}>
                         {renderMathAndText(store.restore(cell))}
                       </td>
                     );
@@ -404,6 +407,7 @@ function parseTabularToHTML(raw: string): React.ReactNode {
             })}
           </tbody>
         </table>
+        </WideContent>
       </div>
     );
   } catch {
@@ -573,6 +577,9 @@ function isSafeImage(src: string): boolean {
   return SAFE_IMAGE_SRC_RE.test(src);
 }
 
+/** Công thức dài hơn mức này được phép ngắt dòng ở giữa. */
+const SHORT_MATH = 30;
+
 function renderInline(source: string, store: MathStore): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let buffer = "";
@@ -594,8 +601,15 @@ function renderInline(source: string, store: MathStore): React.ReactNode[] {
       const close = source.indexOf(HOLD_CLOSE, i);
       const math = close > 0 ? store.items[Number(source.slice(i + 1, close))] : undefined;
       if (math !== undefined) {
-        push(MathNode({ source: math, nodeKey: key++ }));
         i = close + 1;
+        // Công thức ngắn giữ liền dấu câu, ngoặc đứng sát: dấu phẩy không rơi xuống đầu dòng.
+        const short = !math.startsWith("$$") && math.length <= SHORT_MATH;
+        const after = short ? /^[.,;:!?)\]”…%]+/.exec(source.slice(i))?.[0] ?? "" : "";
+        const before = short ? /[(“]+$/.exec(buffer)?.[0] ?? "" : "";
+        if (before) buffer = buffer.slice(0, -before.length);
+        const node = MathNode({ source: math, nodeKey: key++ });
+        push(before || after ? <span key={key++} className="whitespace-nowrap">{before}{node}{after}</span> : node);
+        i += after.length;
         continue;
       }
       i++;
@@ -644,6 +658,13 @@ function renderInline(source: string, store: MathStore): React.ReactNode[] {
     }
 
     if (ch === "~") { buffer += "\u00A0"; i++; continue; }
+
+    if (ch === "-" && source[i + 1] === "-") {
+      const long = source[i + 2] === "-";
+      buffer += long ? "—" : "–";
+      i += long ? 3 : 2;
+      continue;
+    }
 
     if (ch !== "\\") { buffer += ch; i++; continue; }
 

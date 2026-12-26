@@ -227,3 +227,19 @@ describe("hệ viết bằng array có phân số", () => {
     expect(spaceFractionRows(spaced)).toBe(spaced);
   });
 });
+
+describe("chữ dễ đọc trên màn hẹp", () => {
+  test("gạch nối của LaTeX thành gạch ngang", () => {
+    expect(visibleText("không có dấu trừ --- phương án A, trang 5--7, bài 2-3").text).toBe("không có dấu trừ — phương án A, trang 5–7, bài 2-3");
+  });
+  test("dấu câu và ngoặc dính liền công thức ngắn, không rơi xuống đầu dòng", () => {
+    const { html, text } = visibleText(R`đường thẳng $a$, $b$ và số ($k \in \mathbb{Z}$).`);
+    expect(text).toBe("đường thẳng §, § và số (§).");
+    expect((html.match(/<span class="whitespace-nowrap"/g) ?? []).length).toBe(2);
+    expect(html).toMatch(/<\/span>,<\/span>/);
+    expect(html).toMatch(/whitespace-nowrap">\(<span/);
+  });
+  test("công thức dài vẫn được ngắt dòng", () => {
+    expect(visibleText(R`Ta có $x_1 + x_2 + x_3 + x_4 + x_5 = 2\cdot(-1) + 3 - 1 = 7$.`).html).not.toContain('class="whitespace-nowrap"');
+  });
+});

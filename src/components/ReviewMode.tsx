@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import "katex/dist/katex.min.css";
-import { BookOpenCheck, Check, ChevronDown, History, Home, Minus, RotateCcw, X } from "lucide-react";
+import { BookOpenCheck, Check, ChevronDown, History, Home, ListChecks, Minus, RotateCcw, X } from "lucide-react";
 import { ParsedQuestion } from "@/utils/latexParser";
 import { processLatexText } from "@/utils/textProcessor";
 import ExplanationRenderer from "@/components/ExplanationRenderer";
 import TikzRenderer from "@/components/TikzRenderer";
+import Sheet from "@/components/Sheet";
 import MathCover from "@/components/MathCover";
 import { COVER_TONES, coverOf } from "@/utils/mathCover";
 import { ScoreResult, formatP2Answers } from "@/utils/examTypes";
@@ -136,6 +137,17 @@ export default function ReviewMode({
     if (!document.getElementById(`review-q-${index + 1}`)) setFilter("all");
     requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`review-q-${index + 1}`)?.scrollIntoView({ block: "start" })));
   };
+  /** Đã kéo qua bản đồ câu: hiện nút nổi mở danh sách câu (màn rộng thì bản đồ dính trên đầu). */
+  const [mapPassed, setMapPassed] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    // Vùng xét kéo dài xuống dưới: chỉ báo khi bản đồ đã khuất phía trên, kể cả lúc nhảy thẳng tới một câu.
+    const observer = new IntersectionObserver(([entry]) => setMapPassed(!entry.isIntersecting), { rootMargin: "0px 0px 100000px 0px" });
+    observer.observe(map);
+    return () => observer.disconnect();
+  }, []);
   const showWrong = () => { setFilter("wrong"); requestAnimationFrame(() => mapRef.current?.scrollIntoView({ block: "start" })); };
   const tier = tierFor((scoreResult.total / maxScore) * 10);
   const statuses = questions.map((q) => questionStatus(q, p1Ans, p2Ans, p3Ans, essay));
@@ -157,6 +169,12 @@ export default function ReviewMode({
     ...(essay ? [{ key: "essay", label: "Phần IV · Tự luận", score: essay.graded === false ? 0 : scoreResult.p4 ?? 0, ratio: essay.graded !== false && essay.total > 0 ? (scoreResult.p4 ?? 0) / essay.total : null, detail: essay.graded === false ? "Chưa chấm xong" : "", bar: "bg-violet-700" }] : []),
   ].filter((s) => questions.some((q) => q.type === s.key));
   const advice = reviewAdvice(sections, blankCount, questions.length);
+
+  const numbers = questions.map((q, idx) => (
+    <a key={q.id} href={`#review-q-${idx + 1}`} onClick={(event) => { event.preventDefault(); setListOpen(false); goTo(idx); }} aria-label={`Câu ${idx + 1}: ${STATUS_STYLE[statuses[idx]].label}`} title={`Câu ${idx + 1}: ${STATUS_STYLE[statuses[idx]].label}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-bold transition ${STATUS_STYLE[statuses[idx]].map}`}>
+      {idx + 1}
+    </a>
+  ));
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:py-10">
@@ -190,17 +208,19 @@ export default function ReviewMode({
       )}
 
       {/* ── Section breakdown ─────────────────────────────────────────────── */}
-      <section className={`mt-6 grid gap-4 ${sections.length === 3 ? "sm:grid-cols-3" : sections.length === 2 ? "sm:grid-cols-2" : ""}`} aria-label="Điểm từng phần">
+      <section className={`mt-6 overflow-hidden rounded-3xl border border-gray-200 bg-white max-sm:divide-y max-sm:divide-gray-100 sm:grid sm:gap-4 sm:overflow-visible sm:rounded-none sm:border-0 sm:bg-transparent ${sections.length === 3 ? "sm:grid-cols-3" : sections.length === 2 ? "sm:grid-cols-2" : ""}`} aria-label="Điểm từng phần">
         {sections.map((s, i) => (
-          <div key={s.key} className="result-rise rounded-3xl border border-gray-200 bg-white p-5 shadow-[var(--shadow-soft)]" style={{ animationDelay: `${150 + i * 90}ms` }}>
-            <p className="text-sm font-semibold text-gray-500">{s.label}</p>
-            <p className="mt-1 font-display text-3xl font-extrabold text-gray-900">{formatPoints(s.score)}<span className="ml-1 text-base font-semibold text-gray-500">{s.key === "essay" && essay ? `/ ${formatPoints(essay.total)} điểm` : "điểm"}</span></p>
+          <div key={s.key} className="result-rise px-5 py-4 sm:rounded-3xl sm:border sm:border-gray-200 sm:bg-white sm:p-5 sm:shadow-[var(--shadow-soft)]" style={{ animationDelay: `${150 + i * 90}ms` }}>
+            <div className="flex items-baseline justify-between gap-3 sm:block">
+            <p className="text-sm font-semibold text-gray-600">{s.label}</p>
+            <p className="shrink-0 font-display text-xl font-extrabold text-gray-900 sm:mt-1 sm:text-3xl">{formatPoints(s.score)}<span className="ml-1 text-base font-semibold text-gray-500">{s.key === "essay" && essay ? `/ ${formatPoints(essay.total)} điểm` : "điểm"}</span></p>
+            </div>
             {s.ratio !== null && (
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-gray-100">
+              <div className="mt-2 h-2 overflow-hidden sm:mt-3 rounded-full bg-gray-100">
                 <div className={`h-full rounded-full ${s.bar}`} style={{ width: `${Math.round(Math.min(1, s.ratio) * 100)}%` }} />
               </div>
             )}
-            {s.detail && <p className="mt-2 text-xs leading-5 text-gray-500">{s.detail}</p>}
+            {s.detail && <p className="mt-1.5 text-[13px] leading-5 text-gray-600 sm:mt-2">{s.detail}</p>}
             {s.key === "essay" && essayRows.length > 0 && (
               <ul className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-xs text-gray-600" aria-label="Điểm từng câu tự luận">
                 {essayRows.map((row) => (
@@ -226,11 +246,7 @@ export default function ReviewMode({
           </div>
         </div>
         <div className="no-scrollbar mt-3 flex flex-wrap gap-1.5 lg:flex-nowrap lg:overflow-x-auto lg:py-1">
-          {questions.map((q, idx) => (
-            <a key={q.id} href={`#review-q-${idx + 1}`} onClick={(event) => { event.preventDefault(); goTo(idx); }} title={`Câu ${idx + 1}: ${STATUS_STYLE[statuses[idx]].label}`} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-bold transition ${STATUS_STYLE[statuses[idx]].map}`}>
-              {idx + 1}
-            </a>
-          ))}
+          {numbers}
         </div>
       </section>
 
@@ -295,9 +311,11 @@ export default function ReviewMode({
                       return (
                         <div key={i} className={`flex items-center gap-3 rounded-2xl border px-3 py-2.5 text-sm ${isCorrectAns ? "border-emerald-300 bg-emerald-50 text-emerald-950" : isStudentPick ? "border-rose-300 bg-rose-50 text-rose-950" : "border-gray-200 bg-white text-gray-600"}`}>
                           <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold ${isCorrectAns ? "bg-emerald-500 text-white" : isStudentPick ? "bg-rose-500 text-white" : "bg-gray-100 text-gray-500"}`}>{String.fromCharCode(65 + i)}</span>
-                          <span className="flex-1">{processLatexText(opt)}</span>
+                          <span className="flex min-w-0 flex-1 flex-col gap-x-3 gap-y-1 sm:flex-row sm:items-center">
+                          <span className="min-w-0 flex-1 text-[15px] leading-6">{processLatexText(opt)}</span>
                           {isCorrectAns && <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-emerald-700"><Check size={14} aria-hidden="true" />Đáp án đúng</span>}
                           {isStudentPick && !isCorrectAns && <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-rose-700"><X size={14} aria-hidden="true" />Em chọn</span>}
+                          </span>
                         </div>
                       );
                     })}
@@ -396,6 +414,14 @@ export default function ReviewMode({
           </div>
         )}
       </div>
+
+      {mapPassed && (
+        <button type="button" onClick={() => setListOpen(true)} className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-20 inline-flex min-h-12 items-center gap-2 rounded-full bg-gray-900 px-5 text-sm font-bold text-white shadow-[var(--shadow-lift)] hover:bg-gray-800 md:bottom-5 lg:hidden"><ListChecks size={18} aria-hidden="true" />Danh sách câu</button>
+      )}
+      <Sheet open={listOpen} onClose={() => setListOpen(false)} title="Danh sách câu">
+        <div className="flex flex-wrap gap-2 p-4">{numbers}</div>
+        <p className="px-4 pb-5 text-sm leading-6 text-gray-600">Xanh là đúng, vàng là đúng một phần, đỏ là sai, viền đứt là bỏ trống.</p>
+      </Sheet>
 
       {!standalone && (
         <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">

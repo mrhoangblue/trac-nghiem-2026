@@ -1843,7 +1843,7 @@ export const QuestionCard = memo(
             {part && <span className="font-bold">Phần {part.roman} ·</span>}{typeBadge.label}
           </span>
           {partNote && <span className="order-last basis-full text-xs text-gray-600 sm:order-none sm:basis-auto">{partNote}</span>}
-          <button type="button" aria-pressed={flagged} onClick={() => onFlag(id)} className={`-my-1.5 ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold transition ${flagged ? "bg-orange-50 text-orange-800" : "text-gray-600 hover:bg-gray-100"}`}><Flag size={16} aria-hidden="true" className={flagged ? "fill-orange-500 text-orange-600" : ""} /><span className="sr-only sm:not-sr-only">{flagged ? "Đã đánh dấu" : "Xem lại sau"}</span></button>
+          <button type="button" aria-pressed={flagged} onClick={() => onFlag(id)} className={`-my-1.5 ml-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold transition ${flagged ? "bg-orange-50 text-orange-800" : "text-gray-600 hover:bg-gray-100"}`}><Flag size={16} aria-hidden="true" className={flagged ? "fill-orange-500 text-orange-600" : ""} /><span className="sr-only sm:not-sr-only">{flagged ? "Đã đánh dấu" : "Xem lại sau"}</span></button>
         </div>
 
         {tikzCode || tikzImageUrl ? (
