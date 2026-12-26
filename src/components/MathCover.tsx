@@ -12,7 +12,8 @@ export default function MathCover({ seed, progress, place = "full" }: {
 }) {
   const { tone, curve } = coverOf(seed);
   const done = progress === undefined ? 0 : Math.min(1, Math.max(0, progress));
-  const dot = curvePoint(curve, done);
+  // Sát mép thì lùi chấm dọc theo đường, để chấm không bị cắt mà vẫn nằm đúng trên đồ thị.
+  const dot = curvePoint(curve, Math.min(0.96, Math.max(0.04, done)));
   const box = place === "right" ? "inset-y-0 right-0 h-full w-3/5 [mask-image:linear-gradient(to_right,transparent,#000_55%)]"
     : place === "top" ? "inset-x-0 top-0 h-3/5 w-full [mask-image:linear-gradient(to_right,rgb(0_0_0/.35),#000_60%)]" : "inset-0 h-full w-full";
   return (
@@ -25,7 +26,7 @@ export default function MathCover({ seed, progress, place = "full" }: {
         <path d={curvePath(curve, 100, 100)} stroke="#fff" strokeOpacity=".5" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
         {done > 0 && <path d={curvePath(curve, 100, 100, done)} stroke="#FDE68A" strokeWidth="3.5" vectorEffect="non-scaling-stroke" />}
       </svg>
-      {done > 0 && <span className="absolute h-3.5 w-3.5 rounded-full border-[3px] border-white bg-amber-400 shadow" style={{ left: `clamp(.6rem, ${dot.x * 100}%, calc(100% - .6rem))`, top: `${dot.y * 100}%`, transform: "translate(-50%, -50%)" }} />}
+      {done > 0 && <span className="absolute h-3.5 w-3.5 rounded-full border-[3px] border-white bg-amber-400 shadow" style={{ left: `${dot.x * 100}%`, top: `${dot.y * 100}%`, transform: "translate(-50%, -50%)" }} />}
     </span>
   );
 }

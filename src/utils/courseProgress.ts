@@ -31,6 +31,24 @@ export function resourceBlocker(lessons: ClassCourseLesson[], resourceId: string
   return siblings.slice(0, position).find((item) => !isSolutionResource(item) && !completed.has(item.id)) ?? null;
 }
 
+/** Vừa học xong `doneId`: mục chưa học kế tiếp, hết phía sau thì quay lại mục đã bỏ qua; null khi không còn mục nào học được. */
+export function stepAfterDone(lessons: ClassCourseLesson[], doneId: string, completed: ReadonlySet<string>): string | null {
+  const all = flattenCourseResources(lessons);
+  const now = new Set(completed).add(doneId);
+  const index = all.findIndex((item) => item.id === doneId);
+  return [...all.slice(index + 1), ...all.slice(0, index)].find((item) => !now.has(item.id) && resourceBlocker(lessons, item.id, now) === null)?.id ?? null;
+}
+
+/** Nút đi tiếp ở mục đã học: mục kế tiếp, hoặc mục còn sót khi kế tiếp đang khóa hay đã hết; null khi không còn gì mở được. */
+export function followingStep(lessons: ClassCourseLesson[], activeId: string, completed: ReadonlySet<string>): { kind: "next" | "missed"; id: string } | { kind: "done" } | null {
+  const all = flattenCourseResources(lessons);
+  const next = all[all.findIndex((item) => item.id === activeId) + 1];
+  if (next && resourceBlocker(lessons, next.id, completed) === null) return { kind: "next", id: next.id };
+  const missed = all.find((item) => item.id !== activeId && !completed.has(item.id) && resourceBlocker(lessons, item.id, completed) === null);
+  if (missed) return { kind: "missed", id: missed.id };
+  return all.every((item) => completed.has(item.id)) ? { kind: "done" } : null;
+}
+
 const ROMAN: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
 
 function chapterNumber(title: string): number {
@@ -77,12 +95,13 @@ export function bestPublishedScore(submissions: Array<{ gradingStatus?: unknown;
 }
 
 /** Địa chỉ nhúng YouTube có bật API để biết video đang phát; null với trang nhúng khác. */
-export function trackedEmbedUrl(embedUrl: string, origin: string): string | null {
+export function trackedEmbedUrl(embedUrl: string, origin: string, start = 0): string | null {
   if (!/^https:\/\/(www\.)?youtube(-nocookie)?\.com\/embed\//.test(embedUrl)) return null;
   const url = new URL(embedUrl);
   url.searchParams.set("enablejsapi", "1");
   url.searchParams.set("playsinline", "1");
   url.searchParams.set("origin", origin);
+  if (start > 0) url.searchParams.set("start", String(start));
   return url.toString();
 }
 
@@ -95,6 +114,18 @@ export function youtubePlaying(data: unknown): boolean | null {
       : (event === "infoDelivery" || event === "initialDelivery") && info && typeof info === "object" ? (info as { playerState?: unknown }).playerState
       : undefined;
     return typeof state === "number" && state !== 3 ? state === 1 : null; // 3 = đang tải thêm, giữ trạng thái cũ
+  } catch {
+    return null;
+  }
+}
+
+/** Tin nhắn của trình phát YouTube → giây đang phát và độ dài video; null khi tin không nói về thời gian. */
+export function youtubeTime(data: unknown): { at: number; of?: number } | null {
+  if (typeof data !== "string") return null;
+  try {
+    const { info } = JSON.parse(data) as { info?: { currentTime?: unknown; duration?: unknown } | null };
+    if (typeof info?.currentTime !== "number") return null;
+    return { at: info.currentTime, ...(typeof info.duration === "number" && info.duration > 0 ? { of: info.duration } : {}) };
   } catch {
     return null;
   }

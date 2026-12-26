@@ -2,15 +2,37 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, ListChecks, Lock, MessagesSquare, Trophy, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardCheck, FileText, ListChecks, Lock, MessagesSquare, Play, Presentation, Trophy, X } from "lucide-react";
+import MathCover from "@/components/MathCover";
 import Sheet, { PanelHead } from "@/components/Sheet";
 import { useHistoryLayer } from "@/lib/useHistoryLayer";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { resourceBlocker } from "@/utils/courseProgress";
+import { COVER_TONES, coverOf } from "@/utils/mathCover";
 import type { ClassCourseLesson, ClassCourseResource } from "@/utils/classroomTypes";
 
 const TOC_KEY = "lesson-toc-open";
 const readTocChoice = () => { try { return window.localStorage.getItem(TOC_KEY); } catch { return null; } };
+
+const TYPE = {
+  video: { Icon: Play, label: "Video" },
+  pdf: { Icon: FileText, label: "Tài liệu" },
+  slides: { Icon: Presentation, label: "Trình chiếu" },
+  exam: { Icon: ClipboardCheck, label: "Bài kiểm tra" },
+} as const;
+
+/** Bìa chương ở đầu mục lục: cùng đồ thị với thẻ chương ngoài lớp, chấm vàng là chỗ đã học tới. */
+function CourseCover({ courseId, title, done, total }: { courseId: string; title: string; done: number | null; total: number }) {
+  return (
+    <div className="text-white" style={{ backgroundColor: COVER_TONES[coverOf(courseId).tone].bg }}>
+      <div className="relative h-16 overflow-hidden"><MathCover seed={courseId} progress={done === null || !total ? undefined : done / total} /></div>
+      <div className="px-4 pb-3 pt-1">
+        <p className="font-display text-[15px] font-bold leading-5">{title}</p>
+        <p className="mt-0.5 text-[13px] font-semibold tabular-nums text-white/90">{done === null ? `${total} mục` : done === total ? "Đã học xong" : `Đã học ${done}/${total} mục`}</p>
+      </div>
+    </div>
+  );
+}
 
 /** Mục lục: từng bài học và nội dung bên trong, mục khóa nói rõ cần học gì trước. */
 function Curriculum({ lessons, completed, locks, activeId, onSelect }: {
@@ -41,6 +63,7 @@ function Curriculum({ lessons, completed, locks, activeId, onSelect }: {
                 const before = locks ? resourceBlocker(lessons, resource.id, completed) : null;
                 const active = resource.id === activeId;
                 const isDone = completed.has(resource.id);
+                const { Icon, label } = TYPE[resource.type] ?? TYPE.pdf;
                 const hint = before ? before.type === "exam" && before.passScore
                   ? `Mở khi đạt ${String(before.passScore).replace(".", ",")} điểm: ${before.title}`
                   : `Học xong “${before.title}” để mở` : null;
@@ -49,11 +72,12 @@ function Curriculum({ lessons, completed, locks, activeId, onSelect }: {
                     <button
                       type="button" aria-current={active ? "step" : undefined} aria-disabled={before ? true : undefined}
                       onClick={() => { setAsked(before ? resource.id : null); if (!before) onSelect(resource.id); }}
-                      className={`flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left ${active ? "bg-indigo-100" : before ? "" : "hover:bg-gray-100"}`}
+                      className={`flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left ${active ? "bg-indigo-50 shadow-[inset_3px_0_0_var(--color-brand-700)]" : before ? "" : "hover:bg-gray-100"}`}
                     >
-                      <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${isDone ? "bg-emerald-600 text-white" : before ? "bg-gray-100 text-gray-600" : "border-2 border-indigo-300 bg-white"}`}>{isDone ? <Check size={15} strokeWidth={3} /> : before ? <Lock size={13} /> : null}</span>
+                      <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${isDone ? "bg-emerald-600 text-white" : before ? "bg-gray-100 text-gray-600" : "bg-indigo-100 text-indigo-800"}`}>{isDone ? <Check size={15} strokeWidth={3} /> : before ? <Lock size={13} /> : <Icon size={14} />}</span>
                       <span className="min-w-0 flex-1">
                         <span className={`block text-[15px] leading-5 ${active ? "font-bold text-indigo-950" : before ? "text-gray-600" : "font-medium text-gray-900"}`}>{resource.title}{isDone && <span className="sr-only"> (đã học)</span>}</span>
+                        {!hint && <span className="mt-0.5 block text-[13px] leading-5 text-gray-600">{label}{resource.type === "exam" && resource.passScore ? ` · cần đạt ${String(resource.passScore).replace(".", ",")} điểm` : ""}</span>}
                         {hint && <span role={asked === resource.id ? "status" : undefined} className={`mt-0.5 block text-[13px] leading-5 ${asked === resource.id ? "font-semibold text-amber-900" : "text-gray-600"}`}>{hint}</span>}
                       </span>
                     </button>
@@ -73,7 +97,8 @@ function Curriculum({ lessons, completed, locks, activeId, onSelect }: {
  * Màn học bài: tài liệu chiếm gần trọn màn hình, chỉ tài liệu cuộn.
  * Trên là tên mục, Mục lục, Hỏi đáp; dưới là Trước và nút học tiếp.
  */
-export default function CoursePlayer({ courseTitle, backHref, lessons, completed, locks, active, prev, onSelect, viewer, videoLayout, discussion, action, notice, error, onDismissError }: {
+export default function CoursePlayer({ courseId, courseTitle, backHref, lessons, completed, locks, active, prev, onSelect, viewer, videoLayout, discussion, action, notice, error, onDismissError }: {
+  courseId: string;
   courseTitle: string;
   backHref: string;
   lessons: ClassCourseLesson[];
@@ -122,7 +147,7 @@ export default function CoursePlayer({ courseTitle, backHref, lessons, completed
   };
   const pick = (id: string) => { if (sheetOpen) hideSheet(); onSelect(id); };
 
-  const curriculum = <Curriculum lessons={lessons} completed={completed} locks={locks} activeId={active?.id ?? null} onSelect={pick} />;
+  const curriculum = <><CourseCover courseId={courseId} title={courseTitle} done={locks ? doneCount : null} total={resources.length} /><Curriculum lessons={lessons} completed={completed} locks={locks} activeId={active?.id ?? null} onSelect={pick} /></>;
   const tool = (pressed: boolean) => `inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl px-2.5 text-sm font-semibold short:h-10 ${pressed ? "bg-indigo-100 text-indigo-900" : "text-gray-800 hover:bg-gray-100"}`;
 
   return (
@@ -137,7 +162,7 @@ export default function CoursePlayer({ courseTitle, backHref, lessons, completed
         {active && !inlineAsk && <button type="button" onClick={toggleAsk} aria-expanded={wide ? askOpen : sheetOpen && sheet === "ask"} aria-label="Hỏi đáp" className={tool(wide && askOpen)}><MessagesSquare size={20} aria-hidden="true" /><span className="hidden sm:inline short:hidden">Hỏi đáp</span></button>}
         {locks && resources.length > 0 && (
           <div role="progressbar" aria-label="Đã học" aria-valuemin={0} aria-valuemax={resources.length} aria-valuenow={doneCount} className="absolute inset-x-0 -bottom-px h-[3px] bg-gray-200">
-            <div className="h-full bg-emerald-600 transition-[width] duration-500" style={{ width: `${(doneCount / resources.length) * 100}%` }} />
+            <div className="h-full transition-[width] duration-500" style={{ width: `${(doneCount / resources.length) * 100}%`, backgroundColor: COVER_TONES[coverOf(courseId).tone].bg }} />
           </div>
         )}
       </header>
@@ -174,10 +199,40 @@ export default function CoursePlayer({ courseTitle, backHref, lessons, completed
   );
 }
 
-export function NextButton({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
-  return <button type="button" disabled={disabled} onClick={onClick} className="edu-btn inline-flex h-11 items-center gap-1.5 rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-50 short:h-10">Mục tiếp<ChevronRight size={18} aria-hidden="true" /></button>;
+const PRIMARY = "edu-btn inline-flex h-11 items-center gap-1.5 rounded-xl px-5 text-sm font-semibold text-white short:h-10";
+
+export function NextButton({ onClick, children = "Mục tiếp" }: { onClick: () => void; children?: ReactNode }) {
+  return <button type="button" onClick={onClick} className={PRIMARY}>{children}<ChevronRight size={18} aria-hidden="true" /></button>;
 }
 
-export function CourseDone() {
-  return <span className="inline-flex h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white short:h-10"><Trophy size={17} aria-hidden="true" />Đã học xong khóa này</span>;
+/** Nút khi chưa đủ giờ học: phần nền tô dần cho thấy còn bao lâu. */
+export function WaitButton({ remaining, required }: { remaining: number; required: number }) {
+  const filled = required > 0 ? Math.min(100, Math.max(0, (1 - remaining / required) * 100)) : 0;
+  return (
+    <button type="button" disabled className="relative inline-flex h-11 items-center overflow-hidden rounded-xl bg-gray-200 px-5 text-sm font-semibold tabular-nums text-gray-800 short:h-10">
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-indigo-200 transition-[width] duration-1000 ease-linear motion-reduce:transition-none" style={{ width: `${filled}%` }} />
+      <span className="relative">Học tiếp sau {remaining} giây</span>
+    </button>
+  );
+}
+
+export function CourseDone({ onClick }: { onClick: () => void }) {
+  return <button type="button" onClick={onClick} className="inline-flex h-11 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 short:h-10"><Trophy size={17} aria-hidden="true" />Đã học xong chương</button>;
+}
+
+/** Học đủ mọi mục: đồ thị của chương tô trọn, kèm đường sang chương kế. */
+export function CourseFinish({ courseId, title, total, backHref, next }: { courseId: string; title: string; total: number; backHref: string; next: { title: string; href: string } | null }) {
+  return (
+    <div role="status" className="flex min-h-full flex-col text-white" style={{ backgroundColor: COVER_TONES[coverOf(courseId).tone].bg }}>
+      <div className="result-pop relative min-h-32 flex-1 overflow-hidden"><MathCover seed={courseId} progress={1} /></div>
+      <div className="mx-auto w-full max-w-2xl px-5 py-8 sm:py-10">
+        <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl">Em đã học xong chương này</h2>
+        <p className="mt-2 text-base leading-7 text-white/90">{title}: đủ {total} mục.</p>
+        <div className="mt-6 flex flex-wrap gap-2.5">
+          {next && <Link href={next.href} className="inline-flex min-h-12 max-w-full items-center gap-2 rounded-xl bg-white px-5 py-2 text-sm font-bold text-gray-900 hover:bg-gray-100"><span className="min-w-0">Học tiếp: {next.title}</span><ChevronRight size={18} aria-hidden="true" className="shrink-0" /></Link>}
+          <Link href={backHref} className={`inline-flex min-h-12 items-center rounded-xl px-5 text-sm font-bold ${next ? "border-2 border-white/70 text-white hover:bg-white/15" : "bg-white text-gray-900 hover:bg-gray-100"}`}>Về lớp học</Link>
+        </div>
+      </div>
+    </div>
+  );
 }

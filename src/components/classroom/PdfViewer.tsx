@@ -115,7 +115,7 @@ async function measureText(pdf: PDFDocumentProxy, sizes: PageSize[]): Promise<{ 
   return textFit(left, right);
 }
 
-export default function PdfViewer({ url, title, contained = false, floating = false, initialPage = 1, onPage, onFailed }: {
+export default function PdfViewer({ url, title, contained = false, floating = false, initialPage = 1, jump, onPage, onFailed }: {
   url: string;
   title: string;
   contained?: boolean;
@@ -123,6 +123,8 @@ export default function PdfViewer({ url, title, contained = false, floating = fa
   floating?: boolean;
   /** Mở lại đúng trang đọc dở. */
   initialPage?: number;
+  /** Bấm “Trang 3” trong hỏi đáp: `count` tăng mỗi lần bấm. */
+  jump?: { at: number; count: number } | null;
   onPage?: (page: number) => void;
   onFailed?: (failed: boolean) => void;
 }) {
@@ -262,6 +264,8 @@ export default function PdfViewer({ url, title, contained = false, floating = fa
     const by = box.top + box.height * fraction - line;
     (scrollsInside ? now.container : window).scrollBy({ top: by, behavior: smooth ? "smooth" : "instant" });
   }, [measurePages, scrollsInside]);
+
+  useEffect(() => { if (pdf && jump) scrollToSpot(Math.min(jump.at, pdf.numPages), 0, true); }, [jump, pdf, scrollToSpot]);
 
   useLayoutEffect(() => {
     if (!pdf || frameWidth <= 0) return;

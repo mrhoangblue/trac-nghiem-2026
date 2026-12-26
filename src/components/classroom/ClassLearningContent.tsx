@@ -13,7 +13,8 @@ import ClassTabs from "@/components/classroom/ClassTabs";
 const ClassGradebook = dynamic(() => import("@/components/classroom/ClassGradebook"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 const ClassLeaderboard = dynamic(() => import("@/components/classroom/ClassLeaderboard"), { loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang tải nội dung…</p> });
 import { readView, writeView } from "@/lib/viewCache";
-import { flattenCourseResources, trackedEmbedUrl, youtubePlaying, resourceBlocker } from "@/utils/courseProgress";
+import { flattenCourseResources, followingStep, stepAfterDone, trackedEmbedUrl, youtubePlaying, youtubeTime, resourceBlocker } from "@/utils/courseProgress";
+import { formatClock, resumeSecond, type MomentKind } from "@/utils/lessonMoment";
 import { courseExamHref } from "@/utils/courseReturn";
 import type {
   ClassCourseLesson,
@@ -31,11 +32,11 @@ import { CourseForm, LessonForm, ResourceForm, type CourseDraft, type LessonDraf
 import ActionMenu from "@/components/ActionMenu";
 import { ungraded } from "@/utils/teacherClass";
 import ClassOverview, { type OverviewCourse } from "@/components/classroom/ClassOverview";
-import CoursePlayer, { CourseDone, NextButton } from "@/components/classroom/CoursePlayer";
-import { readPlace, savePlace } from "@/lib/lessonPlace";
+import CoursePlayer, { CourseDone, CourseFinish, NextButton, WaitButton } from "@/components/classroom/CoursePlayer";
+import { readPlace, savePlace, currentMoment, markMoment } from "@/lib/lessonPlace";
 import StudentCourseList from "@/components/classroom/StudentCourseList";
 import ClassHero, { HeroChip } from "@/components/classroom/ClassHero";
-import { ArrowLeft, BookOpen, CheckCircle2, ClipboardList, FileQuestion, LayoutDashboard, ListChecks, Loader2, Pencil, Plus, Trash2, Trophy, Users } from "lucide-react";
+import { ArrowLeft, BookOpen, CheckCircle2, ClipboardList, FileQuestion, LayoutDashboard, ListChecks, Loader2, Pencil, Plus, Trash2, Trophy, Users, ClipboardCheck } from "lucide-react";
 const PdfViewer = dynamic(() => import("@/components/classroom/PdfViewer"), { ssr: false, loading: () => <p role="status" className="p-6 text-sm text-gray-500">Đang mở tài liệu…</p> });
 
 interface CourseView {
@@ -142,9 +143,29 @@ type PlayerState = "playing" | "paused" | "untracked";
 /** Trình phát không trả lời sau chừng này (bị chặn, mạng chậm) thì tính giờ theo thời gian mở trang như trước. */
 const PLAYER_REPLY_MS = 15_000;
 
-function ResourceViewer({ resource, fillViewport = false, contained = false, onPlayer, place }: { resource: ClassCourseResource; fillViewport?: boolean; contained?: boolean; /** Màn học bài: chiếm trọn khung, nhớ trang PDF. */ place?: { initialPage: number; onPage: (page: number) => void; onFailed: (failed: boolean) => void }; onPlayer?: (resourceId: string, state: PlayerState) => void }) {
+interface ViewerPlace {
+  initialPage: number;
+  /** Giây mở lại video đang xem dở. */
+  initialTime: number;
+  onPage: (page: number) => void;
+  onTime: (time: { at: number; of?: number }) => void;
+  onFailed: (failed: boolean) => void;
+}
+
+function ResourceViewer({ resource, fillViewport = false, contained = false, onPlayer, place, jump }: {
+  resource: ClassCourseResource;
+  fillViewport?: boolean;
+  contained?: boolean;
+  /** Màn học bài: chiếm trọn khung, nhớ trang PDF và phút video. */
+  place?: ViewerPlace;
+  /** Mở đúng phút hoặc trang được nhắc trong hỏi đáp. */
+  jump?: { at: number; count: number } | null;
+  onPlayer?: (resourceId: string, state: PlayerState) => void;
+}) {
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const trackedUrl = resource.type === "video" && onPlayer ? trackedEmbedUrl(resource.embedUrl, window.location.origin) : null;
+  const [startAt] = useState(place?.initialTime ?? 0);
+  const onTime = place?.onTime;
+  const trackedUrl = resource.type === "video" && onPlayer ? trackedEmbedUrl(resource.embedUrl, window.location.origin, startAt) : null;
   const resourceId = resource.id;
   useEffect(() => {
     if (!trackedUrl || !onPlayer) return;
@@ -154,6 +175,8 @@ function ResourceViewer({ resource, fillViewport = false, contained = false, onP
       answered = true;
       const playing = youtubePlaying(event.data);
       if (playing !== null) onPlayer(resourceId, playing ? "playing" : "paused");
+      const time = youtubeTime(event.data);
+      if (time) onTime?.(time);
     };
     window.addEventListener("message", receive);
     // Trình phát chỉ báo trạng thái sau khi được "bắt tay"; gọi lại tới khi nó trả lời.
@@ -163,7 +186,13 @@ function ResourceViewer({ resource, fillViewport = false, contained = false, onP
     }, 500);
     const giveUp = window.setTimeout(() => { if (!answered) onPlayer(resourceId, "untracked"); }, PLAYER_REPLY_MS);
     return () => { window.removeEventListener("message", receive); window.clearInterval(hello); window.clearTimeout(giveUp); };
-  }, [onPlayer, resourceId, trackedUrl]);
+  }, [onPlayer, onTime, resourceId, trackedUrl]);
+  useEffect(() => {
+    if (!jump || !trackedUrl) return;
+    const send = (func: string, args: unknown[]) => frameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), new URL(trackedUrl).origin);
+    send("seekTo", [jump.at, true]);
+    send("playVideo", []);
+  }, [jump, trackedUrl]);
   const extension = resourceExtension(resource);
   const contentType = resource.contentType?.toLowerCase() ?? "";
   const isImage = contentType.startsWith("image/")
@@ -183,7 +212,7 @@ function ResourceViewer({ resource, fillViewport = false, contained = false, onP
 
   if (isPdf) {
     // pdf.js hiển thị mọi trang liền mạch, vừa chiều ngang; iframe PDF không cuộn được trên iOS và không hiện trên Android.
-    return <PdfViewer url={resource.embedUrl} title={resource.title} contained={Boolean(place) || (fillViewport && contained)} floating={Boolean(place)} {...place} />;
+    return <PdfViewer url={resource.embedUrl} title={resource.title} contained={Boolean(place) || (fillViewport && contained)} floating={Boolean(place)} jump={jump} initialPage={place?.initialPage} onPage={place?.onPage} onFailed={place?.onFailed} />;
   }
 
   if (isOffice) {
@@ -259,6 +288,10 @@ export default function ClassLearningContent({
   const openedRequestRef = useRef<string | null>(null);
   /** Đã tự chọn nội dung: dữ liệu mới về thì không bị kéo sang mục khác. */
   const [picked, setPicked] = useState(false);
+  /** Lời ghi nhận khi vừa học xong trọn một bài, tự ẩn sau vài giây. */
+  const [praise, setPraise] = useState<string | null>(null);
+  /** Đang hiện màn học xong chương. */
+  const [finish, setFinish] = useState<{ next: { title: string; href: string } | null } | null>(null);
   const [rawData, setData] = useState<ContentResponse | null>(null);
   // Giáo viên bật Chế độ học sinh ở trang lớp của học sinh: hiện đúng như học
   // sinh (ẩn khóa học nháp, khóa bài theo thứ tự) và chỉ giữ tiến độ tạm thời.
@@ -296,6 +329,8 @@ export default function ClassLearningContent({
     setPicked(true);
     setActiveResourceId(resourceId);
     setError(null);
+    setPraise(null);
+    setFinish(null);
     if (user && courseId) savePlace(user.uid, courseId, { resourceId });
     revealViewer();
   }, [courseId, revealViewer, user]);
@@ -695,16 +730,45 @@ export default function ClassLearningContent({
     });
   }, [courseId, data, picked, requestedResourceId, user]);
 
+  /** Màn học xong chương, kèm chương kế còn bài để học. */
+  const showFinish = (course: CourseView) => {
+    if (!user) return;
+    const pickNext = (list: CourseView[]) => {
+      const at = list.findIndex((item) => item.id === course.id);
+      const open = [...list.slice(at + 1), ...list.slice(0, Math.max(0, at))].find((item) => item.id !== course.id && (item.resourceCount ?? 0) > (item.completedResourceCount ?? 0));
+      return open ? { title: open.title, href: `/student/classes/${classId}/courses/${open.id}` } : null;
+    };
+    const known = readView<ContentResponse>(user.uid, `class:${classId}::student`)?.courses;
+    setPraise(null);
+    setFinish({ next: known ? pickNext(known) : null });
+    if (known) return;
+    // Mở thẳng từ trang Hôm nay thì chưa có danh sách chương: hỏi thêm một lần, lỗi thì thôi.
+    void (async () => {
+      try {
+        const response = await fetch(`/api/classes/${encodeURIComponent(classId)}/content`, { headers: { Authorization: `Bearer ${await user.getIdToken()}` }, cache: "no-store" });
+        const payload = await response.json() as ContentResponse;
+        if (response.ok) setFinish((current) => current && { next: pickNext(payload.courses) });
+      } catch { /* vẫn còn nút Về lớp học */ }
+    })();
+  };
+
+  /** Vừa xong một mục: sang mục chưa học kế tiếp, ghi nhận khi trọn bài hoặc trọn chương. */
+  const moveOn = (course: CourseView, resource: ClassCourseResource, done: ReadonlySet<string>) => {
+    const nextId = stepAfterDone(course.lessons, resource.id, done);
+    if (!nextId) { showFinish(course); return; }
+    const lesson = course.lessons.find((item) => item.resources.some((entry) => entry.id === resource.id));
+    selectResource(nextId);
+    if (lesson?.resources.every((entry) => entry.id === resource.id || done.has(entry.id))) setPraise(`Em đã học xong “${lesson.title}”.`);
+  };
+
   const completeResource = async (course: CourseView, resource: ClassCourseResource) => {
     if (!user) return;
     if (previewAsStudent) {
-      const resources = flattenCourseResources(course.lessons);
-      const currentIndex = resources.findIndex((item) => item.id === resource.id);
       setData((previous) => previous && {
         ...previous,
         progress: { ...previous.progress, [course.id]: [...new Set([...(previous.progress[course.id] ?? []), resource.id])] },
       });
-      setActiveResourceId(resources[currentIndex + 1]?.id ?? resource.id);
+      moveOn(course, resource, new Set(data?.progress[course.id] ?? []));
       return;
     }
     setSaving(true);
@@ -738,13 +802,9 @@ export default function ClassLearningContent({
         throw new Error(messages[detail?.error ?? ""] ?? "Không thể lưu tiến độ. Vui lòng thử lại.");
       }
 
-      const resources = flattenCourseResources(course.lessons);
-      const currentIndex = resources.findIndex((item) => item.id === resource.id);
-      await loadContent();
-      const nextId = resources[currentIndex + 1]?.id ?? resource.id;
       setPicked(true);
-      setActiveResourceId(nextId);
-      savePlace(user.uid, course.id, { resourceId: nextId });
+      await loadContent();
+      moveOn(course, resource, new Set(payload.completedResourceIds));
     } catch (progressError) {
       setError(progressError instanceof Error ? progressError.message : "Không thể lưu tiến độ.");
     } finally {
@@ -782,11 +842,22 @@ export default function ClassLearningContent({
 
   // Tài liệu chưa mở được thì không tính giờ học.
   const [failedResourceId, setFailedResourceId] = useState<string | null>(null);
+  const [jump, setJump] = useState<{ resourceId: string; at: number; count: number } | null>(null);
   const viewerPlace = useMemo(() => {
     if (!user || !courseId || !activeResourceId) return undefined;
+    const place = readPlace(user.uid, courseId);
+    let saved = 0;
+    let length: number | undefined;
     return {
-      initialPage: readPlace(user.uid, courseId).pages?.[activeResourceId] ?? 1,
-      onPage: (number: number) => savePlace(user.uid, courseId, { page: { resourceId: activeResourceId, number } }),
+      initialPage: place.pages?.[activeResourceId] ?? 1,
+      initialTime: resumeSecond(place.times?.[activeResourceId]),
+      onPage: (number: number) => { markMoment(activeResourceId, number); savePlace(user.uid, courseId, { page: { resourceId: activeResourceId, number } }); },
+      onTime: ({ at, of }: { at: number; of?: number }) => {
+        markMoment(activeResourceId, at);
+        length = of ?? length; // độ dài chỉ được báo một lần lúc đầu
+        // Trình phát báo vài lần mỗi giây; ghi lại mỗi khi lệch 5 giây.
+        if (at > 0 && Math.abs(at - saved) >= 5) { saved = at; savePlace(user.uid, courseId, { time: { resourceId: activeResourceId, at, of: length } }); }
+      },
       onFailed: (failed: boolean) => setFailedResourceId(failed ? activeResourceId : null),
     };
   }, [activeResourceId, courseId, user]);
@@ -805,9 +876,10 @@ export default function ClassLearningContent({
   const heartbeatDone = Boolean(heartbeatCourseId && heartbeatResourceId && (data?.progress[heartbeatCourseId] ?? []).includes(heartbeatResourceId));
   const heartbeatActive = Boolean(user && data?.viewerRole === "student" && !previewAsStudent && heartbeatCourseId && heartbeatResourceId && !heartbeatDone && failedResourceId !== heartbeatResourceId);
   // Video YouTube: chỉ tính giờ khi đang phát. Tài liệu và video nơi khác: tính khi trang đang mở.
-  const [player, setPlayer] = useState<{ resourceId: string; state: PlayerState } | null>(null);
+  const [player, setPlayer] = useState<{ resourceId: string; state: PlayerState; started: boolean } | null>(null);
   const reportPlayer = useCallback((resourceId: string, state: PlayerState) => {
-    setPlayer((current) => current?.resourceId === resourceId && current.state === state ? current : { resourceId, state });
+    setPlayer((current) => current?.resourceId === resourceId && current.state === state ? current
+      : { resourceId, state, started: state === "playing" || (current?.resourceId === resourceId && current.started) });
   }, []);
   const playerState = player && player.resourceId === heartbeatResourceId ? player.state : null;
   const waitingForPlay = Boolean(heartbeatActive && activeResource?.type === "video" && trackedEmbedUrl(activeResource.embedUrl, "https://x")
@@ -846,6 +918,40 @@ export default function ClassLearningContent({
     return () => { stopped = true; window.clearTimeout(timer); window.clearInterval(ticker); void beat(); };
   }, [classId, heartbeatActive, heartbeatCourseId, heartbeatResourceId, user, waitingForPlay]);
 
+  // Mở bước kiểm tra hoặc quay lại sau khi nộp: tự hỏi kết quả, em không phải bấm.
+  const [examCheck, setExamCheck] = useState<{ resourceId: string; state: "none" | "waiting" | "below"; best?: number } | null>(null);
+  const examTodoId = user && data?.viewerRole === "student" && !previewAsStudent && selectedCourse && activeResource?.type === "exam" && activeResource.embedUrl
+    && !(data.progress[selectedCourse.id] ?? []).includes(activeResource.id) ? activeResource.id : null;
+  const examCourseId = selectedCourse?.id;
+  useEffect(() => {
+    if (!examTodoId || !examCourseId || !user) return;
+    let stopped = false;
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const response = await fetch(`/api/classes/${encodeURIComponent(classId)}/content/progress`, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${await user.getIdToken()}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ courseId: examCourseId, resourceId: examTodoId }),
+        });
+        const payload = await response.json().catch(() => null) as { error?: string; best?: number } | null;
+        if (stopped) return;
+        if (response.ok) { setPicked(true); setPraise("Em đã qua bài kiểm tra."); await loadContent(); return; }
+        const state = payload?.error === "EXAM_BELOW_PASS" ? "below" : payload?.error === "EXAM_AWAITING_GRADING" ? "waiting" : payload?.error === "EXAM_NOT_TAKEN" ? "none" : null;
+        if (state) setExamCheck({ resourceId: examTodoId, state, best: payload?.best });
+      } catch { /* mất mạng: em vẫn bấm Kiểm tra kết quả được */ }
+    };
+    void check();
+    document.addEventListener("visibilitychange", check);
+    return () => { stopped = true; document.removeEventListener("visibilitychange", check); };
+  }, [classId, examCourseId, examTodoId, loadContent, user]);
+
+  useEffect(() => {
+    if (!praise) return;
+    const timer = window.setTimeout(() => setPraise(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [praise]);
+
   const visibleExams = useMemo(() => {
     const filtered = (data?.exams ?? []).filter((exam) => examFilter === "all" || exam.status === examFilter);
     return [...filtered].sort((a, b) => {
@@ -857,6 +963,15 @@ export default function ClassLearningContent({
     });
   }, [data?.exams, examFilter, examSort]);
 
+  if (loading && courseId && !teacherMode) {
+    return (
+      <div role="status" className="fixed inset-0 z-40 grid grid-rows-[auto_minmax(0,1fr)_auto] bg-white">
+        <div aria-hidden="true" className="flex h-[3.25rem] items-center gap-3 border-b border-gray-200 px-4"><span className="h-5 w-5 rounded bg-gray-200" /><span className="h-4 w-48 rounded bg-gray-200" /></div>
+        <p className="flex items-center justify-center gap-2 bg-gray-100 text-base font-semibold text-gray-700"><Loader2 size={18} aria-hidden="true" className="animate-spin" />Đang mở bài học…</p>
+        <div aria-hidden="true" className="flex h-14 items-center justify-end border-t border-gray-200 px-4"><span className="h-11 w-40 rounded-xl bg-gray-200" /></div>
+      </div>
+    );
+  }
   if (loading) {
     return (
       <div role="status" aria-label="Đang tải lớp học" className="space-y-5 motion-safe:animate-pulse">
@@ -882,12 +997,13 @@ export default function ClassLearningContent({
   const isStudentViewer = data.viewerRole === "student";
   if (courseId && !teacherMode) {
     const backHref = `/student/classes/${classId}?tab=courses`;
-    if (!selectedCourse) return <CoursePlayer courseTitle="Khóa học" backHref={backHref} lessons={[]} completed={new Set()} locks={false} active={null} prev={null} onSelect={selectResource} videoLayout={false} discussion={null} action={null} notice={null} error={error} onDismissError={() => setError(null)} viewer={<p className="p-8 text-center text-base text-gray-700">Chưa có nội dung.</p>} />;
+    if (!selectedCourse) return <CoursePlayer courseId={courseId} courseTitle="Khóa học" backHref={backHref} lessons={[]} completed={new Set()} locks={false} active={null} prev={null} onSelect={selectResource} videoLayout={false} discussion={null} action={null} notice={null} error={error} onDismissError={() => setError(null)} viewer={<p className="p-8 text-center text-base text-gray-700">Chưa có nội dung.</p>} />;
     const resources = flattenCourseResources(selectedCourse.lessons);
     const completed = new Set(data.progress[selectedCourse.id] ?? []);
     const index = resources.findIndex((resource) => resource.id === activeResource?.id);
-    const next = index >= 0 ? resources[index + 1] ?? null : null;
-    const nextOpen = next !== null && (!isStudentViewer || resourceBlocker(selectedCourse.lessons, next.id, completed) === null);
+    const following = !activeResource ? null
+      : isStudentViewer ? followingStep(selectedCourse.lessons, activeResource.id, completed)
+      : resources[index + 1] ? { kind: "next" as const, id: resources[index + 1].id } : null;
     const isExam = activeResource?.type === "exam";
     const todo = Boolean(isStudentViewer && activeResource && !completed.has(activeResource.id));
     const mine = watch && watch.resourceId === activeResource?.id ? watch : null;
@@ -896,41 +1012,61 @@ export default function ClassLearningContent({
     const ticking = heartbeatActive && !waitingForPlay && mine ? Math.floor(Math.max(0, clock - mine.at) / 1000) : 0;
     const remaining = isExam || previewAsStudent || confirmed === 0 ? 0 : Math.max(1, Math.ceil(confirmed) - ticking);
     const failed = failedResourceId === activeResource?.id;
-    const notice = !todo ? null
-      : isExam ? "Nộp bài xong, quay lại đây bấm Kiểm tra kết quả."
-      : remaining > 0 && waitingForPlay ? "Bấm phát video để bắt đầu tính giờ." : null;
+    const checked = isExam && examCheck?.resourceId === activeResource?.id ? examCheck : null;
+    const resumeAt = activeResource?.type === "video" && !(player?.resourceId === activeResource.id && player.started) ? viewerPlace?.initialTime ?? 0 : 0;
+    const notice = finish ? null : praise
+      ?? (resumeAt > 0 ? `Bấm phát để xem tiếp từ phút ${formatClock(resumeAt)}.`
+      : todo && !isExam && remaining > 0 && waitingForPlay ? "Bấm phát video để bắt đầu tính giờ." : null);
+    const momentKind: MomentKind | null = !activeResource?.embedUrl || !viewerPlace ? null
+      : activeResource.type === "video" ? (trackedEmbedUrl(activeResource.embedUrl, "https://x") ? "video" : null)
+      : activeResource.contentType === "application/pdf" || resourceExtension(activeResource) === "pdf" ? "pdf" : null;
+    const moment = momentKind && activeResource ? {
+      kind: momentKind,
+      current: () => currentMoment(activeResource.id),
+      open: (at: number) => setJump((last) => ({ resourceId: activeResource.id, at, count: (last?.count ?? 0) + 1 })),
+    } : undefined;
     const discussion = activeLesson && activeResource && (
-      <LessonDiscussion key={`${activeLesson.id}:${activeResource.id}`} classId={classId} courseId={selectedCourse.id} lessonId={activeLesson.id} resourceId={activeResource.id} contextLabel={activeResource.title} persistent hideHeader />
+      <LessonDiscussion key={`${activeLesson.id}:${activeResource.id}`} classId={classId} courseId={selectedCourse.id} lessonId={activeLesson.id} resourceId={activeResource.id} contextLabel={activeResource.title} persistent hideHeader moment={moment} />
     );
-    const viewer = !activeResource ? (
+    const viewer = finish ? (
+      <CourseFinish courseId={selectedCourse.id} title={selectedCourse.title} total={resources.length} backHref={backHref} next={finish.next} />
+    ) : !activeResource ? (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-white p-8 text-center text-base text-gray-700"><StateIcon icon="book" tone="muted" size="sm" />{resources.length ? "Chọn một mục trong Mục lục để bắt đầu." : "Thầy cô chưa thêm nội dung cho khóa học này."}</div>
     ) : isExam ? (
       <div className="flex min-h-full flex-col items-center justify-center gap-4 bg-white px-5 py-8 text-center">
-        <StateIcon icon="book" size="sm" />
+        <span aria-hidden="true" className="grid h-16 w-16 place-items-center rounded-2xl bg-indigo-100 text-indigo-800"><ClipboardCheck size={30} /></span>
         <div>
           <p className="font-display text-xl font-extrabold text-gray-900">{activeResource.title}</p>
           <p className="mt-1 text-base leading-7 text-gray-700">{activeResource.passScore ? <>Đạt từ <b>{String(activeResource.passScore).replace(".", ",")}</b> điểm để mở mục tiếp theo.</> : "Nộp bài là mở được mục tiếp theo."}</p>
         </div>
+        {isStudentViewer && !todo && <p className="inline-flex items-center gap-2 text-base font-semibold text-emerald-800"><CheckCircle2 size={19} aria-hidden="true" />Em đã qua bài này</p>}
+        {todo && checked?.state === "below" && <p role="status" className="max-w-sm text-base leading-7 text-gray-900">Điểm cao nhất của em là <b>{String(checked.best ?? 0).replace(".", ",")}</b>, chưa đủ điểm qua. Em xem lại bài rồi làm lần nữa nhé.</p>}
+        {todo && checked?.state === "waiting" && <p role="status" className="max-w-sm text-base leading-7 text-gray-900">Bài của em đang chờ thầy cô chấm. Có điểm là mục tiếp theo tự mở.</p>}
         {activeResource.embedUrl
-          ? <Link href={isStudentViewer ? courseExamHref(activeResource.embedUrl, { classId, courseId: selectedCourse.id, resourceId: activeResource.id }) : activeResource.embedUrl} className="edu-btn inline-flex min-h-12 items-center rounded-xl px-6 text-base font-semibold text-white">{isStudentViewer ? "Làm bài kiểm tra" : "Xem đề"}</Link>
+          ? <Link href={isStudentViewer ? courseExamHref(activeResource.embedUrl, { classId, courseId: selectedCourse.id, resourceId: activeResource.id }) : activeResource.embedUrl} className={`inline-flex min-h-12 items-center rounded-xl px-6 text-base font-semibold ${isStudentViewer && (!todo || checked?.state === "waiting") ? "border border-gray-300 text-gray-800 hover:bg-gray-50" : "edu-btn text-white"}`}>{!isStudentViewer ? "Xem đề" : !todo || checked?.state === "waiting" ? "Mở lại đề" : checked?.state === "below" ? "Làm lại bài" : "Làm bài kiểm tra"}</Link>
           : <p className="max-w-sm text-base font-semibold text-gray-700">{resourceBlocker(selectedCourse.lessons, activeResource.id, completed) ? "Học xong mục trước để mở bài kiểm tra này." : "Bài kiểm tra này chưa mở được. Em báo thầy cô gắn lại đề nhé."}</p>}
       </div>
     ) : activeResource.embedUrl ? (
-      <ResourceViewer key={activeResource.id} resource={activeResource} fillViewport place={viewerPlace} onPlayer={heartbeatActive ? reportPlayer : undefined} />
+      <ResourceViewer key={activeResource.id} resource={activeResource} fillViewport place={viewerPlace} jump={jump?.resourceId === activeResource.id ? jump : null} onPlayer={reportPlayer} />
     ) : (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-white px-5 text-center text-base text-gray-700"><StateIcon icon="lock" tone="muted" size="sm" /><p>{resourceBlocker(selectedCourse.lessons, activeResource.id, completed) ? "Học xong mục trước để mở tài liệu này." : "Tài liệu này chưa mở được. Em báo thầy cô kiểm tra lại nhé."}</p></div>
     );
-    const action = !activeResource ? null : todo ? (
-      <button type="button" disabled={saving || !activeResource.embedUrl || remaining > 0 || failed} onClick={() => void completeResource(selectedCourse, activeResource)} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold tabular-nums text-white disabled:opacity-60 sm:px-5 short:h-10">
+    const lastOne = Boolean(activeResource && stepAfterDone(selectedCourse.lessons, activeResource.id, completed) === null);
+    const action = !activeResource || finish ? null : todo && remaining > 0 ? (
+      <WaitButton remaining={remaining} required={mine?.required ?? 0} />
+    ) : todo && isExam && checked ? null : todo ? (
+      <button type="button" disabled={saving || !activeResource.embedUrl || failed} onClick={() => void completeResource(selectedCourse, activeResource)} className="edu-btn inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60 sm:px-5 short:h-10">
         {saving ? <Loader2 size={16} aria-hidden="true" className="animate-spin" /> : <CheckCircle2 size={17} aria-hidden="true" />}
-        {saving ? "Đang lưu…" : remaining > 0 ? `Học tiếp sau ${remaining} giây` : isExam ? "Kiểm tra kết quả" : next ? "Học xong, sang mục tiếp" : "Hoàn thành khóa học"}
+        {saving ? "Đang lưu…" : isExam ? "Kiểm tra kết quả" : lastOne ? "Hoàn thành chương" : "Học xong, sang mục tiếp"}
       </button>
-    ) : next ? <NextButton disabled={!nextOpen} onClick={() => selectResource(next.id)} /> : isStudentViewer ? <CourseDone /> : null;
+    ) : following?.kind === "next" ? <NextButton onClick={() => selectResource(following.id)} />
+      : following?.kind === "missed" ? <NextButton onClick={() => selectResource(following.id)}>Học mục còn thiếu</NextButton>
+      : following?.kind === "done" ? <CourseDone onClick={() => showFinish(selectedCourse)} /> : null;
     return (
       <CoursePlayer
-        courseTitle={selectedCourse.title} backHref={backHref} lessons={selectedCourse.lessons} completed={completed} locks={isStudentViewer}
+        courseId={selectedCourse.id} courseTitle={selectedCourse.title} backHref={backHref} lessons={selectedCourse.lessons} completed={completed} locks={isStudentViewer}
         active={activeResource} prev={index > 0 ? resources[index - 1] : null} onSelect={selectResource}
-        viewer={viewer} videoLayout={activeResource?.type === "video"} discussion={discussion} action={action}
+        viewer={viewer} videoLayout={!finish && activeResource?.type === "video"} discussion={discussion} action={action}
         notice={notice} error={error} onDismissError={() => setError(null)}
       />
     );
