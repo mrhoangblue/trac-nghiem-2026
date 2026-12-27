@@ -1,3 +1,6 @@
+import type { PetView } from "@/utils/pet";
+import { vnDay } from "@/utils/vnTime";
+
 export interface TodayExam {
   id: string; title: string; classId: string; className: string;
   questionCount: number; duration: number;
@@ -26,17 +29,28 @@ export interface TodayView {
   weekDone: number;
   /** Số bài nộp mỗi ngày trong 7 ngày (giờ Việt Nam), hôm nay đứng cuối. */
   week: number[];
+  /** Cú của em; null khi em đã tắt hoặc chưa đọc được. */
+  pet?: PetView | null;
+  /** Câu sai còn có thể luyện, theo lần mở trang luyện gần nhất. null: em chưa mở trang luyện lần nào. */
+  practice?: { ready: number } | null;
 }
 
 const NO_DEADLINE = Number.MAX_SAFE_INTEGER;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** Số thứ tự ngày theo giờ Việt Nam (UTC+7, không đổi giờ mùa hè). */
-const vnDay = (value: number) => Math.floor((value + 7 * 60 * 60 * 1000) / DAY_MS);
+const WEEKDAY = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+/** Tên ngày hết hạn, theo giờ Việt Nam. */
+export function deadlineDay(deadline: number | null, now: number): string {
+  if (deadline === null) return "Không có hạn";
+  const ahead = vnDay(deadline) - vnDay(now);
+  if (ahead <= 0) return "Hôm nay";
+  if (ahead === 1) return "Ngày mai";
+  const date = new Date(deadline + 7 * 3_600_000);
+  return `${WEEKDAY[date.getUTCDay()]}, ${date.getUTCDate()}-${date.getUTCMonth() + 1}`;
+}
 
 /** Gom việc chưa làm của mọi lớp thành một danh sách: làm dở trước, rồi hạn gần nhất. */
-export function buildToday(source: TodaySource, now: number): Omit<TodayView, "classCount" | "pendingClasses"> {
+export function buildToday(source: TodaySource, now: number): Omit<TodayView, "classCount" | "pendingClasses" | "pet" | "practice"> {
   // Một đề có thể giao cho nhiều lớp mà học sinh cùng tham gia.
   const exams = [...new Map([...source.exams].reverse().map((exam) => [exam.id, exam])).values()].reverse();
   const todos: TodoItem[] = [

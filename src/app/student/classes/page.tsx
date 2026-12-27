@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowRight, Clock3, GraduationCap, Plus, UserRound } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clock3, GraduationCap, Plus, UserRound } from "lucide-react";
 import MathCover from "@/components/MathCover";
 import JoinClassSection from "@/components/classroom/JoinClassSection";
 import SignInNotice from "@/components/student/SignInNotice";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentMode } from "@/lib/StudentModeContext";
+import { readView, writeView } from "@/lib/viewCache";
+import { duration, useMinuteNow } from "@/components/classroom/ClassExamCard";
+import type { TodayView } from "@/utils/studentToday";
 
 // Kéo theo thư viện Firestore nên chỉ tải sau khi danh sách lớp đã hiện.
 const FindTeacherSection = dynamic(() => import("@/components/classroom/FindTeacherSection"), { ssr: false });
@@ -36,6 +39,33 @@ export default function StudentClassesPage() {
   const [memberships, setMemberships] = useState<MembershipClass[]>([]);
   const [classesLoading, setClassesLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+
+  // Việc cần làm của từng lớp, dùng chung dữ liệu với trang Hôm nay. Không tải được thì thẻ lớp chỉ thiếu dòng này.
+  const [today, setToday] = useState<TodayView | null>(null);
+  const now = useMinuteNow();
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    const key = preview ? "today:preview" : "today";
+    void (async () => {
+      const cached = readView<TodayView>(user.uid, key);
+      await Promise.resolve();
+      if (cached && alive) setToday(cached);
+      try {
+        const response = await fetch(`/api/student/today${preview ? "?preview=student" : ""}`, { headers: { Authorization: `Bearer ${await user.getIdToken()}` }, cache: "no-store" });
+        if (!response.ok) return;
+        const next = await response.json() as TodayView;
+        writeView(user.uid, key, next);
+        if (alive) setToday(next);
+      } catch { /* giữ bản cũ */ }
+    })();
+    return () => { alive = false; };
+  }, [user, preview]);
+  const workOf = (classId: string) => {
+    const todos = today?.todos.filter((item) => item.classId === classId) ?? [];
+    const nearest = Math.min(...todos.flatMap((item) => item.deadlineMillis ?? []));
+    return { count: todos.length, left: now && Number.isFinite(nearest) && nearest > now ? nearest - now : null };
+  };
 
   const fetchMemberships = useCallback(async (showLoading = true) => {
     if (!user) return;
@@ -96,7 +126,7 @@ export default function StudentClassesPage() {
     <div className="workspace-page mx-auto w-full max-w-6xl space-y-7 px-4 py-6 sm:py-10">
       <header>
         <h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Lớp học của em</h1>
-        {!classesLoading && !loadError && activeClasses.length > 0 && <p className="mt-1 text-base text-gray-600">Đang học {activeClasses.length} lớp. Bài cần làm của mọi lớp nằm ở <Link href="/" className="font-semibold text-brand-700 underline underline-offset-4">Hôm nay</Link>.</p>}
+        {!classesLoading && !loadError && activeClasses.length > 0 && <p className="mt-1 text-base text-gray-600">Em đang học {activeClasses.length} lớp.</p>}
       </header>
 
       {pendingClasses.length > 0 && (
@@ -125,18 +155,26 @@ export default function StudentClassesPage() {
           </div>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
-            {activeClasses.map((cls) => (
-              <li key={cls.id}>
-                <Link href={`/student/classes/${cls.id}`} className="group relative flex min-h-32 flex-col justify-end overflow-hidden rounded-3xl p-5 text-white transition-shadow hover:shadow-[var(--shadow-lift)] sm:min-h-44">
-                  <MathCover seed={cls.id} place="top" />
-                  <span className="relative line-clamp-2 font-display text-xl font-extrabold leading-7 tracking-tight [text-shadow:0_1px_8px_rgb(0_0_0/.25)] sm:text-2xl sm:leading-8">{cls.name}</span>
-                  <span className="relative mt-1 flex items-center justify-between gap-3 text-sm">
-                    <span className="truncate">{cls.teacherName} · {cls.studentCount} học sinh</span>
-                    <ArrowRight size={20} aria-hidden="true" className="shrink-0 transition-transform group-hover:translate-x-1" />
-                  </span>
-                </Link>
-              </li>
-            ))}
+            {activeClasses.map((cls) => {
+              const work = workOf(cls.id);
+              return (
+                <li key={cls.id}>
+                  <Link href={`/student/classes/${cls.id}`} className="group block h-full overflow-hidden rounded-3xl border border-gray-200 bg-white transition-shadow hover:shadow-[var(--shadow-lift)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
+                    <span className="relative flex min-h-28 flex-col justify-end overflow-hidden p-5 text-white sm:min-h-36">
+                      <MathCover seed={cls.id} place="top" />
+                      <span className="relative line-clamp-2 font-display text-xl font-extrabold leading-7 tracking-tight [text-shadow:0_1px_8px_rgb(0_0_0/.25)] sm:text-2xl sm:leading-8">{cls.name}</span>
+                      <span className="relative mt-0.5 truncate text-sm">{cls.teacherName} · {cls.studentCount} học sinh</span>
+                    </span>
+                    <span className="flex min-h-14 items-center justify-between gap-3 px-5 py-3 text-[15px]">
+                      {!today ? <span className="font-semibold text-gray-900">Vào lớp</span>
+                        : work.count === 0 ? <span className="inline-flex items-center gap-2 font-semibold text-emerald-800"><CheckCircle2 size={18} aria-hidden="true" />Đã làm hết bài</span>
+                        : <span className="font-bold text-gray-900">{work.count} bài cần làm{work.left !== null && <span className={`font-medium ${work.left < 86_400_000 ? "text-danger-700" : "text-gray-600"}`}> · còn {duration(work.left)}</span>}</span>}
+                      <ArrowRight size={19} aria-hidden="true" className="shrink-0 text-brand-700 transition-transform group-hover:translate-x-1" />
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

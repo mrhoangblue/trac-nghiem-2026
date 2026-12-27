@@ -1,16 +1,18 @@
-import { COVER_TONES, coverOf, curvePath, curvePoint } from "@/utils/mathCover";
+import { COVER_TONES, coverOf, curvePath, curvePoint, type Curve } from "@/utils/mathCover";
 
 /**
  * Nền đồ thị hàm số cho bìa lớp, chương, đề. Đặt trong khối `relative overflow-hidden`.
  * Có `progress` (0–1): phần đã học tô đậm và một chấm chạy dọc đồ thị.
  */
-export default function MathCover({ seed, progress, place = "full" }: {
+export default function MathCover({ seed, look, progress, place = "full" }: {
   seed: string;
+  /** Chỉ định màu và đồ thị thay vì suy từ mã. */
+  look?: { tone: number; curve: Curve };
   progress?: number;
   /** Chỗ vẽ đồ thị, để không chạy đè lên chữ: nửa phải, nửa trên, hoặc trọn bìa. */
   place?: "full" | "right" | "top";
 }) {
-  const { tone, curve } = coverOf(seed);
+  const { tone, curve } = look ?? coverOf(seed);
   const done = progress === undefined ? 0 : Math.min(1, Math.max(0, progress));
   // Sát mép thì lùi chấm dọc theo đường, để chấm không bị cắt mà vẫn nằm đúng trên đồ thị.
   const dot = curvePoint(curve, Math.min(0.96, Math.max(0.04, done)));

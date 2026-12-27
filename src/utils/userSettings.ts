@@ -27,6 +27,8 @@ export interface UserSettings {
   hideOnLeaderboard: boolean;
   /** Gửi email kết quả sau khi nộp bài. */
   resultEmail: boolean;
+  /** Hiện cú học cùng em ở trang Hôm nay. */
+  showPet: boolean;
   examDefaults: ExamDefaults;
 }
 
@@ -45,6 +47,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   examFontScale: "md",
   hideOnLeaderboard: false,
   resultEmail: true,
+  showPet: true,
   examDefaults: DEFAULT_EXAM_DEFAULTS,
 };
 
@@ -85,6 +88,7 @@ export function mergeUserSettings(current: UserSettings, patch: unknown): UserSe
       : current.examFontScale,
     hideOnLeaderboard: typeof input.hideOnLeaderboard === "boolean" ? input.hideOnLeaderboard : current.hideOnLeaderboard,
     resultEmail: typeof input.resultEmail === "boolean" ? input.resultEmail : current.resultEmail,
+    showPet: typeof input.showPet === "boolean" ? input.showPet : current.showPet,
     examDefaults: input.examDefaults === undefined
       ? current.examDefaults
       : sanitizeExamDefaults(input.examDefaults, current.examDefaults),

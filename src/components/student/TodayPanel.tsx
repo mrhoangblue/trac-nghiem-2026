@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ChevronRight, GraduationCap, Hourglass, RotateCcw } from "lucide-react";
 import StudentCourseList from "@/components/classroom/StudentCourseList";
+import PetGreeting from "@/components/student/PetGreeting";
+import PracticeCard from "@/components/student/PracticeCard";
 import StudentTasks, { type StudentTask } from "@/components/student/StudentTasks";
 import { useAuth } from "@/lib/AuthContext";
 import { useStudentView } from "@/lib/useStudentView";
@@ -85,9 +87,12 @@ export default function TodayPanel() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 px-4 pt-6 sm:px-8 sm:pt-10">
-      <header>
-        <h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Chào {firstName || "em"}</h1>
-        <p role="status" className="mt-1 text-base text-gray-600">{summary}</p>
+      <header className="flex min-h-20 items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Chào {firstName || "em"}</h1>
+          <p role="status" className="mt-1 text-base text-gray-600">{summary}</p>
+        </div>
+        {data?.pet && <PetGreeting pet={data.pet} />}
       </header>
 
       {failed && !data ? (
@@ -125,6 +130,7 @@ export default function TodayPanel() {
           </section>
 
           <div className="space-y-5">
+            {data && data.recent.length > 0 && <PracticeCard ready={data.practice?.ready ?? null} />}
             {data && course && (
               <section aria-labelledby="continue-title">
                 <h2 id="continue-title" className="mb-2 px-1 font-display text-lg font-extrabold text-gray-900">Học tiếp</h2>

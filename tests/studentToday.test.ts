@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { buildToday, type TodaySource } from "@/utils/studentToday";
+import { buildToday, deadlineDay, type TodaySource } from "@/utils/studentToday";
 
 const now = Date.parse("2026-12-24T03:00:00Z");
 const base: TodaySource = { exams: [], assignments: [], inProgress: new Set() };
@@ -33,4 +33,13 @@ describe("việc hôm nay của học sinh", () => {
   test("việc cần làm kèm mã lớp để tô đúng màu lớp", () => {
     expect(buildToday({ ...base, assignments: [task("t")] }, now).todos[0].classId).toBe("c");
   });
+});
+
+test("việc xếp theo ngày hết hạn ở Việt Nam", () => {
+  const at = (iso: string) => deadlineDay(Date.parse(iso), now);
+  expect(at("2026-12-24T16:59:00Z")).toBe("Hôm nay");
+  expect(at("2026-12-24T17:00:00Z")).toBe("Ngày mai");
+  expect(at("2026-12-27T05:00:00Z")).toBe("Chủ nhật, 27-12");
+  expect(at("2026-12-30T05:00:00Z")).toBe("Thứ Tư, 30-12");
+  expect(deadlineDay(null, now)).toBe("Không có hạn");
 });

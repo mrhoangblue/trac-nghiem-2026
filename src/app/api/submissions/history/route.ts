@@ -4,6 +4,7 @@ import { configuredReleaseState } from "@/lib/examAnswerRelease";
 import { sweepAutoGradesInBackground } from "@/lib/essayGrading";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
+import { partRates } from "@/utils/partRates";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -58,6 +59,7 @@ export async function GET(request: NextRequest) {
         gradingStatus: data.gradingStatus === "pending" || data.gradingStatus === "graded" ? data.gradingStatus : null,
         aiGrading: data.gradingStatus === "pending" && Boolean(data.autoGradeDueAt),
         isTeacherPreview: data.isTeacherPreview === true,
+        rates: revealParts ? partRates([data.scores]) : [],
       };
     }).sort((a, b) => (b.submittedAt ?? "").localeCompare(a.submittedAt ?? ""));
     sweepAutoGradesInBackground();

@@ -5,6 +5,10 @@ import { loadStudentResults } from "@/lib/examResults";
 import { examQuestionCount, loadClassExams } from "@/lib/examSummaryQuery";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
+import { petEvents, practiceRef, readPractice, syncPet } from "@/lib/studentPet";
+import { petView } from "@/utils/pet";
+import { practiceReady } from "@/utils/practice";
+import { resolveUserSettings } from "@/utils/userSettings";
 import { buildToday, type TodayAssignment, type TodayExam, type TodayView } from "@/utils/studentToday";
 
 export const runtime = "nodejs";
@@ -12,6 +16,21 @@ export const runtime = "nodejs";
 const EXAM_FIELDS = ["title", "questionCount", "duration", "startTime", "endTime"];
 const MAX_CLASSES = 20;
 const millis = (value: unknown) => (value instanceof Timestamp ? value.toMillis() : null);
+
+/** Cú và số câu sai có thể luyện. Lỗi ở đây không được làm mất danh sách bài cần làm. */
+async function companion(uid: string, inClass: boolean, results: Awaited<ReturnType<typeof loadStudentResults>>, submitted: Map<string, number>, now: number): Promise<Pick<TodayView, "pet" | "practice">> {
+  try {
+    const [user, practice] = await Promise.all([adminDb.collection("users").doc(uid).get(), practiceRef(uid).get()]);
+    const { items, open } = readPractice(practice.data());
+    return {
+      practice: practice.exists ? { ready: open.filter((key) => practiceReady(items[key], now)).length } : null,
+      pet: inClass && resolveUserSettings(user.data()?.settings).showPet ? petView(await syncPet(uid, petEvents(results.values(), submitted), now), now) : null,
+    };
+  } catch (error) {
+    console.error("Load student pet failed:", error);
+    return { pet: null, practice: null };
+  }
+}
 
 /** Việc cần làm của chính người đang đăng nhập, gom từ mọi lớp đang học. */
 export async function GET(request: NextRequest) {
@@ -94,6 +113,7 @@ export async function GET(request: NextRequest) {
       .filter((item) => !item.data().uid || item.data().uid === authUser.uid)
       .map((item) => String(item.data().examId ?? "")));
     const view: TodayView = {
+      ...await companion(authUser.uid, active.length > 0, results, submitted, now),
       classCount: active.length,
       pendingClasses,
       ...buildToday({ exams: [...perClass.flatMap((item) => item.exams), ...practice], assignments: perClass.flatMap((item) => item.assignments), inProgress }, now),

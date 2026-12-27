@@ -435,3 +435,16 @@ body[data-lesson] :is(.site-header, .site-footer, .site-sidebar, .site-tabbar, .
   100% { opacity: 0; transform: translate3d(30px, 420px, 0) rotate(540deg); }
 }
 @media (prefers-reduced-motion: reduce) { .result-confetti { display: none; } }
+
+/* Cú học cùng em. Người đặt máy giảm chuyển động sẽ thấy cú đứng yên. */
+.owl-breathe { transform-box: fill-box; transform-origin: 50% 100%; animation: owl-breathe 3.6s ease-in-out infinite; }
+.owl-blink { transform-box: fill-box; transform-origin: center; animation: owl-blink 5s linear infinite; }
+.owl-flap { transform-box: fill-box; transform-origin: 50% 20%; animation: owl-flap .3s ease-in-out 5 alternate; }
+.owl-hop { animation: owl-hop .55s cubic-bezier(.3,.7,.3,1) 2; }
+.owl-seed { animation: owl-seed .6s cubic-bezier(.5,0,.8,.6) both; }
+@keyframes owl-breathe { 50% { transform: scale(1.015, .975); } }
+@keyframes owl-blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(.08); } }
+@keyframes owl-flap { to { transform: scaleX(1.13); } }
+@keyframes owl-hop { 40% { transform: translateY(-9%); } }
+@keyframes owl-seed { from { opacity: 1; transform: translateY(5rem) scale(1.3); } to { opacity: 0; transform: translateY(0) scale(.5); } }
+@media (prefers-reduced-motion: reduce) { .owl-breathe, .owl-blink, .owl-flap, .owl-hop { animation: none; } }

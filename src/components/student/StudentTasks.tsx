@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight, ClipboardList, FileQuestion, Hourglass } from "lucide-react";
 import MathCover from "@/components/MathCover";
 import { duration, useMinuteNow } from "@/components/classroom/ClassExamCard";
 import { COVER_TONES, coverOf } from "@/utils/mathCover";
+import { deadlineDay } from "@/utils/studentToday";
 
 export interface StudentTask {
   key: string;
@@ -23,6 +24,7 @@ export interface StudentTask {
 
 const SHOWN = 4;
 const DAY = 86_400_000;
+const clock = (millis: number) => new Date(millis).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
 
 function Target({ task, className, children }: { task: StudentTask; className: string; children: ReactNode }) {
   return task.href
@@ -34,8 +36,10 @@ function Target({ task, className, children }: { task: StudentTask; className: s
 export default function StudentTasks({ tasks }: { tasks: StudentTask[] }) {
   const now = useMinuteNow();
   const [all, setAll] = useState(false);
-  const [first, ...rest] = tasks;
+  const [first, ...others] = tasks;
   if (!first) return null;
+  // Các việc sau xếp theo ngày hết hạn, như một tờ lịch.
+  const rest = [...others].sort((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity));
   const left = (task: StudentTask) => (task.deadline && now ? task.deadline - now : null);
   const firstLeft = left(first);
   const shown = all ? rest : rest.slice(0, SHOWN);
@@ -57,21 +61,26 @@ export default function StudentTasks({ tasks }: { tasks: StudentTask[] }) {
       {rest.length > 0 && (
         <div className="overflow-hidden rounded-3xl border border-gray-200 bg-white">
           <ul className="divide-y divide-gray-100">
-            {shown.map((task) => {
+            {shown.map((task, index) => {
+              const day = now ? deadlineDay(task.deadline, now) : "";
+              const newDay = day !== "" && (index === 0 || day !== deadlineDay(shown[index - 1].deadline, now));
               const remaining = left(task);
               const tone = COVER_TONES[coverOf(task.seed).tone];
               const Icon = task.kind === "exam" ? FileQuestion : ClipboardList;
               return (
-                <li key={task.key}>
+                <Fragment key={task.key}>
+                {newDay && <li className="bg-gray-50 px-4 py-2 text-[13px] font-bold text-gray-700 sm:px-5">{day}</li>}
+                <li>
                   <Target task={task} className="flex min-h-[4.5rem] items-center gap-3.5 px-4 py-3 transition-colors hover:bg-gray-50 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand-600 sm:px-5">
                     <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl" style={{ backgroundColor: tone.soft, color: tone.ink }}><Icon size={20} aria-hidden="true" /></span>
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 text-[15px] font-bold leading-6 text-gray-900">{task.title}</span>
-                      <span className="block text-[13px] leading-5 text-gray-600">{task.meta}{remaining !== null && remaining > 0 && <> · <span className={remaining < DAY ? "font-semibold text-danger-700" : ""}>còn {duration(remaining)}</span></>}</span>
+                      <span className="block text-[13px] leading-5 text-gray-600">{task.meta}{remaining !== null && remaining > 0 && <> · {remaining < DAY ? <span className="font-semibold text-danger-700">còn {duration(remaining)}</span> : `hạn ${clock(task.deadline!)}`}</>}</span>
                     </span>
                     <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-brand-700">{task.action}<ArrowRight size={15} aria-hidden="true" /></span>
                   </Target>
                 </li>
+                </Fragment>
               );
             })}
           </ul>

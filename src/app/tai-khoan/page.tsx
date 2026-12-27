@@ -382,6 +382,7 @@ function AccountForm() {
                       <div className="grid gap-3">
                         <Toggle checked={settings.hideOnLeaderboard} onChange={(checked) => setSettings({ ...settings, hideOnLeaderboard: checked })} label="Ẩn tên trên bảng xếp hạng lớp" description="Bạn cùng lớp thấy “Bạn học ẩn danh”. Giáo viên vẫn thấy tên bạn." />
                         <Toggle checked={settings.resultEmail} onChange={(checked) => setSettings({ ...settings, resultEmail: checked })} label="Gửi kết quả qua email sau khi nộp bài" description={`Gửi tới ${user.email}.`} />
+                        <Toggle checked={settings.showPet} onChange={(checked) => setSettings({ ...settings, showPet: checked })} label="Hiện cú ở trang Hôm nay" description="Dành cho học sinh đã vào lớp. Tắt đi thì hạt và đồ của cú vẫn còn." />
                       </div>
                     </div>
                   )}
