@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { generateSearchKeywords } from "@/utils/searchKeywords";
+import { cleanPhoneNumber } from "@/utils/phoneNumber";
 import { normalizeHonorific } from "@/utils/teacherHonorific";
 
 export const runtime = "nodejs";
@@ -14,13 +15,6 @@ function cleanText(value: unknown, maxLength: number): string | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim().replace(/\s+/g, " ");
   if (!normalized || normalized.length > maxLength) return null;
-  return normalized;
-}
-
-function cleanPhone(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const normalized = value.trim().replace(/[\s().-]+/g, "");
-  if (!/^\+?\d{9,15}$/.test(normalized)) return null;
   return normalized;
 }
 
@@ -43,7 +37,7 @@ export async function POST(request: NextRequest) {
     const fullName = cleanText(body?.fullName, 120);
     const school = cleanText(body?.school, 200);
     const className = cleanText(body?.className, 80);
-    const phoneNumber = cleanPhone(body?.phoneNumber);
+    const phoneNumber = cleanPhoneNumber(body?.phoneNumber);
     const honorific = normalizeHonorific(body?.honorific);
 
     if (

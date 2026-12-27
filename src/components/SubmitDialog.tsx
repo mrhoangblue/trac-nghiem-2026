@@ -6,12 +6,13 @@ import ExamDialog from "@/components/ExamDialog";
 const LINK = "inline-flex h-11 min-w-11 items-center justify-center rounded-xl px-2 text-sm font-bold ring-1";
 
 /** Hỏi lại trước khi nộp: còn câu nào trống, câu nào em đã đánh dấu, bấm số câu để quay lại làm. */
-export default function SubmitDialog({ headline, minutesLeft, missingText, unfinished, flagged, onGo, onClose, onSubmit }: {
+export default function SubmitDialog({ headline, minutesLeft, missingText, note, unfinished, flagged, onGo, onClose, onSubmit }: {
   /** Lời nhắc của giáo viên khi nộp sớm. */
   headline: string;
   /** Số phút còn lại khi nộp sớm; null = không nhắc. */
   minutesLeft: number | null;
   missingText: string;
+  note?: string;
   /** Số thứ tự câu (từ 1). */
   unfinished: number[];
   flagged: number[];
@@ -32,6 +33,7 @@ export default function SubmitDialog({ headline, minutesLeft, missingText, unfin
           <p id="submit-detail" className="mt-2 text-base leading-relaxed text-gray-600">
             {warn ? <>Em còn {minutesLeft !== null && <strong className="font-bold text-orange-700">{minutesLeft} phút</strong>}{minutesLeft !== null && missingText && ", "}{missingText && <strong className="font-bold text-orange-700">{missingText}</strong>}.</> : "Em đã trả lời hết các câu. Nộp rồi thì không sửa được nữa."}
           </p>
+          {note && <p className="mt-2 text-sm leading-6 text-gray-700">{note}</p>}
         </div>
         {unfinished.length > 0 && (
           <div className="mt-5">

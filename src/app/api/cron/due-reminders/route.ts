@@ -44,8 +44,8 @@ export async function GET(request: NextRequest) {
       await notifyUsers(late, {
         type: "assignment_due",
         title: `Sắp hết hạn: ${String(data.title ?? "Bài tập")}`,
-        body: `Hạn nộp: ${formatVnDateTime((data.dueAt as Timestamp).toDate())}`,
-        url: `/student/classes/${data.classId}`,
+        body: `${String(classSnapshot.data()?.name ?? "Lớp học")} · Hạn nộp ${formatVnDateTime((data.dueAt as Timestamp).toDate())}`,
+        url: `/student/classes/${data.classId}?tab=assignments&bai=${document.id}`,
         classId: String(data.classId),
       }, { email: true }).catch((error) => console.error("Due reminder failed:", error));
       reminded += late.length;

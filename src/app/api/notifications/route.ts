@@ -53,16 +53,30 @@ export async function GET(request: NextRequest) {
   }
 }
 
-/** Đánh dấu đã đọc: một thông báo (id) hoặc tất cả. */
+/** Đánh dấu đã đọc: một thông báo (id), vài thông báo (ids) hoặc tất cả. */
 export async function PATCH(request: NextRequest) {
   try {
     const authUser = await verifyAuth(request);
     if (!authUser) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
-    const body = await request.json().catch(() => null) as { id?: unknown } | null;
+    const body = await request.json().catch(() => null) as { id?: unknown; ids?: unknown } | null;
     if (body?.id !== undefined && (typeof body.id !== "string" || !/^[A-Za-z0-9]{1,200}$/.test(body.id))) {
       return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
     }
     if (!body || Array.isArray(body) || typeof body !== "object") return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+    const ids = body.ids;
+    if (ids !== undefined) {
+      if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100 || !ids.every((value) => typeof value === "string" && /^[A-Za-z0-9]{1,200}$/.test(value))) {
+        return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+      }
+      const found = await adminDb.getAll(...[...new Set(ids as string[])].map((value) => adminDb.collection("notifications").doc(value)));
+      const mine = found.filter((document) => document.data()?.userId === authUser.uid && document.data()?.read !== true);
+      if (mine.length > 0) {
+        const batch = adminDb.batch();
+        mine.forEach((document) => batch.update(document.ref, { read: true }));
+        await batch.commit();
+      }
+      return NextResponse.json({ success: true });
+    }
     const id = typeof body.id === "string" ? body.id : "";
     if (id) {
       const ref = adminDb.collection("notifications").doc(id);

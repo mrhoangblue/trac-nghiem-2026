@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { useState } from "react";
 import { Eye, GraduationCap, LogIn, LogOut, Menu, Presentation, X } from "lucide-react";
@@ -107,6 +108,7 @@ export default function Header() {
 
   // Toggle is only available to teachers (mod) and admins
   const showStudentModeToggle = isMod && !loading;
+  const pathname = usePathname();
   const displayName = userProfile?.fullName ?? user?.displayName ?? "";
   const avatarUrl = userProfile?.avatarUrl || user?.photoURL || "";
 
@@ -117,7 +119,7 @@ export default function Header() {
 
           {/* Left: Hamburger (mobile) + Branding */}
           <div className="flex min-w-0 items-center gap-2">
-            {user && !loading && !student && (
+            {user && !loading && !student && pathname !== "/onboarding" && (
               <button
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Mở menu"

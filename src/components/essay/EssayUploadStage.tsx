@@ -6,6 +6,8 @@ import CourseReturnBar from "@/components/classroom/CourseReturnBar";
 import { CheckCircle2, Clock3, Hourglass, Loader2, Lock } from "lucide-react";
 import ExamDialog from "@/components/ExamDialog";
 import EssayUploadPanel from "@/components/essay/EssayUploadPanel";
+import { useEssayUploads } from "@/lib/essayUploads";
+import { pendingUploadText } from "@/utils/uploadQueue";
 import type { EssayUploadState } from "@/utils/essayTypes";
 import { essayFinalizeQuestion } from "@/utils/examProgress";
 
@@ -43,7 +45,8 @@ export default function EssayUploadStage({
   const [finalizing, setFinalizing] = useState(false);
   const [asking, setAsking] = useState(false);
   const [finalizeFailed, setFinalizeFailed] = useState(false);
-  const [fileCount, setFileCount] = useState(0);
+  const { files, uploading, failed } = useEssayUploads(submissionId);
+  const unsent = pendingUploadText(uploading, failed.length);
   const [autoGrade, setAutoGrade] = useState(false);
   const [graded, setGraded] = useState(false);
   const remaining = deadlineMillis === null ? 0 : deadlineMillis - now;
@@ -156,14 +159,14 @@ export default function EssayUploadStage({
       </div>
 
       <div className="mt-4">
-        <EssayUploadPanel submissionId={submissionId} getToken={getToken} onFilesChange={setFileCount} onStateLoaded={handleState} />
+        <EssayUploadPanel submissionId={submissionId} getToken={getToken} onStateLoaded={handleState} />
       </div>
 
       {/* Dính đáy màn hình: nhiều trang ảnh cũng không đẩy nút khuất khỏi tầm mắt. */}
       <div className="sticky bottom-0 z-10 -mx-3 mt-4 border-t border-gray-200 bg-white px-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] pt-3 sm:-mx-5 sm:px-5 short:static">
-        <button type="button" onClick={() => { setFinalizeFailed(false); setAsking(true); }} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-5 text-base font-semibold text-white shadow-lg shadow-emerald-700/30 transition hover:bg-emerald-800">
-          <CheckCircle2 size={17} aria-hidden="true" />
-          Hoàn tất nộp bài
+        <button type="button" onClick={() => { setFinalizeFailed(false); setAsking(true); }} disabled={uploading} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-5 text-base font-semibold text-white shadow-lg shadow-emerald-700/30 transition hover:bg-emerald-800 disabled:bg-gray-500 disabled:shadow-none">
+          {uploading ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={17} aria-hidden="true" />}
+          {uploading ? "Chờ gửi xong ảnh…" : "Hoàn tất nộp bài"}
         </button>
       </div>
 
@@ -171,7 +174,8 @@ export default function EssayUploadStage({
         <ExamDialog labelledBy="finalize-title" describedBy="finalize-detail" onEscape={() => { if (!finalizing) setAsking(false); }}>
           <div className="w-full max-w-sm rounded-[2rem] border border-gray-100 bg-white p-7 text-center shadow-2xl">
             <h2 id="finalize-title" className="font-display text-xl font-extrabold text-gray-900">Hoàn tất nộp bài?</h2>
-            <p id="finalize-detail" className="mt-2 text-base leading-7 text-gray-600">{essayFinalizeQuestion(fileCount, essayCount)}</p>
+            <p id="finalize-detail" className="mt-2 text-base leading-7 text-gray-600">{essayFinalizeQuestion(files.length, essayCount)}</p>
+            {unsent && <p className="mt-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold leading-6 text-amber-900">Còn {unsent}. Hoàn tất bây giờ thì bài nộp thiếu ảnh đó.</p>}
             {finalizeFailed && <p role="alert" className="mt-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-semibold leading-6 text-rose-800">Chưa hoàn tất được. Kiểm tra mạng rồi bấm lại, ảnh đã tải vẫn được giữ.</p>}
             <div className="mt-6 flex flex-col gap-3 sm:flex-row-reverse">
               <button type="button" data-autofocus onClick={() => setAsking(false)} disabled={finalizing} className="edu-btn min-h-12 flex-1 rounded-2xl px-4 text-sm font-semibold text-white disabled:opacity-50">Kiểm tra lại ảnh</button>

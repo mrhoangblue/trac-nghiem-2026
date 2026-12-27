@@ -1,27 +1,18 @@
 "use client";
 
 import ExamDialog from "@/components/ExamDialog";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, Camera, FileText, ImagePlus, Loader2, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Camera, FileText, ImagePlus, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { ESSAY_MAX_FILES } from "@/utils/examStructure";
-import { prepareFile } from "@/utils/prepareUpload";
-import type { EssayFileView, EssayUploadState } from "@/utils/essayTypes";
+import { dismissFailedUpload, loadEssayUploads, moveEssayFile, removeEssayFile, retryEssayUploads, uploadEssayFiles, useEssayUploads } from "@/lib/essayUploads";
+import type { EssayUploadState } from "@/utils/essayTypes";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf";
-
-const ERROR_MESSAGES: Record<string, string> = {
-  UPLOAD_CLOSED: "Đã hết thời gian nộp bài tự luận.",
-  TOO_MANY_FILES: `Tối đa ${ESSAY_MAX_FILES} trang.`,
-  FILE_TYPE_UNSUPPORTED: "Chỉ nhận ảnh (JPG, PNG, WebP, HEIC) hoặc PDF.",
-  FILE_SIZE_INVALID: "File quá lớn: ảnh tối đa 8 MB, PDF tối đa 20 MB.",
-  R2_NOT_READY: "Kho lưu trữ chưa sẵn sàng, hãy báo giáo viên.",
-};
 
 export default function EssayUploadPanel({
   submissionId,
   getToken,
   locked = false,
-  onFilesChange,
   onFilePicker,
   onStateLoaded,
 }: {
@@ -29,117 +20,38 @@ export default function EssayUploadPanel({
   getToken: () => Promise<string>;
   /** Hết giờ hoặc đã bấm Hoàn tất: chỉ xem, không sửa. */
   locked?: boolean;
-  onFilesChange?: (count: number) => void;
   /** Sắp mở máy ảnh hoặc thư viện ảnh. */
   onFilePicker?: () => void;
   onStateLoaded?: (state: EssayUploadState) => void;
 }) {
-  const [files, setFiles] = useState<EssayFileView[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const { files, loaded, uploading, busy, failed, error } = useEssayUploads(submissionId);
+  const [removing, setRemoving] = useState<{ key: string; page: number } | null>(null);
+  const [zoomed, setZoomed] = useState<{ url: string; page: number } | null>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
-  const onFilesChangeRef = useRef(onFilesChange);
   const onStateLoadedRef = useRef(onStateLoaded);
-  useEffect(() => { onFilesChangeRef.current = onFilesChange; onStateLoadedRef.current = onStateLoaded; });
-
-  const updateFiles = useCallback((next: EssayFileView[]) => {
-    setFiles(next);
-    onFilesChangeRef.current?.(next.length);
-  }, []);
-
-  const call = useCallback(async (body: Record<string, unknown>) => {
-    if (!submissionId) throw new Error("NO_SUBMISSION");
-    const response = await fetch(`/api/submissions/${encodeURIComponent(submissionId)}/essay`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${await getToken()}` },
-      body: JSON.stringify(body),
-    });
-    const payload = await response.json().catch(() => null) as { files?: EssayFileView[]; key?: string; uploadUrl?: string; error?: string } | null;
-    if (!response.ok) throw new Error(payload?.error ?? "REQUEST_FAILED");
-    return payload ?? {};
-  }, [getToken, submissionId]);
+  useEffect(() => { onStateLoadedRef.current = onStateLoaded; });
 
   useEffect(() => {
     if (!submissionId) return;
     let cancelled = false;
-    void (async () => {
-      try {
-        const response = await fetch(`/api/submissions/${encodeURIComponent(submissionId)}/essay`, {
-          headers: { Authorization: `Bearer ${await getToken()}` },
-          cache: "no-store",
-        });
-        const payload = await response.json().catch(() => null) as EssayUploadState | null;
-        if (!cancelled && response.ok && payload) {
-          updateFiles(payload.files);
-          onStateLoadedRef.current?.(payload);
-        }
-      } catch (loadError) {
-        console.warn("Không tải được bài tự luận:", loadError);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+    void loadEssayUploads(submissionId, getToken).then((state) => { if (!cancelled && state) onStateLoadedRef.current?.(state); });
     return () => { cancelled = true; };
-  }, [getToken, submissionId, updateFiles]);
+  }, [getToken, submissionId]);
 
-  const [removing, setRemoving] = useState<{ key: string; page: number } | null>(null);
-  const [zoomed, setZoomed] = useState<{ url: string; page: number } | null>(null);
-
-  const handleFiles = async (list: FileList | null) => {
-    if (!list?.length || locked) return;
-    setError("");
-    const selected = Array.from(list).slice(0, Math.max(0, ESSAY_MAX_FILES - files.length));
-    let latest = files;
-    for (const [index, file] of selected.entries()) {
-      setBusy(`Đang tải trang ${index + 1}/${selected.length}…`);
-      try {
-        const prepared = await prepareFile(file);
-        const signed = await call({ action: "presign", contentType: prepared.contentType, size: prepared.blob.size });
-        if (!signed.uploadUrl || !signed.key) throw new Error("REQUEST_FAILED");
-        const put = await fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.contentType }, body: prepared.blob });
-        if (!put.ok) throw new Error("PUT_FAILED");
-        const attached = await call({ action: "attach", key: signed.key, width: prepared.width, height: prepared.height, name: prepared.name });
-        latest = attached.files ?? latest;
-        updateFiles(latest);
-      } catch (uploadError) {
-        const code = uploadError instanceof Error ? uploadError.message : "";
-        setError(ERROR_MESSAGES[code] ?? `Không tải được "${file.name}". Kiểm tra mạng rồi thử lại.`);
-        if (code === "UPLOAD_CLOSED") break;
-      }
-    }
-    setBusy(null);
-  };
-
-  const remove = async (key: string) => {
-    setBusy("Đang xóa…");
-    setError("");
-    try {
-      const result = await call({ action: "remove", key });
-      updateFiles(result.files ?? files.filter((file) => file.key !== key));
-    } catch (removeError) {
-      setError(ERROR_MESSAGES[removeError instanceof Error ? removeError.message : ""] ?? "Không xóa được trang này.");
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const move = async (index: number, delta: number) => {
-    const target = index + delta;
-    if (target < 0 || target >= files.length) return;
-    const next = [...files];
-    [next[index], next[target]] = [next[target], next[index]];
-    updateFiles(next);
-    try {
-      await call({ action: "reorder", keys: next.map((file) => file.key) });
-    } catch {
-      updateFiles(files);
-      setError("Không đổi được thứ tự trang.");
-    }
-  };
+  // Còn ảnh chưa lên máy chủ: đóng trang là mất ảnh, trình duyệt hỏi lại trước.
+  const unsent = uploading || failed.some((item) => item.retry);
+  useEffect(() => {
+    if (!unsent) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent]);
 
   if (!submissionId) return null;
+  const loading = !loaded;
+  const retryable = failed.filter((item) => item.retry).length;
+  const handleFiles = (list: FileList | null) => { if (list?.length && !locked) void uploadEssayFiles(submissionId, getToken, Array.from(list)); };
 
   return (
     <section aria-label="Nộp bài làm tự luận" className="rounded-2xl border border-violet-200 bg-violet-50/50 p-4">
@@ -154,13 +66,13 @@ export default function EssayUploadPanel({
       {!locked && (
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button type="button" onClick={() => { onFilePicker?.(); cameraRef.current?.click(); }} disabled={Boolean(busy)} className="edu-btn inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold text-white disabled:opacity-60">
-            <Camera size={18} aria-hidden="true" />Chụp ảnh
+            <Camera size={18} aria-hidden="true" />{files.length ? `Chụp trang ${files.length + 1}` : "Chụp ảnh"}
           </button>
           <button type="button" onClick={() => { onFilePicker?.(); pickerRef.current?.click(); }} disabled={Boolean(busy)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-violet-200 bg-white px-3 text-sm font-semibold text-violet-700 transition hover:border-violet-300 disabled:opacity-60">
             <ImagePlus size={18} aria-hidden="true" />Chọn ảnh/PDF
           </button>
-          <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} onChange={(event) => { void handleFiles(event.target.files); event.target.value = ""; }} />
-          <input ref={pickerRef} type="file" accept={ACCEPT} multiple className="sr-only" tabIndex={-1} onChange={(event) => { void handleFiles(event.target.files); event.target.value = ""; }} />
+          <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} onChange={(event) => { handleFiles(event.target.files); event.target.value = ""; }} />
+          <input ref={pickerRef} type="file" accept={ACCEPT} multiple className="sr-only" tabIndex={-1} onChange={(event) => { handleFiles(event.target.files); event.target.value = ""; }} />
         </div>
       )}
 
@@ -169,6 +81,25 @@ export default function EssayUploadPanel({
       )}
       {error && (
         <p role="alert" className="mt-3 flex items-start gap-1.5 text-xs font-semibold text-rose-700"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />{error}</p>
+      )}
+      {failed.length > 0 && (
+        <div role="alert" className="mt-3 rounded-xl border border-rose-200 bg-white p-3">
+          <p className="text-sm font-bold text-rose-800">{failed.length} ảnh chưa gửi được</p>
+          <ul className="mt-1">
+            {failed.map((item) => (
+              <li key={item.id} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 py-1 text-[13px] leading-5 text-gray-700"><span className="block truncate font-semibold text-gray-900">{item.name}</span>{item.text}</span>
+                <button type="button" onClick={() => dismissFailedUpload(submissionId, item.id)} aria-label={`Bỏ ảnh ${item.name}`} className="min-h-11 shrink-0 px-2 text-sm font-semibold text-gray-600">Bỏ</button>
+              </li>
+            ))}
+          </ul>
+          {retryable > 0 && !locked && (
+            <>
+              <button type="button" disabled={Boolean(busy)} onClick={() => void retryEssayUploads(submissionId, getToken)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-rose-300 px-4 text-sm font-semibold text-rose-800 hover:bg-rose-50 disabled:opacity-60"><RotateCcw size={16} aria-hidden="true" />Gửi lại {retryable} ảnh</button>
+              <p className="mt-1.5 text-xs leading-5 text-gray-600">Ảnh vẫn giữ trên máy, không cần chụp lại. Gửi xong ảnh nằm ở cuối, bấm mũi tên nếu cần đổi thứ tự.</p>
+            </>
+          )}
+        </div>
       )}
 
       {files.length > 0 ? (
@@ -190,9 +121,9 @@ export default function EssayUploadPanel({
               </div>
               {!locked && (
                 <div className="flex items-center justify-between border-t border-gray-100 px-0.5 py-0.5">
-                  <button type="button" onClick={() => void move(index, -1)} disabled={index === 0 || Boolean(busy)} aria-label={`Đưa trang ${index + 1} lên trước`} className="flex h-11 w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ArrowLeft size={16} aria-hidden="true" /></button>
+                  <button type="button" onClick={() => void moveEssayFile(submissionId, getToken, index, -1)} disabled={index === 0 || Boolean(busy)} aria-label={`Đưa trang ${index + 1} lên trước`} className="flex h-11 w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ArrowLeft size={16} aria-hidden="true" /></button>
                   <button type="button" onClick={() => setRemoving({ key: file.key, page: index + 1 })} disabled={Boolean(busy)} aria-label={`Xóa trang ${index + 1}`} className="flex h-11 w-11 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-50 disabled:opacity-30"><Trash2 size={16} aria-hidden="true" /></button>
-                  <button type="button" onClick={() => void move(index, 1)} disabled={index === files.length - 1 || Boolean(busy)} aria-label={`Đưa trang ${index + 1} ra sau`} className="flex h-11 w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ArrowRight size={16} aria-hidden="true" /></button>
+                  <button type="button" onClick={() => void moveEssayFile(submissionId, getToken, index, 1)} disabled={index === files.length - 1 || Boolean(busy)} aria-label={`Đưa trang ${index + 1} ra sau`} className="flex h-11 w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"><ArrowRight size={16} aria-hidden="true" /></button>
                 </div>
               )}
             </li>
@@ -207,7 +138,7 @@ export default function EssayUploadPanel({
             <h2 id="remove-page-title" className="font-display text-xl font-extrabold text-gray-900">Xóa trang {removing.page}?</h2>
             <p className="mt-2 text-base leading-7 text-gray-700">Muốn nộp lại trang này em phải chụp lại.</p>
             <div className="mt-5 flex gap-3">
-              <button type="button" onClick={() => { setRemoving(null); void remove(removing.key); }} className="min-h-12 flex-1 rounded-2xl border border-rose-300 text-sm font-semibold text-rose-800">Xóa trang</button>
+              <button type="button" onClick={() => { setRemoving(null); void removeEssayFile(submissionId, getToken, removing.key); }} className="min-h-12 flex-1 rounded-2xl border border-rose-300 text-sm font-semibold text-rose-800">Xóa trang</button>
               <button type="button" data-autofocus onClick={() => setRemoving(null)} className="edu-btn min-h-12 flex-1 rounded-2xl text-sm font-semibold text-white">Giữ lại</button>
             </div>
           </div>

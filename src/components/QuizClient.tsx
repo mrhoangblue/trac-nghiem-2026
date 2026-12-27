@@ -10,6 +10,8 @@ import { processLatexText } from "@/utils/textProcessor";
 import TikzRenderer from "@/components/TikzRenderer";
 import ReviewMode from "@/components/ReviewMode";
 import EssayUploadPanel from "@/components/essay/EssayUploadPanel";
+import { useEssayUploads } from "@/lib/essayUploads";
+import { pendingUploadText } from "@/utils/uploadQueue";
 import EssayUploadStage from "@/components/essay/EssayUploadStage";
 import ConnectionNotice from "@/components/ConnectionNotice";
 import { FitCard, FitStage } from "@/components/QuizFit";
@@ -333,9 +335,10 @@ export default function QuizClient({
   const inProgressDocIdRef = useRef<string | null>(null);
   // Bản state của id bài làm để khung nộp tự luận render được (ref không đọc trong render).
   const [submissionId, setSubmissionId] = useState<string | null>(null);
+  const essayUploads = useEssayUploads(submissionId);
+  const essayFileCount = essayUploads.files.length;
   // Đã nộp Phần I–III của đề tự luận: chuyển sang bước nộp ảnh, không hiện điểm.
   const [essayStage, setEssayStage] = useState<{ submissionId: string; deadlineMillis: number | null } | null>(null);
-  const [essayFileCount, setEssayFileCount] = useState(0);
 
   // NOTE: `timeLeft` state has been REMOVED from this component.
   // It now lives inside <CountdownTimer> to isolate per-second re-renders.
@@ -1340,9 +1343,10 @@ export default function QuizClient({
         <SubmitDialog
           headline={earlySubmitHeadline(teacherName, teacherHonorific)}
           minutesLeft={submitAsk.minutes}
-          missingText={missingWork ?? ""}
+          missingText={[missingWork, pendingUploadText(essayUploads.uploading, essayUploads.failed.length)].filter(Boolean).join(" và ")}
           unfinished={unfinishedQuestions(questions, p1Ans, p2Ans, p3Ans)}
           flagged={questions.flatMap((question, index) => (flagged.has(question.id) ? [index + 1] : []))}
+          note={essayCount > 0 && essayFileCount === 0 ? `Nộp xong em có thêm ${ESSAY_UPLOAD_GRACE_MINUTES} phút để gửi ảnh bài tự luận.` : undefined}
           onGo={(number) => { setSubmitAsk(null); onNavigate(number - 1); }}
           onClose={() => setSubmitAsk(null)}
           onSubmit={() => void handleSubmit(true)}
@@ -1448,7 +1452,7 @@ export default function QuizClient({
             />
             {currentQ.type === "essay" && hasEssay && (
               <div className="mt-5">
-                <EssayUploadPanel onFilePicker={onFilePicker} submissionId={submissionId} getToken={getIdToken} onFilesChange={setEssayFileCount} />
+                <EssayUploadPanel onFilePicker={onFilePicker} submissionId={submissionId} getToken={getIdToken} />
               </div>
             )}
           </FitCard>
@@ -1483,7 +1487,7 @@ export default function QuizClient({
           {endsAtMillis !== null && <CountdownTimer endsAtMillis={endsAtMillis} onExpire={onExpire} />}
           <p className="min-w-0 flex-1 truncate px-1 text-center text-sm font-medium text-gray-800 tall:lg:hidden">
             {version.code && <span className="mr-1.5 hidden font-bold text-brand-700 sm:inline">Mã {version.code}</span>}
-            {work.total > 0 ? <><span className="hidden min-[380px]:inline">Đã làm </span><b className="tabular-nums">{work.answered}/{work.total}</b></> : work.essayLabel}
+            {work.total > 0 ? <><span className="hidden min-[380px]:inline">Đã làm </span><b className="tabular-nums">{work.answered}/{work.total}</b></> : <><span className="hidden min-[380px]:inline">Đã gửi </span><b className="tabular-nums">{essayFileCount} trang</b></>}
           </p>
           <button type="button" onClick={() => handleSubmit(false)} disabled={submitting} className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-emerald-700 bg-white px-3.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-60 tall:lg:hidden">Nộp bài</button>
           <div className="hidden min-w-0 flex-1 rounded-3xl border border-gray-200 bg-white p-4 shadow-[var(--shadow-soft)] tall:lg:block">

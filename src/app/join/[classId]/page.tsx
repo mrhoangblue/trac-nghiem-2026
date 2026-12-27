@@ -86,7 +86,7 @@ export default function JoinClassByLinkPage() {
         <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-10 max-w-sm w-full text-center">
           <StateIcon icon="lock" className="mb-4" />
           <h1 className="text-xl font-extrabold text-gray-900 mb-2">Cần đăng nhập</h1>
-          <p className="text-gray-500 text-sm mb-6">Đăng nhập xong em sẽ quay lại đúng lớp này để gửi yêu cầu tham gia.</p>
+          <p className="text-gray-600 text-sm mb-6">Đăng nhập xong em sẽ quay lại đúng lớp này để gửi yêu cầu tham gia.</p>
           <button
             type="button"
             onClick={login}
@@ -105,7 +105,7 @@ export default function JoinClassByLinkPage() {
         <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-10 max-w-sm w-full text-center">
           <StateIcon icon="school" tone="muted" className="mb-4" />
           <h1 className="text-xl font-extrabold text-gray-900 mb-2">Không tìm thấy lớp học</h1>
-          <p className="text-gray-500 text-sm mb-6">
+          <p className="text-gray-600 text-sm mb-6">
             Lớp học này không tồn tại hoặc đã đóng. Liên hệ giáo viên để được hỗ trợ.
           </p>
           <Link
@@ -125,11 +125,11 @@ export default function JoinClassByLinkPage() {
         {/* Header */}
         <div className="text-center mb-8">
           <StateIcon icon="school" className="mb-4" />
-          <p className="text-xs text-gray-400 font-semibold uppercase tracking-widest mb-1">
+          <p className="text-xs text-gray-600 font-semibold uppercase tracking-widest mb-1">
             Lớp học của {classData?.teacherName}
           </p>
           <h1 className="text-2xl font-extrabold text-gray-900">{classData?.name}</h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-gray-600 mt-1">
             {classData?.studentCount ?? 0} học sinh đã tham gia
           </p>
         </div>
@@ -143,7 +143,7 @@ export default function JoinClassByLinkPage() {
           <div className="flex flex-col items-center gap-4 py-4">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-lg shadow-emerald-500/30"><Check size={28} aria-hidden="true" /></div>
             <p className="text-success-700 font-bold text-center">{result.message}</p>
-            <p className="text-gray-400 text-sm">Đang chuyển hướng…</p>
+            <p className="text-gray-600 text-sm">Đang chuyển hướng…</p>
           </div>
         ) : (
           <>
@@ -169,7 +169,7 @@ export default function JoinClassByLinkPage() {
             )}
 
             <div className="mt-8 pt-6 border-t border-gray-100 text-center">
-              <Link href="/student/classes" className="text-sm text-gray-400 hover:text-gray-600 transition-colors">
+              <Link href="/student/classes" className="inline-flex min-h-11 items-center text-sm font-semibold text-gray-600 hover:text-gray-900">
                 ← Quay lại danh sách lớp
               </Link>
             </div>

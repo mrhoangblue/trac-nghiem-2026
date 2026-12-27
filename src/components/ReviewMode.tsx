@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import "katex/dist/katex.min.css";
-import { BookOpenCheck, Check, ChevronDown, History, Home, ListChecks, Minus, RotateCcw, X } from "lucide-react";
+import { BookOpenCheck, Check, ChevronDown, CircleDashed, FileText, History, Home, ListChecks, Minus, RotateCcw, X } from "lucide-react";
 import { ParsedQuestion } from "@/utils/latexParser";
 import { processLatexText } from "@/utils/textProcessor";
 import ExplanationRenderer from "@/components/ExplanationRenderer";
@@ -149,13 +149,16 @@ export default function ReviewMode({
     return () => observer.disconnect();
   }, []);
   const showWrong = () => { setFilter("wrong"); requestAnimationFrame(() => mapRef.current?.scrollIntoView({ block: "start" })); };
+  /** Bài làm tự luận chỉ hiện khi không lọc câu. */
+  const showEssayWork = () => { setFilter("all"); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("bai-lam-tu-luan")?.scrollIntoView({ block: "start" }))); };
   const tier = tierFor((scoreResult.total / maxScore) * 10);
   const statuses = questions.map((q) => questionStatus(q, p1Ans, p2Ans, p3Ans, essay));
   const rightCount = statuses.filter((status) => status === "right").length;
   const pendingCount = statuses.filter((status) => status === "pending").length;
-  // "Làm sai" gồm câu sai và câu tự luận mới đúng một phần; câu bỏ trống và câu chờ chấm đếm riêng.
+  // Câu tự luận được một phần điểm không gọi là "sai", nhưng vẫn nằm chung mục cần xem lại.
+  const partialCount = statuses.filter((status) => status === "partial").length;
   const blankCount = statuses.filter((status) => status === "blank").length;
-  const wrongCount = statuses.length - rightCount - pendingCount - blankCount;
+  const reviewCount = statuses.length - rightCount - pendingCount - blankCount;
   const results = statuses.map((status) => status === "right");
   const essayRows = essay
     ? questions.flatMap((q, idx) => (q.type === "essay" ? [{ number: idx + 1, id: q.id, max: essay.maxPoints.get(q.id) ?? 0, got: essay.scores[q.id] }] : []))
@@ -183,16 +186,18 @@ export default function ReviewMode({
         <h1 className="mt-4 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">{tier.label}</h1>
         <p className="mt-1 line-clamp-2 text-sm font-semibold text-white/85">{title}</p>
         {/* Không có câu sai thì lời nhắc "xem câu sai" không đúng; phần gợi ý bên dưới đã nói về câu bỏ trống. */}
-        {(wrongCount > 0 || rightCount === questions.length) && <p className="mt-2 max-w-md text-[15px] leading-6 text-white/90">{tier.message}</p>}
+        {(reviewCount > 0 || rightCount === questions.length) && <p className="mt-2 max-w-md text-[15px] leading-6 text-white/90">{tier.message}</p>}
         <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[15px] font-semibold">
           <span className="inline-flex items-center gap-1.5"><Check size={16} aria-hidden="true" />{rightCount} câu đúng</span>
-          <span className="inline-flex items-center gap-1.5"><X size={16} aria-hidden="true" />{wrongCount} câu sai</span>
+          <span className="inline-flex items-center gap-1.5"><X size={16} aria-hidden="true" />{reviewCount - partialCount} câu sai</span>
+          {partialCount > 0 && <span className="inline-flex items-center gap-1.5"><CircleDashed size={16} aria-hidden="true" />{partialCount} câu đúng một phần</span>}
           {blankCount > 0 && <span className="inline-flex items-center gap-1.5"><Minus size={16} aria-hidden="true" />{blankCount} câu bỏ trống</span>}
           {pendingCount > 0 && <span className="inline-flex items-center gap-1.5"><Minus size={16} aria-hidden="true" />{pendingCount} câu tự luận chờ chấm</span>}
         </p>
-        {(wrongCount > 0 || retakeHref) && (
+        {(reviewCount > 0 || retakeHref || essay?.slot) && (
           <div className="mt-5 flex flex-wrap gap-2.5">
-            {wrongCount > 0 && <button type="button" onClick={showWrong} className="inline-flex min-h-12 items-center rounded-xl bg-white px-5 text-sm font-bold text-gray-900 hover:bg-gray-100">Xem {wrongCount} câu sai</button>}
+            {reviewCount > 0 && <button type="button" onClick={showWrong} className="inline-flex min-h-12 items-center rounded-xl bg-white px-5 text-sm font-bold text-gray-900 hover:bg-gray-100">{partialCount ? `Xem ${reviewCount} câu chưa trọn điểm` : `Xem ${reviewCount} câu sai`}</button>}
+            {essay?.slot && <button type="button" onClick={showEssayWork} className="inline-flex min-h-12 items-center gap-2 rounded-xl border-2 border-white/70 px-5 text-sm font-bold text-white hover:bg-white/15"><FileText size={17} aria-hidden="true" />Bài làm tự luận</button>}
             {/* Tải hẳn trang: vừa nộp xong thì địa chỉ không đổi, chuyển trang kiểu Link sẽ đứng yên. */}
             {retakeHref && <a href={retakeHref} className="inline-flex min-h-12 items-center gap-2 rounded-xl border-2 border-white/70 px-5 text-sm font-bold text-white hover:bg-white/15"><RotateCcw size={17} aria-hidden="true" />Làm lại đề</a>}
           </div>
@@ -203,7 +208,7 @@ export default function ReviewMode({
         <section aria-label="Gợi ý cho em" className="mt-6 rounded-3xl border border-indigo-200 bg-indigo-50 px-5 py-4 text-base leading-7 text-indigo-950">
           {advice.good && <p>Em làm tốt nhất ở <b>{advice.good}</b>.</p>}
           {advice.next?.kind === "blank" && <p>Em bỏ trống <b>{advice.next.count} câu</b>. Lần sau thử trả lời hết, câu chưa chắc vẫn nên chọn một đáp án.</p>}
-          {advice.next?.kind === "section" && <p>Nên ôn trước: <b>{advice.next.label}</b>. Mở lời giải các câu sai của phần này bên dưới.</p>}
+          {advice.next?.kind === "section" && <p>Nên ôn trước: <b>{advice.next.label}</b>. Mở lời giải các câu chưa trọn điểm của phần này bên dưới.</p>}
         </section>
       )}
 
@@ -240,7 +245,7 @@ export default function ReviewMode({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="font-display text-lg font-bold text-gray-900">Xem lại từng câu</h2>
           <div className="grid grid-cols-2 gap-1 rounded-2xl bg-gray-100 p-1 sm:flex" role="tablist" aria-label="Lọc câu hỏi">
-            {([["all", `Tất cả (${results.length})`], ["wrong", `Làm sai (${wrongCount})`], ...(blankCount ? [["blank", `Bỏ trống (${blankCount})`]] : []), ["right", `Đúng (${rightCount})`]] as [Filter, string][]).map(([key, label]) => (
+            {([["all", `Tất cả (${results.length})`], ["wrong", partialCount ? `Chưa trọn điểm (${reviewCount})` : `Làm sai (${reviewCount})`], ...(blankCount ? [["blank", `Bỏ trống (${blankCount})`]] : []), ["right", `Đúng (${rightCount})`]] as [Filter, string][]).map(([key, label]) => (
               <button key={key} role="tab" aria-selected={filter === key} onClick={() => setFilter(key)} className={`min-h-11 flex-1 whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition-all sm:flex-none sm:text-sm ${filter === key ? "bg-white text-brand-700 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>{label}</button>
             ))}
           </div>
@@ -408,7 +413,7 @@ export default function ReviewMode({
           );
         })}
         {filter === "all" && essay?.slot}
-        {filter !== "all" && filter !== "blank" && (filter === "wrong" ? wrongCount : rightCount) === 0 && (
+        {filter !== "all" && filter !== "blank" && (filter === "wrong" ? reviewCount : rightCount) === 0 && (
           <div className="rounded-3xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-500">
             {filter === "wrong" ? "Tuyệt vời — không có câu nào sai!" : "Chưa có câu nào đúng hoàn toàn. Xem lời giải để cải thiện nhé."}
           </div>

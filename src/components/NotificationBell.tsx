@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Bell, BellRing, CheckCheck, CheckCircle2, ClipboardList, FileQuestion, Hourglass, Megaphone, MessagesSquare, UserPlus, type LucideIcon } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { usePush } from "@/lib/usePush";
+import { feedSections, isPageOfNotice } from "@/utils/notificationFeed";
 
 interface NotificationItem {
   id: string;
@@ -40,8 +41,8 @@ const TYPE_META: Record<string, { label: string; icon: LucideIcon; tone: string 
   essay_review_needed: { label: "Chờ chấm", icon: ClipboardList, tone: "bg-amber-50 text-amber-700" },
 };
 const FALLBACK_META = { label: "Thông báo", icon: Bell, tone: "bg-gray-100 text-gray-600" };
-/** Việc được giao xếp riêng lên trên khi chưa đọc, để không lẫn với tin tức. */
-const WORK_TYPES = new Set(["exam_new", "assignment_new", "assignment_due"]);
+/** Nhóm nào cũng chỉ hiện vài dòng đầu, để thấy được nhóm dưới mà không phải kéo dài. */
+const SHOW_FIRST = 4;
 
 function ago(iso: string | null): string {
   if (!iso) return "";
@@ -58,6 +59,8 @@ export default function NotificationBell() {
   const router = useRouter();
   const [feed, setFeed] = useState<Feed | null>(null);
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const pathname = usePathname();
   const { state: push, busy: pushBusy, hint: pushHint, enable: enablePush, disable: disablePush } = usePush();
   const box = useRef<HTMLDivElement>(null);
 
@@ -96,6 +99,19 @@ export default function NotificationBell() {
     await call("/api/notifications", { method: "PATCH", body: JSON.stringify({}) });
   };
 
+  const markRead = useCallback(async (ids: string[]) => {
+    await call("/api/notifications", { method: "PATCH", body: JSON.stringify({ ids }) });
+    setFeed((state) => state ? { ...state, unread: Math.max(0, state.unread - state.items.filter((item) => !item.read && ids.includes(item.id)).length), items: state.items.map((item) => ids.includes(item.id) ? { ...item, read: true } : item) } : state);
+  }, [call]);
+
+  // Đang mở đúng trang mà thông báo dẫn tới thì coi như đã đọc, dù em vào bằng đường khác.
+  useEffect(() => {
+    const ids = (feed?.items ?? []).filter((item) => !item.read && isPageOfNotice(item.url, pathname, window.location.search)).map((item) => item.id);
+    if (ids.length === 0) return;
+    const timer = window.setTimeout(() => void markRead(ids).catch(() => undefined), 0);
+    return () => window.clearTimeout(timer);
+  }, [feed, pathname, markRead]);
+
   const openItem = (item: NotificationItem) => {
     setOpen(false);
     if (!item.read) {
@@ -107,10 +123,7 @@ export default function NotificationBell() {
 
   if (!user) return null;
   const unread = feed?.unread ?? 0;
-  const isWork = (item: NotificationItem) => !item.read && WORK_TYPES.has(item.type);
-  const work = feed?.items.filter(isWork) ?? [];
-  const rest = feed?.items.filter((item) => !isWork(item)) ?? [];
-  const sections = [{ title: "Bài mới được giao", items: work }, { title: work.length ? "Tin khác" : "", items: rest }].filter((section) => section.items.length > 0);
+  const sections = feedSections(feed?.items ?? []);
 
   return (
     <div ref={box} className="relative">
@@ -125,7 +138,7 @@ export default function NotificationBell() {
         <div role="dialog" aria-label="Thông báo" className="fixed inset-x-3 top-[4.5rem] z-40 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-96">
           <div className="flex items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
             <p className="font-display font-extrabold text-gray-900">Thông báo</p>
-            {unread > 0 && <button type="button" onClick={() => void markAll()} className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline"><CheckCheck size={14} aria-hidden="true" />Đánh dấu đã đọc</button>}
+            {unread > 0 && <button type="button" onClick={() => void markAll()} className="-my-2 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-brand-700 hover:underline"><CheckCheck size={15} aria-hidden="true" />Đánh dấu đã đọc</button>}
           </div>
 
           {feed?.pushConfigured && push !== "unsupported" && push !== "unknown" && (
@@ -151,9 +164,9 @@ export default function NotificationBell() {
             ) : feed.items.length === 0 ? (
               <li className="px-4 py-10 text-center text-sm text-gray-500">Chưa có thông báo nào.</li>
             ) : sections.map((section) => (
-              <li key={section.title}>
-                {section.title && <p className="bg-gray-50 px-4 py-1.5 text-xs font-bold text-gray-600">{section.title}</p>}
-                <ul>{section.items.map((item) => {
+              <li key={section.key}>
+                <p className="sticky top-0 z-10 bg-gray-50 px-4 py-1.5 text-[13px] font-bold text-gray-700">{section.title} <span className="font-semibold tabular-nums text-gray-500">{section.items.length}</span></p>
+                <ul>{(expanded.includes(section.key) ? section.items : section.items.slice(0, SHOW_FIRST)).map((item) => {
                   const meta = TYPE_META[item.type] ?? FALLBACK_META;
                   return (
                     <li key={item.id} className="border-b border-gray-50 last:border-0">
@@ -162,13 +175,16 @@ export default function NotificationBell() {
                         <span className="min-w-0 flex-1">
                           <span className={`line-clamp-2 text-sm leading-5 text-gray-900 ${item.read ? "font-medium" : "font-bold"}`}>{item.title}</span>
                           {item.body && <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-gray-600">{item.body}</span>}
-                          <span className="mt-0.5 block text-[11px] text-gray-500">{meta.label} · {ago(item.createdAt)}</span>
+                          <span className="mt-0.5 block text-xs text-gray-600">{meta.label} · {ago(item.createdAt)}</span>
                         </span>
                         {!item.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-600" aria-label="Chưa đọc" />}
                       </button>
                     </li>
                   );
                 })}</ul>
+                {section.items.length > SHOW_FIRST && !expanded.includes(section.key) && (
+                  <button type="button" onClick={() => setExpanded((keys) => [...keys, section.key])} className="min-h-11 w-full border-b border-gray-100 px-4 text-sm font-semibold text-brand-700 hover:bg-brand-50/60">Xem thêm {section.items.length - SHOW_FIRST} thông báo</button>
+                )}
               </li>
             ))}
           </ul>

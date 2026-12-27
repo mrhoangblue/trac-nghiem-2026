@@ -285,16 +285,16 @@ export default function ReviewPage() {
       />
 
       {/* Footer */}
-      <div className="max-w-3xl mx-auto px-4 pb-10 flex gap-4 justify-center">
+      <div className="max-w-3xl mx-auto px-4 pb-10 flex gap-3 justify-center">
         <Link
           href="/student/history"
-          className="px-8 py-3 bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-xl transition-colors"
+          className="inline-flex min-h-12 items-center justify-center whitespace-nowrap px-4 sm:px-8 text-sm sm:text-base bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold rounded-xl transition-colors"
         >
           ← Kết quả của em
         </Link>
         <Link
           href="/"
-          className="px-8 py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition-colors"
+          className="inline-flex min-h-12 items-center justify-center whitespace-nowrap px-4 sm:px-8 text-sm sm:text-base bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition-colors"
         >
           Về trang chủ
         </Link>

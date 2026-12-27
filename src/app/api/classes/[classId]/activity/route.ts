@@ -272,7 +272,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         type: "assignment_new",
         title: `Bài tập mới: ${title}`,
         body: `${className(access.classData)} · ${dueAt ? `Hạn nộp ${formatVnDateTime(dueAt.toDate())}` : "Không giới hạn thời gian"}`,
-        url: `/student/classes/${classId}?tab=assignments`,
+        url: `/student/classes/${classId}?tab=assignments&bai=${assignmentRef.id}`,
         classId,
       }, { email: true }).catch((error) => console.error("Notify new assignment failed:", error)));
       return NextResponse.json({ id: assignmentRef.id }, { status: 201 });

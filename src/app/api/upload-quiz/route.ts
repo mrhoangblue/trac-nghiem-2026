@@ -353,11 +353,13 @@ export async function POST(request: NextRequest) {
       const closesAt = parseExamDateTime(body.endTime);
       await Promise.all(classIds.slice(0, 10).map(async (classId) => {
         const ids = await classStudentIds(classId, authUser);
+        if (ids.length === 0) return;
+        const className = String((await adminDb.collection("classes").doc(classId).get()).data()?.name ?? "Lớp học");
         await notifyUsers(ids, {
           type: "exam_new",
           title: `Bài thi mới: ${String(body.title ?? "").trim()}`,
-          body: closesAt ? `Làm trước ${formatVnDateTime(closesAt)}` : "Giáo viên vừa giao một bài thi cho lớp.",
-          url: `/student/classes/${classId}?tab=exams`,
+          body: `${className} · ${closesAt ? `Làm trước ${formatVnDateTime(closesAt)}` : "Không giới hạn thời gian"}`,
+          url: `/quiz/${docRef.id}`,
           classId,
         });
       })).catch((error) => console.error("Notify new exam failed:", error));

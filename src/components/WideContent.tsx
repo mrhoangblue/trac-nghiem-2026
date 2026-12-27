@@ -25,7 +25,15 @@ export default function WideContent({ children }: { children: ReactNode }) {
       if (!width) return;
       box.style.fontSize = "";
       const need = scroller.scrollWidth;
-      if (need > scroller.clientWidth + 1) box.style.fontSize = `${Math.max(MIN_SCALE, Math.floor((scroller.clientWidth / need) * 100) / 100)}em`;
+      let scale = Math.max(MIN_SCALE, Math.floor((scroller.clientWidth / need) * 100) / 100);
+      if (scale < 1) box.style.fontSize = `${scale}em`;
+      // Viền bảng không thu theo chữ nên có thể còn dư vài điểm ảnh: thu thêm chút để không mất viền phải.
+      for (let step = 0; step < 3 && scale > MIN_SCALE - 0.04; step += 1) {
+        const over = scroller.scrollWidth - scroller.clientWidth;
+        if (over <= 0 || over > 8) break;
+        scale -= 0.02;
+        box.style.fontSize = `${scale}em`;
+      }
       mark();
     };
     // Chỉ đo lại khi bề ngang đổi: thu chữ làm chiều cao đổi, theo dõi cả chiều cao sẽ thành vòng lặp.
