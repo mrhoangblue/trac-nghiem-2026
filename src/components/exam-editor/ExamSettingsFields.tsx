@@ -5,9 +5,10 @@ import { finalWindowSeconds } from "@/utils/earlySubmitWarning";
 import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { AlertTriangle, Check, ChevronDown, Globe2, ImagePlus, Layers, Loader2, School, Shuffle } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ClipboardCheck, Globe2, ImagePlus, Layers, ListChecks, Loader2, PenLine, School, Shuffle, Users } from "lucide-react";
 import { assignsClasses, type ExamTargetType } from "@/utils/examAudience";
 import { EXAM_STRUCTURES, structureParts, type ExamStructure } from "@/utils/examStructure";
+import { PAPER_CAPACITY, type PaperMode } from "@/utils/paperMode";
 import { VERSION_COUNT_MAX, VERSION_COUNT_MIN, versionCodes, type ExamVersioning } from "@/utils/examVersions";
 import { GRADE_LEVELS, EXAM_TYPES } from "@/components/Sidebar";
 import { ChoiceCards, Field, NumberField, SelectMenu, SubHeading, Toggle, inputClass } from "@/components/exam-editor/EditorKit";
@@ -175,6 +176,8 @@ export function ExamRulesFields({
   onAnswerRelease,
   warnEarlySubmit,
   onWarnEarlySubmit,
+  paperMode,
+  onPaperMode,
   aiAutoGrade,
   onAiAutoGrade,
   scoring,
@@ -206,6 +209,8 @@ export function ExamRulesFields({
   onAnswerRelease: (value: AnswerReleaseMode) => void;
   warnEarlySubmit: boolean;
   onWarnEarlySubmit: (value: boolean) => void;
+  paperMode: PaperMode;
+  onPaperMode: (value: PaperMode) => void;
   aiAutoGrade: boolean;
   onAiAutoGrade: (value: boolean) => void;
   scoring: ScoringConfig;
@@ -358,6 +363,25 @@ export function ExamRulesFields({
               ? "Học sinh nộp ảnh xong, AI chấm theo đáp số và thang chấm của đề, công bố điểm rồi báo qua app và email. Bài mờ, AI không chắc hoặc câu chưa có đáp số sẽ chuyển cho thầy cô chấm. Thầy cô sửa điểm lúc nào cũng được."
               : "Học sinh chờ thầy cô chấm hoặc duyệt điểm AI gợi ý rồi mới thấy điểm."}
           />
+        </div>
+      )}
+
+      {parts.length > 0 && !parts.includes("p4") && (
+        <div>
+          <SubHeading>Cách học sinh làm bài</SubHeading>
+          <ChoiceCards
+            name="Cách học sinh làm bài"
+            value={paperMode}
+            onChange={onPaperMode}
+            options={[
+              { value: "choice", label: "Học sinh tự chọn", description: "Mỗi em chọn một trong ba cách còn lại trước khi bắt đầu", icon: Users },
+              { value: "off", label: "Làm từng câu", description: "Mỗi lần hiện một câu, bấm để chọn đáp án", icon: ListChecks },
+              { value: "copy", label: "Thi giấy, tự chép sang phiếu", description: "Cuộn cả đề, khoanh và nháp lên đề; khoanh câu nào phiếu tự tô câu đó", icon: PenLine },
+              { value: "self_fill", label: "Thi giấy, học sinh tự tô phiếu", description: "Như thi thật: khoanh trên đề xong phải tự tô phiếu, chỉ phiếu được chấm", icon: ClipboardCheck },
+            ]}
+          />
+          <p className="mt-2 text-xs leading-5 text-gray-500">Phiếu có tối đa {PAPER_CAPACITY[0]} câu Phần I, {PAPER_CAPACITY[1]} câu Phần II, {PAPER_CAPACITY[2]} câu Phần III và cần đủ 4 phương án mỗi câu. Đề không vừa phiếu thì các em luôn làm từng câu.</p>
+          {paperMode !== "off" && <p className="mt-1 text-xs leading-5 text-gray-500">Bài thi giấy luôn được trộn đề{versioning?.enabled ? " theo các mã trong Tùy chọn thêm" : " thành 4 mã 0101 đến 0104"}; học sinh phải tô đúng số báo danh và mã đề mới nộp được.</p>}
         </div>
       )}
 

@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
       examId: examSnapshot.id,
       examTitle: submission.examTitle ?? exam.title ?? "Bài thi",
       structure: exam.structure ?? null,
-      versioning: exam.versioning ?? null,
+      versioning: submission.examVersioning ?? exam.versioning ?? null,
       scoringConfig: exam.scoringConfig ?? null,
       examCode: typeof submission.examCode === "string" ? submission.examCode : null,
       gradingStatus: submission.gradingStatus ?? null,

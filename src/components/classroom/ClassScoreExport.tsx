@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/AuthContext";
 
 interface ScoreRow {
   stt: number;
+  number: string;
   fullName: string;
   email: string;
   school: string;
@@ -89,7 +90,8 @@ export default function ClassScoreExport({ className: classTitle, students, exam
       const rows: ScoreRow[] = students.map((s, idx) => {
         const sub = allSubmissions[s.email.trim().toLowerCase()];
         return {
-          stt: idx + 1,
+          stt: s.roll ?? idx + 1,
+          number: s.number ?? "",
           fullName: s.fullName,
           email: s.email,
           school: s.school ?? "",
@@ -125,11 +127,11 @@ export default function ClassScoreExport({ className: classTitle, students, exam
     if (!scoreRows) return;
     setExportingFormat("csv");
     try {
-      const HEADERS = ["STT", "Họ và tên", "Email", "Trường", "Phần I", "Phần II", "Phần III", "Phần IV", "Tổng", "Nộp lúc"];
+      const HEADERS = ["STT", "SBD", "Họ và tên", "Email", "Trường", "Phần I", "Phần II", "Phần III", "Phần IV", "Tổng", "Nộp lúc"];
       const lines = [
         HEADERS.map(csvCell).join(","),
         ...scoreRows.map((r) =>
-          [r.stt, r.fullName, r.email, r.school, r.p1, r.p2, r.p3, r.p4, r.total, r.submittedAt]
+          [r.stt, r.number, r.fullName, r.email, r.school, r.p1, r.p2, r.p3, r.p4, r.total, r.submittedAt]
             .map(csvCell).join(",")
         ),
       ];
@@ -152,16 +154,16 @@ export default function ClassScoreExport({ className: classTitle, students, exam
     try {
       // Thư viện chỉ ghi file, không đọc file người dùng tải lên.
       const { default: writeExcelFile } = await import("write-excel-file/universal");
-      const header = ["STT", "Họ và tên", "Email", "Trường", "Phần I", "Phần II", "Phần III", "Phần IV", "Tổng", "Nộp lúc"]
+      const header = ["STT", "SBD", "Họ và tên", "Email", "Trường", "Phần I", "Phần II", "Phần III", "Phần IV", "Tổng", "Nộp lúc"]
         .map((value) => ({ value, fontWeight: "bold" as const }));
       const data = [
         header,
-        ...scoreRows.map((r) => [r.stt, r.fullName, r.email, r.school, r.p1, r.p2, r.p3, r.p4, r.total, r.submittedAt]
+        ...scoreRows.map((r) => [r.stt, r.number, r.fullName, r.email, r.school, r.p1, r.p2, r.p3, r.p4, r.total, r.submittedAt]
           .map((value) => (typeof value === "number" ? value : String(value ?? "")))),
       ];
       const blob = await writeExcelFile(data, {
         sheet: "Bảng điểm",
-        columns: [5, 25, 28, 22, 8, 8, 8, 8, 8, 20].map((width) => ({ width })),
+        columns: [5, 10, 25, 28, 22, 8, 8, 8, 8, 8, 20].map((width) => ({ width })),
       }).toBlob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -184,7 +186,7 @@ export default function ClassScoreExport({ className: classTitle, students, exam
     const examTitle = esc(getExamTitle());
     const className = esc(classTitle);
     const rows = scoreRows.map((r) => `<tr>
-      <td>${esc(r.stt)}</td><td>${esc(r.fullName)}</td><td>${esc(r.email)}</td><td>${esc(r.school)}</td>
+      <td>${esc(r.stt)}</td><td>${esc(r.number)}</td><td>${esc(r.fullName)}</td><td>${esc(r.email)}</td><td>${esc(r.school)}</td>
       <td>${esc(r.p1)}</td><td>${esc(r.p2)}</td><td>${esc(r.p3)}</td><td>${esc(r.p4)}</td>
       <td><strong>${esc(r.total)}</strong></td><td>${esc(r.submittedAt)}</td>
     </tr>`).join("");
@@ -203,7 +205,7 @@ export default function ClassScoreExport({ className: classTitle, students, exam
 <h2>Bảng điểm lớp: ${className}</h2>
 <p class="sub">Đề thi: ${examTitle} &nbsp;|&nbsp; Xuất lúc: ${new Date().toLocaleString("vi-VN")}</p>
 <table><thead><tr>
-  <th>STT</th><th>Họ và tên</th><th>Email</th><th>Trường</th>
+  <th>STT</th><th>SBD</th><th>Họ và tên</th><th>Email</th><th>Trường</th>
   <th>Phần I</th><th>Phần II</th><th>Phần III</th><th>Phần IV</th><th>Tổng</th><th>Nộp lúc</th>
 </tr></thead><tbody>${rows}</tbody></table>
 </body></html>`;
@@ -257,7 +259,7 @@ export default function ClassScoreExport({ className: classTitle, students, exam
                 </tr></thead>
                 <tbody className="divide-y divide-gray-100 tabular-nums">
                   {scoreRows.map((row) => (
-                    <tr key={row.stt}>
+                    <tr key={row.email || row.stt}>
                       <th scope="row" className="sticky left-0 bg-white px-3 py-2.5 text-left font-semibold text-gray-900"><span className="block max-w-36 truncate sm:max-w-56">{row.fullName}</span></th>
                       {[row.p1, row.p2, row.p3, row.p4].map((value, index) => <td key={index} className="px-3 py-2.5 text-center text-gray-700">{value}</td>)}
                       <td className="px-3 py-2.5 text-center font-bold text-gray-900">{row.total}</td>

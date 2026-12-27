@@ -1,10 +1,11 @@
 "use client";
 
 import MathCover from "@/components/MathCover";
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo, type RefObject } from "react";
+import React, { Fragment, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, memo, type RefObject } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { AlertTriangle, ArrowLeft, ArrowRight, ChevronUp, Ban, CalendarClock, Check, Clock3, DoorOpen, Flag, GraduationCap, History, Info, Lock, LogIn, Send, Timer } from "lucide-react";
+import { Shuffle, AlertTriangle, ArrowLeft, ArrowRight, ChevronUp, Ban, CalendarClock, Check, Clock3, ClipboardCheck, DoorOpen, Flag, GraduationCap, ListChecks, History, Lock, LogIn, PenLine, Send, Timer } from "lucide-react";
 import { ParsedQuestion } from "@/utils/latexParser";
 import { processLatexText } from "@/utils/textProcessor";
 import TikzRenderer from "@/components/TikzRenderer";
@@ -34,6 +35,7 @@ import {
   formatDateTime,
 } from "@/utils/examTypes";
 import { saveDraft, loadDraft, clearDraft } from "@/utils/examDraft";
+import { EMPTY_SHEET, readSheetId, sheetProblems, type SheetId } from "@/utils/paperSheet";
 import { answerReleaseMessage } from "@/utils/examAnswerRelease";
 import { earlySubmitHeadline, isEarlySubmit } from "@/utils/earlySubmitWarning";
 import { examProgress, missingWorkText, pointNote, trueFalseState, unfinishedQuestions } from "@/utils/examProgress";
@@ -41,12 +43,24 @@ import { useExamSession } from "@/hooks/useExamSession";
 import Sheet from "@/components/Sheet";
 import { toggleMinusCells } from "@/utils/shortAnswer";
 import CourseReturnBar from "@/components/classroom/CourseReturnBar";
+import type { DieuKhienGiay } from "@/components/toPhieu/LamGiay";
+import { useNhapXemLai } from "@/components/toPhieu/NetXemLai";
+import { lapBang, tenCau } from "@/lib/toPhieu/logic";
+import { fitsPaper, resolvePaperStyle, type PaperMode, type PaperStyle } from "@/utils/paperMode";
+
+const LamGiay = dynamic(() => import("@/components/toPhieu/LamGiay"), {
+  ssr: false,
+  loading: () => <p role="status" className="p-8 text-center text-gray-600">Đang mở đề và phiếu…</p>,
+});
 
 // ── WakeLock type (may not be present in all TS lib configurations) ────────────
 
 interface WakeLockSentinel {
   release(): Promise<void>;
 }
+
+/** Số báo danh của em trong lớp được giao đề. */
+interface Candidate { number: string; className: string }
 
 interface StudentSubmissionState {
   completedCount: number;
@@ -63,7 +77,11 @@ interface StudentSubmissionState {
     lastInteractionAtSeconds: number;
     currentQuestionIndex: number;
     examCode: string | null;
+    versioning?: unknown;
+    sheet?: SheetId;
+    paper?: PaperStyle | null;
   } | null;
+  candidate?: Candidate | null;
 }
 
 async function fetchStudentSubmissionState(
@@ -115,7 +133,7 @@ function SubmittedSummary({ title, loading, message, totalScore, reviewHref }: {
 }) {
   return (
     <div className="flex flex-1 items-center justify-center p-4">
-      <div role="status" className="w-full max-w-md rounded-[2rem] border border-gray-200 bg-white px-8 py-10 text-center shadow-[var(--shadow-lift)]">
+      <div role="status" className="w-full max-w-md rounded-2xl border border-gray-200 bg-white px-8 py-10 text-center shadow-[var(--shadow-lift)]">
         <h2 className="font-display text-xl font-extrabold text-gray-900">{title}</h2>
         <p className="mt-2 text-sm text-gray-500">Bài làm đã được nộp.</p>
         {totalScore !== null && (
@@ -127,7 +145,7 @@ function SubmittedSummary({ title, loading, message, totalScore, reviewHref }: {
             : message ?? "Chưa tải được đáp án lúc này. Em có thể xem lại trong lịch sử làm bài."}
         </p>
         {!loading && (
-          <a href={reviewHref} className="edu-btn mt-6 inline-flex min-h-11 items-center justify-center rounded-2xl px-6 font-semibold text-white">Xem lại bài làm</a>
+          <a href={reviewHref} className="bg-brand-600 transition-colors hover:bg-brand-700 mt-6 inline-flex min-h-11 items-center justify-center rounded-2xl px-6 font-semibold text-white">Xem lại bài làm</a>
         )}
       </div>
     </div>
@@ -181,6 +199,11 @@ export const SECTION_META: Record<string, { roman: string; label: string; note?:
 const EXPIRE_RETRY_MS = 10_000;
 /** Gom các lần chọn liên tiếp thành một lần lưu. */
 const SAVE_DELAY_MS = 1500;
+/** Em đã đổi từ thi giấy sang làm từng câu: tải lại trang vẫn ở cách mới. */
+const LEFT_PAPER = "paper-left:";
+function leftPaper(submissionId: string): boolean {
+  try { return window.localStorage.getItem(LEFT_PAPER + submissionId) === "1"; } catch { return false; }
+}
 /** Máy ảnh/thư viện ảnh mở ra trong khoảng này sau khi bấm nút thì không tính rời màn hình. */
 const FILE_PICKER_MS = 5000;
 
@@ -188,11 +211,14 @@ interface CountdownTimerProps {
   /** Mốc hết giờ theo đồng hồ của máy này (đã quy đổi từ số giây máy chủ trả về). */
   endsAtMillis: number;
   onExpire: () => void;
+  /** Một dòng ở mọi cỡ màn hình (thanh trên của màn thi giấy). */
+  compact?: boolean;
 }
 
 const CountdownTimer = memo(function CountdownTimer({
   endsAtMillis,
   onExpire,
+  compact = false,
 }: CountdownTimerProps) {
   const secondsLeft = useCallback(() => Math.max(0, Math.ceil((endsAtMillis - Date.now()) / 1000)), [endsAtMillis]);
   const [timeLeft, setTimeLeft] = useState(secondsLeft);
@@ -230,6 +256,16 @@ const CountdownTimer = memo(function CountdownTimer({
   const isWarning = timeLeft <= 300 && timeLeft > 0;
   const isDanger  = timeLeft <= 60  && timeLeft > 0;
 
+  if (compact) {
+    return (
+      <div role="timer" aria-live={isDanger ? "assertive" : "off"} aria-label={`Còn ${formatCountdown(timeLeft)}`}
+        className={`flex h-11 shrink-0 items-center gap-2 rounded-xl px-3 font-mono text-lg font-bold tabular-nums ${isDanger ? "animate-pulse bg-rose-600 text-white" : isWarning ? "bg-amber-300 text-amber-950" : "bg-gray-100 text-gray-900"}`}>
+        <Timer size={18} aria-hidden="true" className="max-sm:hidden" />
+        {formatCountdown(timeLeft)}
+      </div>
+    );
+  }
+
   return (
     <div className="flex shrink-0 tall:lg:block">
       <div
@@ -237,17 +273,17 @@ const CountdownTimer = memo(function CountdownTimer({
         aria-live={isDanger ? "assertive" : "off"}
         className={`flex items-center h-11 gap-2 rounded-xl px-2.5 tall:lg:h-auto tall:lg:rounded-2xl tall:lg:shadow-[var(--shadow-soft)] transition-all duration-500 tall:lg:w-full tall:lg:gap-3 tall:lg:px-4 tall:lg:py-4 ${
           isDanger
-            ? "animate-pulse bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-rose-500/30"
+            ? "animate-pulse bg-rose-600 text-white"
             : isWarning
-            ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-orange-500/30"
-            : "border border-gray-200 bg-white/90 text-gray-900 backdrop-blur-xl"
+            ? "bg-amber-300 text-amber-950"
+            : "border border-gray-200 bg-white text-gray-900"
         }`}
       >
-        <span className={`hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl tall:lg:flex ${isWarning || isDanger ? "bg-white/20" : "bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-md shadow-indigo-500/30"}`}>
+        <span className={`hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl tall:lg:flex ${isWarning || isDanger ? "bg-white/25" : "bg-brand-50 text-brand-700"}`}>
           <Timer className="h-[18px] w-[18px] lg:h-5 lg:w-5" aria-hidden="true" />
         </span>
         <div className="leading-none">
-          <p className={`hidden text-xs font-medium tall:lg:block ${isWarning || isDanger ? "text-white/85" : "text-gray-500"}`}>{isDanger ? "Sắp hết giờ!" : isWarning ? "Còn ít thời gian" : "Thời gian còn lại"}</p>
+          <p className={`hidden text-xs font-medium tall:lg:block ${isDanger ? "text-white" : isWarning ? "text-amber-950" : "text-gray-600"}`}>{isDanger ? "Sắp hết giờ!" : isWarning ? "Còn ít thời gian" : "Thời gian còn lại"}</p>
           <p className="font-mono text-lg font-bold tabular-nums tall:lg:mt-1.5 tall:lg:text-2xl">{formatCountdown(timeLeft)}</p>
         </div>
       </div>
@@ -281,6 +317,8 @@ export interface QuizClientProps {
   accessPassword?: string;
   /** Nhắc học sinh khi nộp hoặc thoát lúc còn nhiều thời gian. */
   warnEarlySubmit?: boolean;
+  /** Cho làm "Như thi giấy" (nhìn đề, tô phiếu). */
+  paperMode?: PaperMode;
   /** Họ tên giáo viên ra đề, hiện trong lời nhắc. */
   teacherName?: string;
   /** Thầy hoặc Cô; trống khi giáo viên chưa chọn. */
@@ -297,6 +335,7 @@ export default function QuizClient({
   versioning,
   accessPassword,
   warnEarlySubmit,
+  paperMode = "choice",
   scoringConfig,
   teacherName,
   teacherHonorific,
@@ -313,9 +352,20 @@ export default function QuizClient({
   // Máy chủ giao mã khi bắt đầu. Mọi state đáp án trong component theo thứ tự
   // của bản đề này; chỉ đổi về thứ tự gốc khi gửi lên máy chủ.
   const [examCode, setExamCode] = useState<string | null>(null);
-  const version = useMemo(() => buildExamVersion(baseQuestions, versioning, examCode, examId), [baseQuestions, versioning, examCode, examId]);
+  /** Cách trộn của chính lượt làm này: thi giấy luôn trộn dù đề không bật nhiều mã. */
+  const [attemptVersioning, setAttemptVersioning] = useState<unknown>(null);
+  const version = useMemo(() => buildExamVersion(baseQuestions, attemptVersioning ?? versioning, examCode, examId), [baseQuestions, attemptVersioning, versioning, examCode, examId]);
   const questions = version.questions;
   const versionOrders = version.orders;
+  // ── Như thi giấy ───────────────────────────────────────────────────────────
+  // Chỉ khác giao diện: đáp án trên PHIẾU chính là p1Ans/p2Ans/p3Ans nên lưu, nộp, chấm như cũ.
+  const paperFits = useMemo(() => fitsPaper(baseQuestions), [baseQuestions]);
+  const [paper, setPaper] = useState<PaperStyle | null>(null);
+  const [candidate, setCandidate] = useState<Candidate | null>(null);
+  const paperRef = useRef<DieuKhienGiay>(null);
+  /** Số báo danh, mã đề em đã tô trên phiếu. */
+  const [sheet, setSheet] = useState<SheetId>(EMPTY_SHEET);
+  const sheetRef = useRef(sheet);
   // Nháp trên máy tách theo mã để không lẫn thứ tự giữa hai lượt làm.
   const draftId = version.code ? `${examId}~${version.code}` : examId;
 
@@ -376,11 +426,11 @@ export default function QuizClient({
   const [notice, setNotice] = useState<{ title: string; detail: string } | null>(null);
   const noticeDialog = notice && (
     <ExamDialog labelledBy="notice-title" describedBy="notice-detail" onEscape={() => setNotice(null)}>
-      <div className="w-full max-w-sm rounded-[2rem] border border-gray-100 bg-white p-7 text-center shadow-2xl">
+      <div className="w-full max-w-sm rounded-2xl border border-gray-100 bg-white p-7 text-center shadow-2xl">
         <AlertTriangle size={36} className="mx-auto text-amber-600" aria-hidden="true" />
         <h2 id="notice-title" className="mt-3 font-display text-xl font-extrabold text-gray-900">{notice.title}</h2>
         <p id="notice-detail" className="mt-2 text-base leading-7 text-gray-600">{notice.detail}</p>
-        <button data-autofocus onClick={() => setNotice(null)} className="edu-btn mt-6 min-h-12 w-full rounded-2xl font-semibold text-white">Em hiểu</button>
+        <button data-autofocus onClick={() => setNotice(null)} className="bg-brand-600 transition-colors hover:bg-brand-700 mt-6 min-h-12 w-full rounded-2xl font-semibold text-white">Em hiểu</button>
       </div>
     </ExamDialog>
   );
@@ -410,7 +460,9 @@ export default function QuizClient({
     inProgressDocIdRef.current = session.id;
     setSubmissionId(session.id);
     setExamCode(session.examCode ?? null);
-    const sessionVersion = buildExamVersion(baseQuestions, versioning, session.examCode, examId);
+    setAttemptVersioning(session.versioning ?? null);
+    setPaper(paperFits && !leftPaper(session.id) ? session.paper ?? null : null);
+    const sessionVersion = buildExamVersion(baseQuestions, session.versioning ?? versioning, session.examCode, examId);
 
     // Hydrate saved answers from localStorage draft
     const draft = loadDraft(sessionVersion.code ? `${examId}~${sessionVersion.code}` : examId, uid);
@@ -430,6 +482,10 @@ export default function QuizClient({
       }
     }
 
+    const savedSheet = readSheetId(draft?.sheet ?? session.sheet);
+    sheetRef.current = savedSheet;
+    setSheet(savedSheet);
+
     applyClock(session);
 
     activityLogRef.current = Array.isArray(session.activityLog) ? session.activityLog : [];
@@ -446,7 +502,7 @@ export default function QuizClient({
 
     // Skip the Start screen — student is already mid-exam
     setManuallyStarted(true);
-  }, [applyClock, baseQuestions, examId, questions.length, versioning]);
+  }, [applyClock, baseQuestions, examId, paperFits, questions.length, versioning]);
 
   useEffect(() => {
     if (!user?.uid || !user?.email) return;
@@ -456,6 +512,7 @@ export default function QuizClient({
         const state = await fetchStudentSubmissionState(user, examId);
         setSubmissionCount(state.completedCount);
         setPreviousAttempt(state.previous ?? null);
+        setCandidate(state.candidate ?? null);
         if (state.essayUpload) {
           setEssayStage({ submissionId: state.essayUpload.id, deadlineMillis: state.essayUpload.uploadDeadlineMillis });
           return;
@@ -621,6 +678,7 @@ export default function QuizClient({
                 p2Ans: p2AnsRef.current,
                 p3Ans: p3AnsRef.current,
               }, versionOrders)),
+              ...(paper ? { sheet: sheetRef.current } : {}),
             }),
           });
           if (response.status >= 500) throw new Error("SAVE_FAILED");
@@ -634,7 +692,7 @@ export default function QuizClient({
     } finally {
       savingRef.current = false;
     }
-  }, [getActivitySummary, user, versionOrders]);
+  }, [getActivitySummary, paper, user, versionOrders]);
 
   const flushProgressRef = useRef(flushProgress);
   useEffect(() => { flushProgressRef.current = flushProgress; }, [flushProgress]);
@@ -667,14 +725,14 @@ export default function QuizClient({
     if (!user?.uid) return;
     const uid = user.uid;
     saveDraftRef.current = (p1, p2, p3) =>
-      saveDraft(draftId, uid, { p1Ans: p1, p2Ans: p2, p3Ans: p3 });
-  }, [user?.uid, draftId]);
+      saveDraft(draftId, uid, { p1Ans: p1, p2Ans: p2, p3Ans: p3, ...(paper ? { sheet: sheetRef.current } : {}) });
+  }, [user?.uid, draftId, paper]);
 
   // ── handleStartExam: called when student clicks "Bắt đầu" ─────────────────
   // 1. Creates an IN_PROGRESS record in Firestore so a reload can find it.
   // 2. Writes a backup timestamp to sessionStorage via startSession().
   // 3. Transitions to the active quiz UI.
-  const handleStartExam = useCallback(async () => {
+  const handleStartExam = useCallback(async (wanted: PaperStyle | null) => {
     if (!user?.email || !user?.uid) return;
     attemptStartedAtRef.current = Date.now();
     activityLogRef.current = [];
@@ -696,10 +754,11 @@ export default function QuizClient({
           studentName: userProfile?.fullName ?? user.displayName ?? "Khách",
           studentAvatar: user.photoURL ?? "",
           isTeacherPreview: isStudentMode,
+          ...(wanted ? { paper: wanted } : {}),
           ...(accessPassword ? { password: accessPassword } : {}),
         }),
       });
-      const payload = await response.json().catch(() => null) as { id?: string; error?: string; examCode?: string | null; resumed?: boolean; elapsedSeconds?: number; remainingSeconds?: number } | null;
+      const payload = await response.json().catch(() => null) as { id?: string; error?: string; examCode?: string | null; versioning?: unknown; paper?: PaperStyle | null; candidate?: Candidate | null; resumed?: boolean; elapsedSeconds?: number; remainingSeconds?: number } | null;
       if (!response.ok || !payload?.id) throw new Error(payload?.error ?? "SESSION_START_FAILED");
       if (payload.resumed) {
         // Lúc mở trang chưa đọc được lượt làm dở: khôi phục đáp án thay vì bắt đầu với bài trống.
@@ -712,6 +771,9 @@ export default function QuizClient({
       inProgressDocIdRef.current = payload.id;
       setSubmissionId(payload.id);
       setExamCode(payload.examCode ?? null);
+      setAttemptVersioning(payload.versioning ?? null);
+      setPaper(payload.paper ?? null);
+      setCandidate(payload.candidate ?? null);
     } catch (err) {
       console.error("Failed to write IN_PROGRESS record:", err);
       const code = err instanceof Error ? err.message : "";
@@ -808,7 +870,7 @@ export default function QuizClient({
   const [exitConfirmHref, setExitConfirmHref] = useState<string | null>(null);
   const [isSavingExit, setIsSavingExit] = useState(false);
   // Bảng hỏi trước khi nộp. minutes: số phút còn lại khi nộp sớm; null = không nhắc giờ.
-  const [submitAsk, setSubmitAsk] = useState<{ minutes: number | null } | null>(null);
+  const [submitAsk, setSubmitAsk] = useState<{ minutes: number | null; paperCheck?: React.ReactNode } | null>(null);
   const [earlyExitMinutes, setEarlyExitMinutes] = useState<number | null>(null);
   const earlyMinutesLeft = useCallback((): number | null => {
     const remaining = endsAtMillis === null ? timing.duration * 60 : Math.max(0, Math.floor((endsAtMillis - Date.now()) / 1000));
@@ -888,12 +950,14 @@ export default function QuizClient({
 
       // Nút Nộp bài có ở mọi câu nên luôn hỏi lại, tránh bấm nhầm là mất lượt.
       if (!force) {
-        setSubmitAsk({ minutes: earlyMinutesLeft() });
+        setSubmitAsk({ minutes: earlyMinutesLeft(), paperCheck: paperRef.current?.soat() });
         return;
       }
       setSubmitAsk(null);
 
       setSubmitting(true);
+      // Nháp đi riêng, không chờ: lỗi ở đó không được cản việc nộp bài.
+      paperRef.current?.dayNhap();
       finalizeCurrentQuestion("submit");
       const activitySummary = getActivitySummary();
 
@@ -926,6 +990,7 @@ export default function QuizClient({
             studentName: submissionPayload.studentName,
             studentAvatar: submissionPayload.studentAvatar,
             answersJson: submissionPayload.answersJson,
+            sheet: paper ? sheetRef.current : null,
             cheatCount: submissionPayload.cheatCount,
             activityLog: activitySummary.activityLog,
             questionTimings: activitySummary.questionTimings,
@@ -1002,7 +1067,7 @@ export default function QuizClient({
       setSubmittedId(savedSubmissionId ?? null);
     },
     [
-      draftId, versionOrders, earlyMinutesLeft,
+      draftId, versionOrders, earlyMinutesLeft, paper,
       isStudentMode, isSubmitted, submitting,
       p1Ans, p2Ans, p3Ans, examId, user, userProfile,
       clearSession, finalizeCurrentQuestion, getActivitySummary,
@@ -1018,6 +1083,7 @@ export default function QuizClient({
     if (!exitConfirmHref || isSavingExit) return;
     isExitingRef.current = true;
     setIsSavingExit(true);
+    paperRef.current?.dayNhap();
 
     finalizeCurrentQuestion("submit");
     const activitySummary = getActivitySummary();
@@ -1040,6 +1106,7 @@ export default function QuizClient({
           studentName: submissionPayload.studentName,
           studentAvatar: submissionPayload.studentAvatar,
           answersJson: submissionPayload.answersJson,
+          sheet: paper ? sheetRef.current : null,
           cheatCount: submissionPayload.cheatCount,
           activityLog: activitySummary.activityLog,
           questionTimings: activitySummary.questionTimings,
@@ -1066,7 +1133,7 @@ export default function QuizClient({
     // Navigate: back-button exits go to home, link clicks go to the target href
     router.push(href === "__back__" ? "/" : href);
   }, [
-    draftId, versionOrders,
+    draftId, versionOrders, paper,
     exitConfirmHref, isSavingExit,
     p1Ans, p2Ans, p3Ans,
     examId, user, userProfile,
@@ -1086,18 +1153,25 @@ export default function QuizClient({
   // Stable refs ensure React.memo on QuestionCard is not bypassed by handler
   // identity changes on every parent render.
   const onP1 = useCallback(
-    (qId: number, optIdx: number) => {
-      const next = { ...p1AnsRef.current, [qId]: optIdx };
+    (qId: number, optIdx: number | null) => {
+      const next = { ...p1AnsRef.current };
+      if (optIdx === null) delete next[qId]; else next[qId] = optIdx;
       p1AnsRef.current = next;
       setP1Ans(next);
       saveDraftRef.current(next, p2AnsRef.current, p3AnsRef.current);
-      recordAnswer(qId, String.fromCharCode(65 + optIdx));
+      recordAnswer(qId, optIdx === null ? "Bỏ chọn" : String.fromCharCode(65 + optIdx));
       queueSave();
     },
     [recordAnswer, queueSave]
   );
+  const onSheet = useCallback((next: SheetId) => {
+    sheetRef.current = next;
+    setSheet(next);
+    saveDraftRef.current(p1AnsRef.current, p2AnsRef.current, p3AnsRef.current);
+    queueSave();
+  }, [queueSave]);
   const onP2 = useCallback(
-    (qId: number, stmtIdx: number, value: boolean) => {
+    (qId: number, stmtIdx: number, value: boolean | null) => {
       const current = p2AnsRef.current[qId] ?? new Array(4).fill(null);
       const row = [...current];
       row[stmtIdx] = value;
@@ -1105,7 +1179,7 @@ export default function QuizClient({
       p2AnsRef.current = next;
       setP2Ans(next);
       saveDraftRef.current(p1AnsRef.current, next, p3AnsRef.current);
-      recordAnswer(qId, `${String.fromCharCode(97 + stmtIdx)}:${value ? "Đ" : "S"}`);
+      recordAnswer(qId, `${String.fromCharCode(97 + stmtIdx)}:${value === null ? "—" : value ? "Đ" : "S"}`);
       queueSave();
     },
     [recordAnswer, queueSave]
@@ -1136,6 +1210,41 @@ export default function QuizClient({
     enterQuestion(index);
     persistActivitySnapshot();
   }, [enterQuestion, finalizeCurrentQuestion, persistActivitySnapshot, questions.length, setCurrentIdx]);
+
+  /**
+   * Thi giấy hiện cả đề nên không có "chuyển câu": thời gian từ lần làm trước tới lần này
+   * tính cho câu vừa làm.
+   */
+  const onPaperWork = useCallback((questionId: number) => {
+    const index = questions.findIndex((question) => question.id === questionId);
+    if (index < 0) return;
+    const now = Date.now();
+    const atSeconds = elapsedSeconds();
+    const spentSeconds = Math.max(0, Math.round((now - (questionEnteredAtRef.current ?? now)) / 1000));
+    const previous = questionTimingsRef.current.get(questionId);
+    const moved = currentIdxRef.current !== index || !previous;
+    questionTimingsRef.current.set(questionId, {
+      questionId,
+      questionNumber: index + 1,
+      totalSeconds: (previous?.totalSeconds ?? 0) + spentSeconds,
+      visits: (previous?.visits ?? 0) + (moved ? 1 : 0),
+      firstVisitedAtSeconds: previous?.firstVisitedAtSeconds ?? Math.max(0, atSeconds - spentSeconds),
+      lastAnsweredAtSeconds: atSeconds,
+    });
+    questionEnteredAtRef.current = now;
+    lastInteractionAtSecondsRef.current = atSeconds;
+    if (!moved) return;
+    currentIdxRef.current = index;
+    setCurrentIdx(index);
+    pendingSaveRef.current = "full";
+  }, [elapsedSeconds, questions]);
+
+  const leavePaper = useCallback(() => {
+    try { if (inProgressDocIdRef.current) window.localStorage.setItem(LEFT_PAPER + inProgressDocIdRef.current, "1"); } catch { /* tải lại trang sẽ về lại thi giấy */ }
+    setPaper(null);
+  }, []);
+
+  const reviewInk = useNhapXemLai(isSubmitted ? submittedId : null, user ? getIdToken : null);
 
   // ── Đánh dấu xem lại ───────────────────────────────────────────────────────
   // Giữ trong tab theo bài làm: tải lại trang vẫn còn, bài khác không lẫn.
@@ -1172,8 +1281,8 @@ export default function QuizClient({
   if (!user) {
     return (
       <div className="flex flex-1 items-center justify-center p-4">
-        <div className="result-pop w-full max-w-md overflow-hidden rounded-[2rem] border border-gray-200 bg-white shadow-[var(--shadow-lift)]">
-          <div className="relative overflow-hidden bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 px-8 py-9 text-center text-white">
+        <div className="result-pop w-full max-w-md overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-[var(--shadow-lift)]">
+          <div className="relative overflow-hidden bg-brand-700 px-8 py-9 text-center text-white">
             <div aria-hidden="true" className="edu-dots absolute inset-0 opacity-50 mix-blend-overlay" />
             <span className="relative mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/30 backdrop-blur"><Lock size={26} aria-hidden="true" /></span>
             <h2 className="relative font-display text-xl font-extrabold">{title}</h2>
@@ -1183,7 +1292,7 @@ export default function QuizClient({
             <p className="mb-6 text-sm leading-relaxed text-gray-500">
               Đăng nhập bằng Gmail để tham gia làm bài thi và lưu kết quả của em.
             </p>
-            <button onClick={login} className="edu-btn flex min-h-12 w-full items-center justify-center gap-2.5 rounded-2xl font-semibold text-white">
+            <button onClick={login} className="bg-brand-600 transition-colors hover:bg-brand-700 flex min-h-12 w-full items-center justify-center gap-2.5 rounded-2xl font-semibold text-white">
               <LogIn size={18} aria-hidden="true" />
               Đăng nhập ngay
             </button>
@@ -1222,6 +1331,7 @@ export default function QuizClient({
             p3Ans={p3Ans}
             scoreResult={scoreResult}
             maxScore={examMaxScore(reviewState.questions, scoringConfig)}
+            ink={reviewInk}
             retakeHref={reviewState.canRetake ? `/quiz/${encodeURIComponent(examId)}` : null}
           />
         </>
@@ -1280,6 +1390,9 @@ export default function QuizClient({
         retryLimitReached={retryLimitReached}
         isPreviewMode={isStudentMode}
         previous={isStudentMode ? null : previousAttempt}
+        paperMode={paperFits ? paperMode : "off"}
+        candidate={candidate}
+        studentName={userProfile?.fullName ?? user?.displayName ?? "Học sinh"}
         onStart={handleStartExam}
       />
     </>);
@@ -1299,8 +1412,8 @@ export default function QuizClient({
   // Anti-cheat warning modal
   const CheatWarningModal = showCheatWarning ? (
     <ExamDialog labelledBy="cheat-title">
-      <div className="result-pop w-full max-w-sm rounded-[2rem] border border-rose-100 bg-white p-8 text-center shadow-2xl">
-        <span className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-lg shadow-rose-500/30"><AlertTriangle size={30} aria-hidden="true" /></span>
+      <div className="result-pop w-full max-w-sm rounded-2xl border border-rose-100 bg-white p-8 text-center shadow-2xl">
+        <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-rose-100 text-rose-800"><AlertTriangle size={30} aria-hidden="true" /></span>
         <h2 id="cheat-title" className="mb-2 font-display text-2xl font-extrabold text-gray-900">Em vừa rời màn hình</h2>
         <p className="mb-1 text-sm leading-relaxed text-gray-600">
           Hệ thống đã ghi nhận em <strong>rời khỏi màn hình bài thi</strong>.
@@ -1310,7 +1423,7 @@ export default function QuizClient({
         </p>
         <button
           onClick={() => setShowCheatWarning(false)}
-          className="min-h-12 w-full rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 font-semibold text-white shadow-lg shadow-rose-500/30 transition hover:-translate-y-0.5"
+          className="min-h-12 w-full rounded-xl bg-rose-700 font-semibold text-white transition-colors hover:bg-rose-800"
         >
           Em hiểu, quay lại làm bài
         </button>
@@ -1318,20 +1431,22 @@ export default function QuizClient({
     </ExamDialog>
   ) : null;
 
-  return (
-    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-3 pb-3 pt-1 sm:px-5 lg:py-4 short:px-[max(.75rem,env(safe-area-inset-left))]">
+  const sheetIssues = paper ? sheetProblems({ paperStyle: paper, sheetRequired: true, sheet, studentNumber: candidate?.number, examCode: version.code }) : [];
+  const paperPlaces = paper ? lapBang(questions).cho : null;
+  const examDialogs = (
+    <>
       {CheatWarningModal}
       {noticeDialog}
 
       {/* ── Hết giờ nhưng chưa gửi được bài ───────────────────────────────────── */}
       {expiredUnsent && (
         <ExamDialog labelledBy="expired-title" describedBy="expired-detail">
-          <div className="result-pop w-full max-w-md rounded-[2rem] border border-gray-100 bg-white p-7 text-center shadow-2xl sm:p-8">
+          <div className="result-pop w-full max-w-md rounded-2xl border border-gray-100 bg-white p-7 text-center shadow-2xl sm:p-8">
             <h2 id="expired-title" className="mb-3 font-display text-xl font-extrabold text-gray-900">Hết giờ, bài chưa gửi được</h2>
             <p id="expired-detail" className="mb-6 text-sm leading-relaxed text-gray-600">
               Đáp án của em vẫn giữ trên máy này. Em đừng đóng trang, có mạng lại bài sẽ tự nộp.
             </p>
-            <button data-autofocus onClick={onExpire} disabled={submitting} className="edu-btn min-h-12 w-full rounded-2xl px-4 text-sm font-semibold text-white disabled:opacity-60">
+            <button data-autofocus onClick={onExpire} disabled={submitting} className="bg-brand-600 transition-colors hover:bg-brand-700 min-h-12 w-full rounded-2xl px-4 text-sm font-semibold text-white disabled:opacity-60">
               {submitting ? "Đang nộp…" : "Nộp lại ngay"}
             </button>
           </div>
@@ -1347,7 +1462,14 @@ export default function QuizClient({
           unfinished={unfinishedQuestions(questions, p1Ans, p2Ans, p3Ans)}
           flagged={questions.flatMap((question, index) => (flagged.has(question.id) ? [index + 1] : []))}
           note={essayCount > 0 && essayFileCount === 0 ? `Nộp xong em có thêm ${ESSAY_UPLOAD_GRACE_MINUTES} phút để gửi ảnh bài tự luận.` : undefined}
-          onGo={(number) => { setSubmitAsk(null); onNavigate(number - 1); }}
+          extra={submitAsk.paperCheck}
+          blocked={sheetIssues.length ? { problems: sheetIssues, onFix: () => { setSubmitAsk(null); paperRef.current?.toiSo(); } } : null}
+          labelOf={paperPlaces ? (number) => { const place = paperPlaces.get(questions[number - 1].id); return place ? tenCau(place) : String(number); } : undefined}
+          onGo={(number) => {
+            setSubmitAsk(null);
+            if (paper) paperRef.current?.toi(number - 1);
+            else onNavigate(number - 1);
+          }}
           onClose={() => setSubmitAsk(null)}
           onSubmit={() => void handleSubmit(true)}
         />
@@ -1356,8 +1478,8 @@ export default function QuizClient({
       {/* ── Exit-confirmation modal ───────────────────────────────────────────── */}
       {exitConfirmHref && (
         <ExamDialog labelledBy="exit-title" onEscape={() => { if (!isSavingExit) setExitConfirmHref(null); }}>
-          <div className="result-pop w-full max-w-sm rounded-[2rem] border border-gray-100 bg-white p-8 text-center shadow-2xl">
-            <span className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-orange-500/30">
+          <div className="result-pop w-full max-w-sm rounded-2xl border border-gray-100 bg-white p-8 text-center shadow-2xl">
+            <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-amber-100 text-amber-800">
               <DoorOpen size={30} aria-hidden="true" />
             </span>
             <h2 id="exit-title" className="mb-2 font-display text-xl font-extrabold text-gray-900">Thoát khỏi bài thi?</h2>
@@ -1378,7 +1500,7 @@ export default function QuizClient({
                 data-autofocus
                 onClick={() => setExitConfirmHref(null)}
                 disabled={isSavingExit}
-                className="edu-btn min-h-12 flex-1 rounded-2xl px-4 text-sm font-semibold text-white disabled:opacity-50"
+                className="bg-brand-600 transition-colors hover:bg-brand-700 min-h-12 flex-1 rounded-2xl px-4 text-sm font-semibold text-white disabled:opacity-50"
               >
                 Tiếp tục làm bài
               </button>
@@ -1400,6 +1522,47 @@ export default function QuizClient({
           </div>
         </ExamDialog>
       )}
+    </>
+  );
+
+  if (paper) {
+    return (
+      <>
+        {examDialogs}
+        <LamGiay
+          dieuKhien={paperRef}
+          tieuDe={title}
+          phut={timing.duration}
+          cau={questions}
+          maDe={version.code}
+          batTuTo={paper === "self"}
+          tuChon={paperMode === "choice"}
+          soBaoDanh={candidate?.number}
+          daTo={sheet}
+          onToSo={onSheet}
+          p1Ans={p1Ans}
+          p2Ans={p2Ans}
+          p3Ans={p3Ans}
+          onP1={onP1}
+          onP2={onP2}
+          onP3={onP3}
+          onLamCau={onPaperWork}
+          submissionId={submissionId}
+          getToken={getIdToken}
+          dongHo={endsAtMillis !== null && <CountdownTimer compact endsAtMillis={endsAtMillis} onExpire={onExpire} />}
+          nhan={isStudentMode && <span title="Bài làm được lưu và chỉ hiển thị cho giáo viên và admin." className="hidden shrink-0 rounded-md bg-violet-50 px-1.5 py-0.5 text-xs font-bold text-violet-700 ring-1 ring-violet-200 md:inline">Chế độ học sinh</span>}
+          dangNop={submitting}
+          onNop={() => void handleSubmit(false)}
+          onThoat={() => openExitConfirm("/")}
+          onDoiCach={paperMode === "choice" ? leavePaper : undefined}
+        />
+      </>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-3 pb-3 pt-1 sm:px-5 lg:py-4 short:px-[max(.75rem,env(safe-area-inset-left))]">
+      {examDialogs}
 
       <ConnectionNotice />
 
@@ -1409,9 +1572,7 @@ export default function QuizClient({
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
                 <h1 className="truncate font-display text-base font-bold leading-tight text-gray-900 sm:text-lg" title={title}>{title}</h1>
-                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 sm:text-[13px]">
-                  <span className="hidden items-center gap-1.5 font-semibold text-brand-600 sm:inline-flex"><span className="relative flex h-1.5 w-1.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-400 opacity-75" /><span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-indigo-500" /></span>Đang làm bài</span>
-                  <span aria-hidden="true" className="hidden text-gray-300 sm:inline">·</span>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600">
                   <span>Câu <span className="font-semibold text-gray-800">{currentIdx + 1}</span>/{totalQuestions}</span>
                   <span aria-hidden="true" className="text-gray-300">·</span>
                   {work.total > 0 && <span>Đã trả lời <span className="font-semibold text-brand-700">{work.answered}/{work.total}</span></span>}
@@ -1421,21 +1582,13 @@ export default function QuizClient({
                 </p>
               </div>
               <button type="button" onClick={() => openExitConfirm("/")} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-gray-600 transition hover:bg-gray-100"><DoorOpen size={17} aria-hidden="true" />Thoát</button>
-              <div className="relative hidden h-11 w-11 shrink-0 sm:block" aria-label={`Hoàn thành ${Math.round(progress)}%`}>
-                <svg viewBox="0 0 36 36" className="h-full w-full -rotate-90">
-                  <circle cx="18" cy="18" r="15.5" fill="none" stroke="#EEF2FF" strokeWidth="4" />
-                  <circle cx="18" cy="18" r="15.5" fill="none" stroke="url(#quiz-progress-g)" strokeWidth="4" strokeLinecap="round" strokeDasharray="97.4" strokeDashoffset={97.4 * (1 - progress / 100)} className="transition-[stroke-dashoffset] duration-700" />
-                  <defs><linearGradient id="quiz-progress-g" x1="0" x2="1"><stop offset="0" stopColor="#4F46E5" /><stop offset="1" stopColor="#A855F7" /></linearGradient></defs>
-                </svg>
-                <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-gray-800">{Math.round(progress)}%</span>
-              </div>
             </div>
             <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-gray-100">
-              <div className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 transition-all duration-700" style={{ width: `${((currentIdx + 1) / Math.max(1, totalQuestions)) * 100}%` }} />
+              <div className="h-full rounded-full bg-brand-600 transition-all duration-700" style={{ width: `${progress}%` }} />
             </div>
           </div>
 
-          <FitCard key={currentQ.id} className="quiz-question-shell quiz-option-enter min-h-0 flex-1 overflow-y-auto md:max-lg:tall:min-h-[24rem] md:max-lg:tall:flex-initial rounded-[1.75rem] border border-gray-200 bg-white p-4 shadow-[var(--shadow-soft)] sm:p-5 md:px-7 md:py-6">
+          <FitCard key={currentQ.id} className="quiz-question-shell quiz-option-enter min-h-0 flex-1 overflow-y-auto md:max-lg:tall:min-h-[24rem] md:max-lg:tall:flex-initial rounded-2xl border border-gray-200 bg-white p-4 shadow-[var(--shadow-soft)] sm:p-5 md:px-7 md:py-6">
             <QuestionCard
               key={currentQ.id}
               question={currentQ}
@@ -1469,11 +1622,11 @@ export default function QuizClient({
             <button type="button" onClick={() => setPaletteOpen(true)} aria-haspopup="dialog" className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-gray-300 px-3 text-sm font-semibold tabular-nums text-gray-900 hover:bg-gray-50 tall:lg:hidden">Câu {currentIdx + 1}/{totalQuestions}<ChevronUp size={16} aria-hidden="true" /></button>
 
             {currentIdx < questions.length - 1 ? (
-              <button onClick={() => onNavigate(Math.min(questions.length - 1, currentIdx + 1))} className="edu-btn inline-flex min-h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold text-white">
+              <button onClick={() => onNavigate(Math.min(questions.length - 1, currentIdx + 1))} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-5 transition-colors hover:bg-brand-700 text-sm font-semibold text-white">
                 Câu tiếp <ArrowRight size={18} aria-hidden="true" />
               </button>
             ) : (
-              <button onClick={() => handleSubmit(false)} disabled={submitting} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 text-sm font-semibold text-white shadow-lg shadow-emerald-500/30 transition hover:-translate-y-0.5 disabled:opacity-60">
+              <button onClick={() => handleSubmit(false)} disabled={submitting} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-60">
                 {submitting ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Send size={17} aria-hidden="true" />}
                 Nộp bài
               </button>
@@ -1489,21 +1642,21 @@ export default function QuizClient({
             {version.code && <span className="mr-1.5 hidden font-bold text-brand-700 sm:inline">Mã {version.code}</span>}
             {work.total > 0 ? <><span className="hidden min-[380px]:inline">Đã làm </span><b className="tabular-nums">{work.answered}/{work.total}</b></> : <><span className="hidden min-[380px]:inline">Đã gửi </span><b className="tabular-nums">{essayFileCount} trang</b></>}
           </p>
-          <button type="button" onClick={() => handleSubmit(false)} disabled={submitting} className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-emerald-700 bg-white px-3.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-60 tall:lg:hidden">Nộp bài</button>
-          <div className="hidden min-w-0 flex-1 rounded-3xl border border-gray-200 bg-white p-4 shadow-[var(--shadow-soft)] tall:lg:block">
+          <button type="button" onClick={() => handleSubmit(false)} disabled={submitting} className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-brand-600 bg-white px-3.5 text-sm font-semibold text-brand-700 hover:bg-brand-50 disabled:opacity-60 tall:lg:hidden">Nộp bài</button>
+          <div className="hidden min-w-0 flex-1 rounded-2xl border border-gray-200 bg-white p-4 shadow-[var(--shadow-soft)] tall:lg:block">
             <div className="mb-3 hidden items-center justify-between lg:flex">
               <p className="text-sm font-bold text-gray-900">Danh sách câu</p>
               <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">{work.total > 0 ? `${work.answered}/${work.total}` : `${essayFileCount} trang`}</span>
             </div>
             <QuestionPalette questions={questions} currentIdx={currentIdx} p1Ans={p1Ans} p2Ans={p2Ans} p3Ans={p3Ans} essayPages={essayFileCount} flagged={flagged} onNavigate={onNavigate} />
-            <div className="mt-4 hidden flex-wrap gap-x-3 gap-y-2 border-t border-gray-100 pt-3 text-xs text-gray-500 lg:flex">
-              <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded bg-gradient-to-br from-indigo-500 to-violet-500" />Đang xem</span>
+            <div className="mt-4 hidden flex-wrap gap-x-3 gap-y-2 border-t border-gray-100 pt-3 text-xs text-gray-600 lg:flex">
+              <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded bg-brand-600" />Đang xem</span>
               <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded bg-brand-100 ring-1 ring-brand-200" />Đã làm</span>
               <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded bg-amber-50 ring-1 ring-amber-300" />Làm dở</span>
               <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded bg-white ring-1 ring-gray-200" />Chưa làm</span>
               <span className="flex items-center gap-1.5"><Flag size={12} className="fill-orange-500 text-orange-600" aria-hidden="true" />Xem lại</span>
             </div>
-            {currentIdx < questions.length - 1 && <button type="button" onClick={() => handleSubmit(false)} disabled={submitting} className="mt-4 hidden min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-white text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 disabled:opacity-60 lg:inline-flex"><Send size={16} aria-hidden="true" />Nộp bài</button>}
+            {currentIdx < questions.length - 1 && <button type="button" onClick={() => handleSubmit(false)} disabled={submitting} className="mt-4 hidden min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-brand-600 bg-white text-sm font-semibold text-brand-700 transition-colors hover:bg-brand-50 disabled:opacity-60 lg:inline-flex"><Send size={16} aria-hidden="true" />Nộp bài</button>}
           </div>
         </aside>
       </div>
@@ -1517,7 +1670,7 @@ export default function QuizClient({
             <span className="flex items-center gap-1.5"><i className="h-3.5 w-3.5 rounded bg-white ring-1 ring-gray-300" />Chưa làm</span>
             <span className="flex items-center gap-1.5"><Flag size={13} className="fill-orange-500 text-orange-600" aria-hidden="true" />Xem lại sau</span>
           </div>
-          {nextBlank !== null && <button type="button" onClick={() => { setPaletteOpen(false); onNavigate(nextBlank - 1); }} className="edu-btn min-h-12 w-full rounded-xl text-sm font-semibold text-white">Tới câu chưa xong: câu {nextBlank}</button>}
+          {nextBlank !== null && <button type="button" onClick={() => { setPaletteOpen(false); onNavigate(nextBlank - 1); }} className="bg-brand-600 transition-colors hover:bg-brand-700 min-h-12 w-full rounded-xl text-sm font-semibold text-white">Tới câu chưa xong: câu {nextBlank}</button>}
         </div>
       </Sheet>
     </div>
@@ -1526,9 +1679,14 @@ export default function QuizClient({
 
 // ── IntroScreen ───────────────────────────────────────────────────────────────
 
-const INTRO_PART_COLOR: Record<ExamPart, string> = { p1: "text-indigo-700", p2: "text-orange-700", p3: "text-teal-700", p4: "text-purple-700" };
-/** Bốn phần: điện thoại xếp 2×2, màn rộng một hàng. */
-const INTRO_PART_COLUMNS = ["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-2 sm:grid-cols-4"];
+const INTRO_CARD = "min-w-0 rounded-2xl border border-gray-200 bg-white p-5 shadow-[0_1px_2px_rgb(16_24_40/.05)] sm:p-6";
+const INTRO_PART_TONE: Record<ExamPart, string> = { p1: "bg-indigo-50 text-indigo-800", p2: "bg-pink-50 text-pink-800", p3: "bg-teal-50 text-teal-800", p4: "bg-purple-50 text-purple-800" };
+
+const PAPER_CHOICES: Array<{ value: PaperStyle | null; icon: typeof ListChecks; label: string; detail: string }> = [
+  { value: null, icon: ListChecks, label: "Làm từng câu", detail: "Mỗi lần hiện một câu, bấm để chọn đáp án." },
+  { value: "copy", icon: PenLine, label: "Như thi giấy, tự chép sang phiếu", detail: "Cuộn cả đề, khoanh và nháp lên đề. Khoanh câu nào, phiếu tự tô câu đó." },
+  { value: "self", icon: ClipboardCheck, label: "Như thi giấy, tự tô phiếu", detail: "Khoanh và nháp lên đề, rồi em tự tô từng câu vào phiếu như thi thật. Chỉ phiếu được chấm." },
+];
 
 function IntroScreen({
   title,
@@ -1539,6 +1697,9 @@ function IntroScreen({
   retryLimitReached,
   isPreviewMode,
   previous,
+  paperMode,
+  candidate,
+  studentName,
   onStart,
 }: {
   title: string;
@@ -1549,8 +1710,14 @@ function IntroScreen({
   retryLimitReached: boolean;
   isPreviewMode: boolean;
   previous: StudentSubmissionState["previous"];
-  onStart: () => void;
+  paperMode: PaperMode;
+  candidate: Candidate | null;
+  studentName: string;
+  onStart: (wanted: PaperStyle | null) => void;
 }) {
+  const [wanted, setWanted] = useState<PaperStyle | null>(null);
+  const fixedStyle = paperMode === "choice" ? null : resolvePaperStyle(paperMode, true, null);
+  const style = paperMode === "choice" ? wanted : fixedStyle;
   const now = new Date();
   const notYetOpen    = !!(timing.startTime && now < new Date(timing.startTime));
   const alreadyClosed = !!(timing.endTime   && now > new Date(timing.endTime));
@@ -1560,126 +1727,136 @@ function IntroScreen({
   const hasEssay = parts.some((part) => part.key === "p4");
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-10 sm:py-14">
-      {/* Preview mode notice — shown above the card */}
+    <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:py-10">
       {isPreviewMode && (
-        <div className="mb-4 flex items-center gap-3 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
+        <div className="mb-4 flex items-center gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
           <GraduationCap size={18} className="shrink-0" aria-hidden="true" />
           <span>
-            <strong className="font-bold">Chế độ học sinh</strong> — Bài làm được lưu và
+            <strong className="font-bold">Chế độ học sinh.</strong> Bài làm được lưu và
             chỉ hiển thị cho giáo viên và admin (không tính vào thống kê học sinh).
           </span>
         </div>
       )}
 
-      <div className="result-pop overflow-hidden rounded-[2rem] border border-gray-200 bg-white shadow-[var(--shadow-lift)]">
-        <div className="relative overflow-hidden px-6 py-8 text-white sm:px-9 sm:py-10">
-          <MathCover seed={title} place="right" />
-          <div className="relative">
-            <h1 className="max-w-xl font-display text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">{title}</h1>
-            <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-white/80">
-              <span className="inline-flex items-center gap-1.5"><Info size={15} aria-hidden="true" />{questions.length} câu hỏi</span>
-              <span className="inline-flex items-center gap-1.5"><Clock3 size={15} aria-hidden="true" />{timing.duration} phút</span>
-            </p>
-          </div>
+      <div className="relative overflow-hidden rounded-2xl px-6 py-8 text-white sm:px-9 sm:py-10">
+        <MathCover seed={title} place="right" />
+        <div className="relative">
+          <h1 className="max-w-2xl font-display text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">{title}</h1>
+          <p className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-base text-white">
+            <span className="inline-flex items-center gap-1.5"><ListChecks size={17} aria-hidden="true" />{questions.length} câu hỏi</span>
+            <span className="inline-flex items-center gap-1.5"><Clock3 size={17} aria-hidden="true" />{timing.duration} phút</span>
+          </p>
         </div>
+      </div>
 
-        <div className="space-y-5 px-5 py-6 sm:px-8 sm:py-8">
-          <div className={`grid gap-3 text-center ${INTRO_PART_COLUMNS[parts.length]}`}>
-            {parts.map(({ key, label, count }) => (
-              <div key={key} className="rounded-2xl border border-gray-200 bg-gray-50/60 p-3 sm:p-4">
-                <p className={`font-display text-3xl font-extrabold ${INTRO_PART_COLOR[key]}`}>{count}</p>
-                <p className="mt-0.5 text-xs font-medium text-gray-500">{label}</p>
-              </div>
-            ))}
-          </div>
-
-          {previous && (
-            <a href={`/student/review/${previous.id}`} className="flex min-h-14 items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-indigo-950 transition hover:bg-indigo-100">
-              <History size={20} className="shrink-0 text-indigo-700" aria-hidden="true" />
-              <span className="min-w-0 flex-1 text-sm">{previous.total === null ? "Bài em đã nộp đang chờ chấm" : <>Lần gần nhất em được <b>{previous.total.toLocaleString("vi-VN", { maximumFractionDigits: 2 })} điểm</b></>}</span>
-              <span className="shrink-0 text-sm font-semibold text-indigo-700">Xem lại</span>
-            </a>
-          )}
-
-          {(timing.startTime || timing.endTime) && (
-            <div className="space-y-2 rounded-2xl border border-gray-200 px-5 py-4 text-sm">
-              {timing.startTime && (
-                <div className="flex justify-between gap-3">
-                  <span className="text-gray-500">Mở đề từ</span>
-                  <span className="font-semibold text-gray-800">{formatDateTime(timing.startTime)}</span>
-                </div>
-              )}
-              {timing.endTime && (
-                <div className="flex justify-between gap-3">
-                  <span className="text-gray-500">Đóng đề lúc</span>
-                  <span className="font-semibold text-gray-800">{formatDateTime(timing.endTime)}</span>
-                </div>
-              )}
-            </div>
-          )}
-
+      <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="grid gap-5">
           {notYetOpen && (
-            <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800">
+            <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
               <CalendarClock size={22} className="shrink-0" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-bold">Đề thi chưa mở</p>
-                <p className="mt-0.5 text-xs opacity-80">Mở lúc {formatDateTime(timing.startTime)}</p>
-              </div>
+              <p className="text-sm"><b className="block">Đề thi chưa mở</b>Mở lúc {formatDateTime(timing.startTime)}</p>
             </div>
           )}
           {alreadyClosed && (
             <div className="flex items-center gap-3 rounded-2xl border border-danger-200 bg-danger-50 p-4 text-danger-800">
               <Lock size={22} className="shrink-0" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-bold">Đề thi đã đóng</p>
-                <p className="mt-0.5 text-xs opacity-80">Đã đóng lúc {formatDateTime(timing.endTime)}</p>
-              </div>
+              <p className="text-sm"><b className="block">Đề thi đã đóng</b>Đã đóng lúc {formatDateTime(timing.endTime)}</p>
             </div>
           )}
           {retryLimitReached && (
             <div className="flex items-center gap-3 rounded-2xl border border-danger-200 bg-danger-50 p-4 text-danger-800">
               <Ban size={22} className="shrink-0" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-bold">Hết lượt làm bài</p>
-                <p className="mt-0.5 text-xs opacity-80">
-                  Em đã hết số lượt làm bài cho phép (Đã làm {submissionCount}/{maxRetries} lần).
-                </p>
-              </div>
+              <p className="text-sm"><b className="block">Hết lượt làm bài</b>Em đã làm {submissionCount}/{maxRetries} lần.</p>
             </div>
           )}
 
-          <ul className="space-y-2.5 text-sm text-gray-600">
-            {[
-              "Đồng hồ bắt đầu đếm ngay khi em nhấn Bắt đầu.",
-              "Khi hết giờ bài sẽ tự động được nộp.",
-              "Không thể quay lại làm bài sau khi nộp.",
-              ...(hasEssay ? [`Phần tự luận làm ra giấy rồi chụp ảnh nộp; sau khi nộp bài có thêm ${ESSAY_UPLOAD_GRACE_MINUTES} phút để gửi ảnh.`] : []),
-              ...(maxRetries > 0 ? [`Số lượt làm bài: ${submissionCount ?? "…"}/${maxRetries}.`] : []),
-            ].map((rule) => (
-              <li key={rule} className="flex items-start gap-2.5">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600"><Check size={12} strokeWidth={3} aria-hidden="true" /></span>
-                {rule}
-              </li>
-            ))}
-          </ul>
+          {previous && (
+            <a href={`/student/review/${previous.id}`} className="flex min-h-14 items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-5 py-3 text-brand-950 transition-colors hover:bg-brand-100">
+              <History size={20} className="shrink-0 text-brand-700" aria-hidden="true" />
+              <span className="min-w-0 flex-1 text-sm">{previous.total === null ? "Bài em đã nộp đang chờ chấm" : <>Lần gần nhất em được <b>{previous.total.toLocaleString("vi-VN", { maximumFractionDigits: 2 })} điểm</b></>}</span>
+              <span className="shrink-0 text-sm font-semibold text-brand-700">Xem lại</span>
+            </a>
+          )}
 
+          {canStart && (paperMode === "choice" || fixedStyle) && (
+            <section className={INTRO_CARD}>
+              <h2 id="intro-way" className="font-display text-lg font-bold text-gray-900">Cách làm bài</h2>
+              {paperMode === "choice" ? (
+                <div role="radiogroup" aria-labelledby="intro-way" className="mt-3 grid gap-2.5">
+                  {PAPER_CHOICES.map(({ value, icon: Icon, label, detail }) => (
+                    <button key={label} type="button" role="radio" aria-checked={wanted === value} onClick={() => setWanted(value)}
+                      className={`flex items-start gap-3 rounded-xl border-2 px-4 py-3 text-left transition-colors ${wanted === value ? "border-brand-600 bg-brand-50" : "border-gray-200 bg-white hover:border-gray-300"}`}>
+                      <Icon size={20} className={`mt-0.5 shrink-0 ${wanted === value ? "text-brand-700" : "text-gray-600"}`} aria-hidden="true" />
+                      <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">{label}</span><span className="mt-0.5 block text-sm leading-6 text-gray-600">{detail}</span></span>
+                      <span aria-hidden="true" className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 ${wanted === value ? "border-brand-600 bg-brand-600 text-white" : "border-gray-300"}`}>{wanted === value && <Check size={12} strokeWidth={4} />}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-2 flex items-start gap-3 text-sm leading-6 text-gray-700">
+                  <ClipboardCheck size={20} className="mt-0.5 shrink-0 text-brand-700" aria-hidden="true" />
+                  <span><b className="block text-base text-gray-900">Đề này làm như thi giấy</b>{PAPER_CHOICES.find((item) => item.value === fixedStyle)?.detail}</span>
+                </p>
+              )}
+              {style && (
+                <p className="mt-3 flex items-start gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
+                  <Shuffle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>Đề được trộn và em nhận một mã đề khi bắt đầu. Em phải tự tô {candidate ? "số báo danh và mã đề" : "mã đề"} vào phiếu, tô đúng mới nộp được bài.</span>
+                </p>
+              )}
+            </section>
+          )}
+
+          <section className={INTRO_CARD}>
+            <h2 className="font-display text-lg font-bold text-gray-900">Cấu trúc đề</h2>
+            <ul className="mt-2 divide-y divide-gray-200">
+              {parts.map(({ key, label, count }, index) => (
+                <li key={key} className="flex items-center gap-3 py-3">
+                  <span className={`grid h-9 w-12 shrink-0 place-items-center rounded-lg text-sm font-bold ${INTRO_PART_TONE[key]}`}>{["I", "II", "III", "IV"][index]}</span>
+                  <span className="min-w-0 flex-1 text-base text-gray-800">{label}</span>
+                  <span className="font-semibold tabular-nums text-gray-900">{count} câu</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        <aside className={`${INTRO_CARD} lg:sticky lg:top-24`}>
+          <p className="text-sm text-gray-600">Thí sinh</p>
+          <p className="truncate font-display text-lg font-bold text-gray-900">{studentName}</p>
+          {candidate && (
+            <div className="mt-3 rounded-xl bg-gray-100 px-4 py-3">
+              <p className="text-sm text-gray-700">Số báo danh</p>
+              <p className="font-mono text-2xl font-bold tracking-[.18em] text-gray-900">{candidate.number}</p>
+              <p className="truncate text-sm text-gray-700">{candidate.className}</p>
+            </div>
+          )}
+          <dl className="mt-4 grid gap-2 text-sm">
+            {[
+              ["Thời gian", `${timing.duration} phút`],
+              ...(maxRetries > 0 ? [["Lượt đã làm", `${submissionCount ?? "…"}/${maxRetries}`]] : []),
+              ...(timing.startTime ? [["Mở đề từ", formatDateTime(timing.startTime)]] : []),
+              ...(timing.endTime ? [["Đóng đề lúc", formatDateTime(timing.endTime)]] : []),
+            ].map(([name, value]) => <div key={name} className="flex justify-between gap-3"><dt className="text-gray-600">{name}</dt><dd className="text-right font-semibold text-gray-900">{value}</dd></div>)}
+          </dl>
           <button
-            onClick={onStart}
+            onClick={() => onStart(style)}
             disabled={!canStart}
-            className={`flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl text-lg font-semibold transition-all ${
-              canStart ? "edu-btn text-white" : "cursor-not-allowed bg-gray-100 text-gray-400"
-            }`}
+            className="mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 text-base font-bold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-600"
           >
             {retryLimitReached
-              ? `Đã làm ${submissionCount}/${maxRetries} lần (hết lượt)`
+              ? "Đã hết lượt làm bài"
               : notYetOpen
               ? "Chưa đến giờ mở đề"
               : alreadyClosed
               ? "Đề thi đã đóng"
               : <>Bắt đầu làm bài <ArrowRight size={20} aria-hidden="true" /></>}
           </button>
-        </div>
+          <p className="mt-3 text-sm leading-6 text-gray-600">
+            Đồng hồ chạy ngay khi em bấm. Hết giờ bài tự nộp; nộp rồi thì không sửa được.
+            {hasEssay && ` Phần tự luận làm ra giấy rồi chụp ảnh; nộp bài xong em có thêm ${ESSAY_UPLOAD_GRACE_MINUTES} phút để gửi ảnh.`}
+          </p>
+        </aside>
       </div>
     </div>
   );
@@ -1840,7 +2017,7 @@ export const QuestionCard = memo(
         <div className="short:grid short:grid-cols-[minmax(0,55fr)_minmax(0,45fr)] short:items-start short:gap-4">
         <div className="min-w-0 short:sticky short:top-0">
         <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 font-sans">
-          <span className="rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-3 py-1 text-xs font-bold text-white shadow-sm shadow-indigo-500/30">
+          <span className="rounded-lg bg-brand-600 px-3 py-1 text-sm font-bold text-white">
             Câu {questionNumber}
           </span>
           <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${typeBadge.cls}`} title={part ? `Phần ${part.roman}: ${part.label}` : undefined}>
@@ -1910,17 +2087,17 @@ export const QuestionCard = memo(
                   onClick={() => onP1(id, i)}
                   className={`group/opt relative flex w-full items-center gap-3 rounded-2xl border-2 px-3 py-2.5 text-left transition-all duration-200 active:scale-[.99] sm:px-4 ${
                     selected
-                      ? "border-indigo-500 bg-gradient-to-r from-indigo-50 to-violet-50 shadow-md shadow-indigo-500/10"
-                      : "border-gray-200 bg-white hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md hover:shadow-indigo-500/5"
+                      ? "border-brand-600 bg-brand-50"
+                      : "border-gray-200 bg-white hover:border-brand-300 hover:bg-gray-50"
                   }`}
                 >
-                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-sans text-sm font-bold transition-all duration-200 ${selected ? "scale-105 bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-md shadow-indigo-500/30" : "bg-gray-100 text-gray-500 group-hover/opt:bg-indigo-50 group-hover/opt:text-indigo-600"}`}>
+                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-sans text-sm font-bold transition-all duration-200 ${selected ? "bg-brand-600 text-white" : "bg-gray-100 text-gray-700 group-hover/opt:bg-brand-50 group-hover/opt:text-brand-700"}`}>
                     {String.fromCharCode(65 + i)}
                   </span>
                   <span data-option-text className={`-my-1.5 min-w-0 flex-1 overflow-x-auto overflow-y-hidden py-1.5 leading-relaxed [overflow-wrap:anywhere] ${selected ? "font-medium text-indigo-950" : "text-gray-700"}`}>
                     <span className="inline-block max-w-full align-top">{renderedOptions[i]}</span>
                   </span>
-                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-all duration-200 ${selected ? "scale-100 bg-indigo-500 text-white opacity-100" : "scale-50 opacity-0"}`} aria-hidden="true"><Check size={14} strokeWidth={3} /></span>
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-all duration-200 ${selected ? "scale-100 bg-brand-600 text-white opacity-100" : "scale-50 opacity-0"}`} aria-hidden="true"><Check size={14} strokeWidth={3} /></span>
                 </button>
               );
             })}
@@ -1945,13 +2122,13 @@ export const QuestionCard = memo(
                       role="radio"
                       aria-checked={isDung}
                       onClick={() => onP2(id, i, true)}
-                      className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-lg text-sm font-semibold transition-all duration-200 ${isDung ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/30" : "text-gray-500 hover:bg-white hover:text-emerald-700"}`}
-                    >{isDung && <Check size={14} strokeWidth={3} aria-hidden="true" />}Đúng</button>
+                      className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-lg text-sm font-semibold transition-all duration-200 ${isDung ? "bg-emerald-700 text-white" : "text-gray-600 hover:bg-white hover:text-emerald-700"}`}
+                    >{isDung && <Check size={14} strokeWidth={3} aria-hidden="true" className="max-sm:hidden" />}Đúng</button>
                     <button
                       role="radio"
                       aria-checked={isSai}
                       onClick={() => onP2(id, i, false)}
-                      className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-lg text-sm font-semibold transition-all duration-200 ${isSai ? "bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-md shadow-rose-500/30" : "text-gray-500 hover:bg-white hover:text-rose-700"}`}
+                      className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-lg text-sm font-semibold transition-all duration-200 ${isSai ? "bg-rose-700 text-white" : "text-gray-600 hover:bg-white hover:text-rose-700"}`}
                     >Sai</button>
                   </div>
                 </div>
@@ -2024,27 +2201,30 @@ const QuestionPalette = memo(
               ? false
               : (p3Ans[q.id] ?? "").trim() !== "";
           const partial = q.type === "true_false" && trueFalseState(p2Ans[q.id]) === "partial";
+          const part = q.type !== questions[i - 1]?.type ? SECTION_META[q.type] : undefined;
           return (
+            <Fragment key={q.id}>
+            {part && <p className="col-span-full -mb-1 mt-1 text-sm text-gray-600 first:mt-0">Phần {part.roman}</p>}
             <button
-              key={q.id}
               onClick={() => onNavigate(i)}
               title={q.type === "essay" ? `Câu ${i + 1} · tự luận, ${essayPages > 0 ? `đã nộp chung ${essayPages} trang` : "chưa có ảnh"}` : `Câu ${i + 1}${partial ? " · chưa chọn đủ 4 ý" : ""}${flagged.has(q.id) ? " · đánh dấu xem lại" : ""}`}
               aria-current={i === currentIdx ? "step" : undefined}
               className={`relative w-full rounded-xl text-sm font-semibold transition-all duration-200 ${grid ? "h-12" : "h-10"} ${
                 i === currentIdx
-                  ? "scale-105 bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-md shadow-indigo-500/30"
+                  ? "bg-brand-600 text-white"
                   : q.type === "essay" && essayPages > 0
                   ? "bg-violet-50 text-violet-700 ring-1 ring-violet-300"
                   : answered
                   ? "bg-brand-100 text-brand-700 ring-1 ring-brand-200 hover:bg-brand-200"
                   : partial
                   ? "bg-amber-50 text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100"
-                  : "bg-white text-gray-500 ring-1 ring-gray-200 hover:-translate-y-0.5 hover:text-brand-600 hover:ring-brand-200"
+                  : "bg-white text-gray-600 ring-1 ring-gray-300 hover:text-brand-700 hover:ring-brand-300"
               }`}
             >
               {i + 1}
               {flagged.has(q.id) && <Flag size={12} aria-hidden="true" className="absolute right-0.5 top-0.5 fill-orange-500 text-orange-600" />}
             </button>
+            </Fragment>
           );
         })}
       </div>
@@ -2166,7 +2346,7 @@ function ShortAnswerInput({ value, onChange }: { value: string; onChange: (v: st
   const isNegative = cells[0] === "-";
 
   return (
-    <div className="mt-3 rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50/60 to-teal-50/30 p-4 font-sans sm:p-5">
+    <div className="mt-3 rounded-2xl border border-gray-200 bg-gray-50 p-4 font-sans sm:p-5">
       <p className="mb-3 text-sm font-semibold text-gray-800">Nhập đáp án của em</p>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">

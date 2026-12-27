@@ -2,7 +2,9 @@ import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { notifyUsers } from "@/lib/notifications";
+import { updateClassNumbering, type NumberingChange } from "@/lib/classNumbering";
 import { verifyAuth } from "@/lib/verifyAuth";
+import { isClassNumberCode, isRoll, type ClassNumbering } from "@/utils/studentNumber";
 
 async function authorizeTeacher(request: NextRequest, classId: string) {
   const authUser = await verifyAuth(request);
@@ -14,6 +16,17 @@ async function authorizeTeacher(request: NextRequest, classId: string) {
     return { error: NextResponse.json({ error: "FORBIDDEN" }, { status: 403 }) };
   }
   return { authUser, classRef, classSnapshot };
+}
+
+/** Đánh số cho em vừa vào lớp. Lỗi ở đây không làm hỏng việc thêm em: số được cấp ở lần mở lớp sau. */
+async function numberClass(classId: string): Promise<ClassNumbering | null> {
+  try {
+    const result = await updateClassNumbering(classId);
+    return result && typeof result === "object" ? result : null;
+  } catch (error) {
+    console.error("Number class failed:", error);
+    return null;
+  }
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ classId: string }> }) {
@@ -32,7 +45,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         requestedAt: data.requestedAt?.toDate?.()?.toISOString?.() ?? null,
       };
     });
-    return NextResponse.json({ members });
+    return NextResponse.json({ members, numbering: await numberClass(classId) });
   } catch (error) {
     console.error("GET /api/classes/[classId]/members failed:", error);
     return NextResponse.json({ error: "LOAD_FAILED" }, { status: 500 });
@@ -106,6 +119,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     return NextResponse.json({
       success: true,
+      numbering: await numberClass(classId),
       student: {
         uid: studentDoc.id,
         fullName: String(studentData.fullName ?? "Học sinh"),
@@ -173,9 +187,34 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         classId: auth.classSnapshot!.id,
       }).catch((error) => console.error("Notify join approved failed:", error));
     }
-    return NextResponse.json({ success: true, status: action === "approve" ? "active" : "rejected" });
+    return NextResponse.json({ success: true, status: action === "approve" ? "active" : "rejected", ...(action === "approve" ? { numbering: await numberClass(classId) } : {}) });
   } catch (error) {
     console.error("PATCH /api/classes/[classId]/members failed:", error);
+    return NextResponse.json({ error: "UPDATE_FAILED" }, { status: 500 });
+  }
+}
+
+function readChange(body: Record<string, unknown> | null): NumberingChange | null {
+  if (body?.type === "sort") return { type: "sort" };
+  if (body?.type === "code" && isClassNumberCode(body.code)) return { type: "code", code: body.code };
+  if (body?.type === "roll" && typeof body.studentId === "string" && body.studentId && isRoll(body.roll)) return { type: "roll", studentId: body.studentId, roll: body.roll };
+  return null;
+}
+
+/** Giáo viên sửa cách đánh số báo danh: mã lớp, số thứ tự một em, hoặc xếp lại cả lớp A–Z. */
+export async function PUT(request: NextRequest, { params }: { params: Promise<{ classId: string }> }) {
+  try {
+    const { classId } = await params;
+    const auth = await authorizeTeacher(request, classId);
+    if (auth.error) return auth.error;
+    const change = readChange((await request.json().catch(() => null)) as Record<string, unknown> | null);
+    if (!change) return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+    const numbering = await updateClassNumbering(classId, change);
+    if (!numbering) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    if (typeof numbering === "string") return NextResponse.json({ error: numbering }, { status: 409 });
+    return NextResponse.json({ numbering });
+  } catch (error) {
+    console.error("PUT /api/classes/[classId]/members failed:", error);
     return NextResponse.json({ error: "UPDATE_FAILED" }, { status: 500 });
   }
 }

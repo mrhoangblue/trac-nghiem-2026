@@ -57,7 +57,7 @@ interface CourseView {
 }
 
 interface ContentResponse {
-  class: { id: string; name: string; description: string; teacherName: string };
+  class: { id: string; name: string; description: string; teacherName: string; /** Số báo danh của em đang xem. */ studentNumber?: string | null };
   viewerRole: "teacher" | "student";
   courses: CourseView[];
   exams: ClassExamSummary[];
@@ -1231,6 +1231,7 @@ export default function ClassLearningContent({
       {showClassHeader && (
         <ClassHero seed={classId} name={data.class.name} subtitle={`Giáo viên: ${data.class.teacherName || "—"}`} description={data.class.description} back={back}>
           {!isStudentViewer && <><HeroChip>{data.courses.length} khóa học</HeroChip><HeroChip>{data.exams.length} bài thi</HeroChip></>}
+          {data.class.studentNumber && <HeroChip>Số báo danh <strong className="font-mono text-sm tracking-widest">{data.class.studentNumber}</strong></HeroChip>}
         </ClassHero>
       )}
 

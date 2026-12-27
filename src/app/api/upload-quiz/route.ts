@@ -1,3 +1,4 @@
+import { normalizePaperMode } from "@/utils/paperMode";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeTargetType, sanitizeTargetClassIds, type ExamTargetType } from "@/utils/examAudience";
 import { verifyAuth } from "@/lib/verifyAuth";
@@ -51,6 +52,7 @@ interface UploadQuizRequest {
   maxRetries?: number;
   versioning?: unknown;
   warnEarlySubmit?: unknown;
+  paperMode?: unknown;
   aiAutoGrade?: unknown;
   isShared?: boolean;
   gradeLevel?: string;
@@ -321,6 +323,7 @@ export async function POST(request: NextRequest) {
       maxRetries: Number(body.maxRetries ?? 1),
       versioning: normalizeVersioning(body.versioning),
       warnEarlySubmit: body.warnEarlySubmit === true,
+      paperMode: normalizePaperMode(body.paperMode),
       aiAutoGrade: body.aiAutoGrade === true && hasEssayPart(structure),
       isShared: Boolean(body.isShared),
       gradeLevel: body.gradeLevel ?? "",

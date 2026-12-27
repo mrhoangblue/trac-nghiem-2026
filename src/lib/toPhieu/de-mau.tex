@@ -1,0 +1,555 @@
+% ==============================================================================
+% ĐỀ RÈN LUYỆN CUỐI HK1 (ONLINE 10) — TOÁN 12 — giữ ý tưởng của thầy ở đề 16-A (mã 2611)
+% BÁM MA TRẬN SỞ GDĐT TP.HCM (Phụ lục 7): 12 TN + 4 ĐS + 6 TLN
+%   Phần I: C1–C10 NB, C11–C12 TH · Phần II: ĐS1, ĐS4 a,b NB; c,d TH · ĐS2, ĐS3 a,b NB; c TH; d VD
+%   Phần III: TLN1 TH · TLN2 VD · TLN3 VDC · TLN4 TH · TLN5 VDC · TLN6 TH
+% Giữ ý tưởng (cách hỏi và cách trình bày đáp án khác 16-A, 17-A):
+%   C3 (2M - m đọc từ đồ thị), C4 (tiệm cận phân thức bậc nhất), C5 (đồ thị phân thức bậc nhất),
+%   C6 (tích vô hướng, góc 135°), C7 (tọa độ 3u - 2v), C10 (độ lệch chuẩn bằng công thức rút gọn),
+%   ĐS1 (bậc ba + tương giao có tham số m), ĐS2 (phân thức bậc nhất: chi phí trung bình),
+%   ĐS3 d (MA^2 + MB^2 nhỏ nhất bằng tâm tỉ cự), ĐS4 d (so sánh độ phân tán bằng độ lệch chuẩn, hai nhóm),
+%   TLN1 (bậc bốn có hai điểm cực đại), TLN5 (M trong tam giác chia diện tích theo tỉ lệ).
+% Các câu còn lại: dạng mới, đúng ô ma trận Sở (nguồn: dạng quen thuộc trong SGK, đề HK1 các sở).
+% Đáp án: I = B A D C A C B D B A D C · II = ĐSĐS ĐSĐĐ ĐSĐĐ SSĐĐ
+%         III = 10; 18000; 6,9; 6; 6; 16,25
+% Soạn 21/12/2026.
+% ==============================================================================
+
+% ==============================================================================
+% PHẦN I. CÂU TRẮC NGHIỆM NHIỀU PHƯƠNG ÁN LỰA CHỌN (12 câu)
+% ==============================================================================
+
+% --- Câu 1 | Sở 1.1 · NB · khoảng nghịch biến đọc từ bảng xét dấu đạo hàm ---
+\begin{ex}
+Hàm số $y=f(x)$ có bảng xét dấu đạo hàm như sau:
+\begin{center}
+\begin{tikzpicture}[scale=0.85]
+\draw (0,0) rectangle (10.4,1.6);
+\draw (0,0.8) -- (10.4,0.8);
+\draw (1.2,0) -- (1.2,1.6);
+\node at (0.60,1.2) {$x$};
+\node at (0.60,0.4) {$f'(x)$};
+\node at (1.70,1.2) {$-\infty$};
+\node at (3.70,1.2) {$-2$};
+\node at (5.70,1.2) {$1$};
+\node at (7.70,1.2) {$3$};
+\node at (9.70,1.2) {$+\infty$};
+\node at (2.70,0.4) {$-$};
+\node at (3.70,0.4) {$0$};
+\node at (4.70,0.4) {$+$};
+\node at (5.70,0.4) {$0$};
+\node at (6.70,0.4) {$-$};
+\node at (7.70,0.4) {$0$};
+\node at (8.70,0.4) {$+$};
+\end{tikzpicture}
+\end{center}
+Trong các khoảng sau, hàm số nghịch biến trên khoảng nào?
+\choice
+{$(-2;1)$}
+{\True $(1;3)$}
+{$(3;+\infty)$}
+{$(-\infty;1)$}
+\loigiai{
+Hàm số nghịch biến trên khoảng mà $f'(x)<0$, tức trên $(-\infty;-2)$ và $(1;3)$. Chọn B.\\
+(Khoảng $(-\infty;1)$ chứa đoạn $(-2;1)$ mà trên đó $f'(x)>0$ nên không chọn.)
+}
+\end{ex}
+
+% --- Câu 2 | Sở 1.1 · NB · số điểm cực trị khi biết biểu thức đạo hàm (nghiệm bội chẵn) ---
+\begin{ex}
+Biết hàm số $y=f(x)$ có đạo hàm $f'(x)=x(x-1)^2(x+2)$ với mọi $x\in\mathbb{R}$. Hàm số $y=f(x)$ có bao nhiêu điểm cực trị?
+\choice
+{\True $2$}
+{$3$}
+{$1$}
+{$4$}
+\loigiai{
+$f'(x)=0\Leftrightarrow x\in\{-2;0;1\}$.\\
+Thừa số $(x-1)^2$ không đổi dấu khi qua $x=1$, nên $f'(x)$ chỉ đổi dấu khi qua $x=-2$ và $x=0$.\\
+Hàm số có $2$ điểm cực trị. Chọn A. (Phương án $3$ đếm nhầm cả nghiệm kép $x=1$.)
+}
+\end{ex}
+
+% --- Câu 3 | Sở 1.2 · NB · Ý TƯỞNG: đọc GTLN, GTNN trên đoạn từ đồ thị, tính 2M - m (hỏi dạng biểu thức max, min) ---
+\begin{ex}
+\immini{
+Hình bên là đồ thị của hàm số $y=f(x)$. Dựa vào đồ thị, hãy tính giá trị của biểu thức
+$P=2\max\limits_{[-2;1]}f(x)-\min\limits_{[-2;1]}f(x)$.
+\choice
+{$P=4$}
+{$P=12$}
+{$P=-4$}
+{\True $P=8$}
+}{
+\begin{tikzpicture}[scale=0.6,>=stealth]
+\draw[->] (-2.8,0) -- (2.6,0) node[below] {$x$};
+\draw[->] (0,-1.6) -- (0,5.4) node[left] {$y$};
+\draw[dashed,gray] (-1,0) -- (-1,4) -- (0,4);
+\node[above left] at (-2,0) {$-2$};
+\node[below] at (-1,0) {$-1$};
+\node[below] at (1,0) {$1$};
+\node[right] at (0,4) {$4$};
+\begin{scope}
+\clip (-2.7,-1.5) rectangle (2.5,5.2);
+\draw[blue,thick,samples=120,domain=-2.4:2.2] plot (\x,{(\x)^3-3*(\x)+2});
+\end{scope}
+\end{tikzpicture}
+}
+\loigiai{
+Chỉ xét phần đồ thị ứng với $x\in[-2;1]$: điểm cao nhất là $(-1;4)$, điểm thấp nhất là $(-2;0)$ và $(1;0)$.\\
+Do đó $\max\limits_{[-2;1]}f(x)=4$, $\min\limits_{[-2;1]}f(x)=0$, nên $P=2\cdot4-0=8$. Chọn D.\\
+(Phương án $P=4$ là $\max-\min$; phải chỉ xét đồ thị trên đoạn $[-2;1]$, phần bên phải $x=1$ không tính.)
+}
+\end{ex}
+
+% --- Câu 4 | Sở 1.3 · NB · Ý TƯỞNG: tiệm cận của phân thức bậc nhất (hỏi giao điểm hai tiệm cận, đáp án dạng điểm) ---
+\begin{ex}
+Gọi $I$ là giao điểm của hai đường tiệm cận của đồ thị hàm số $y=\dfrac{4x+3}{2-x}$. Điểm $I$ là
+\choice
+{$I(-2;4)$}
+{$I(2;4)$}
+{\True $I(2;-4)$}
+{$I(-4;2)$}
+\loigiai{
+Mẫu $2-x=0\Leftrightarrow x=2$ và tử tại $x=2$ bằng $11\ne0$: tiệm cận đứng $x=2$.\\
+$\lim\limits_{x\to\pm\infty}\dfrac{4x+3}{2-x}=\dfrac{4}{-1}=-4$: tiệm cận ngang $y=-4$.\\
+Giao điểm hai tiệm cận là $I(2;-4)$. Chọn C. (Phương án $I(2;4)$ quên dấu trừ của hệ số $-x$ ở mẫu.)
+}
+\end{ex}
+
+% --- Câu 5 | Sở 1.4 · NB · Ý TƯỞNG: đồ thị phân thức bậc nhất (tìm tham số a, b, c, đáp án dạng số) ---
+\begin{ex}
+\immini{
+Đường cong ở hình bên là đồ thị của hàm số $y=\dfrac{ax+b}{x+c}$ với $a$, $b$, $c$ là các số thực. Giá trị của $a-b+c$ bằng
+\choice
+{\True $8$}
+{$0$}
+{$4$}
+{$-4$}
+}{
+\begin{tikzpicture}[scale=0.4,>=stealth]
+\draw[->] (-8.6,0) -- (5.8,0) node[below] {$x$};
+\draw[->] (0,-4.8) -- (0,6.8) node[left] {$y$};
+\node[below right] at (0,0) {$O$};
+\draw[dashed,gray] (-2,-4.6) -- (-2,6.6);
+\draw[dashed,gray] (-8.5,2) -- (5.6,2);
+\node[below left] at (-2,0) {$-2$};
+\node[above right] at (0,2) {$2$};
+\node[left] at (0,-2) {$-2$};
+\node[below right] at (2,0) {$2$};
+\draw[blue,thick,samples=80,domain=-0.78:5.6] plot (\x,{(2*\x-4)/(\x+2)});
+\draw[blue,thick,samples=80,domain=-8.5:-3.74] plot (\x,{(2*\x-4)/(\x+2)});
+\end{tikzpicture}
+}
+\loigiai{
+Tiệm cận đứng $x=-c=-2$ nên $c=2$. Tiệm cận ngang $y=a=2$.\\
+Đồ thị đi qua $(0;-2)$: $\dfrac{b}{c}=-2$ nên $b=-4$. (Kiểm tra: $y=\dfrac{2x-4}{x+2}$ cắt trục hoành tại $(2;0)$, khớp hình.)\\
+$a-b+c=2+4+2=8$. Chọn A. (Phương án $0$ là $a+b+c$.)
+}
+\end{ex}
+
+% --- Câu 6 | Sở 2.1 · NB · Ý TƯỞNG: tích vô hướng khi góc giữa hai vectơ là 135° (đặt trong hình lập phương) ---
+\begin{ex}
+Cho hình lập phương $ABCD.A'B'C'D'$ có cạnh bằng $2$. Tích vô hướng $\overrightarrow{AB}\cdot\overrightarrow{CA}$ bằng
+\choice
+{$4$}
+{$-4\sqrt2$}
+{\True $-4$}
+{$2\sqrt2$}
+\loigiai{
+$ABCD$ là hình vuông nên $\left(\overrightarrow{AB},\overrightarrow{AC}\right)=45^\circ$. Vectơ $\overrightarrow{CA}$ ngược hướng với $\overrightarrow{AC}$ nên $\left(\overrightarrow{AB},\overrightarrow{CA}\right)=180^\circ-45^\circ=135^\circ$.\\
+$AB=2$, $CA=2\sqrt2$, nên $\overrightarrow{AB}\cdot\overrightarrow{CA}=2\cdot2\sqrt2\cdot\cos135^\circ=4\sqrt2\cdot\left(-\dfrac{\sqrt2}{2}\right)=-4$. Chọn C.\\
+(Phương án $4$ dùng nhầm góc $45^\circ$.)
+}
+\end{ex}
+
+% --- Câu 7 | Sở 2.2 · NB · Ý TƯỞNG: tọa độ 3u - 2v (vectơ cho và đáp án viết theo i, j, k) ---
+\begin{ex}
+Trong không gian $Oxyz$, cho $\vec{u}=2\vec{j}-\vec{k}$ và $\vec{v}=3\vec{i}-\vec{j}+2\vec{k}$. Vectơ $3\vec{u}-2\vec{v}$ được biểu diễn theo $\vec{i}$, $\vec{j}$, $\vec{k}$ là
+\choice
+{$6\vec{i}+4\vec{j}+\vec{k}$}
+{\True $-6\vec{i}+8\vec{j}-7\vec{k}$}
+{$6\vec{i}-8\vec{j}+7\vec{k}$}
+{$-6\vec{i}+4\vec{j}-7\vec{k}$}
+\loigiai{
+$\vec{u}=(0;2;-1)$, $\vec{v}=(3;-1;2)$.\\
+$3\vec{u}-2\vec{v}=(0-6;\,6+2;\,-3-4)=(-6;8;-7)$, tức $3\vec{u}-2\vec{v}=-6\vec{i}+8\vec{j}-7\vec{k}$. Chọn B.\\
+(Phương án $6\vec{i}-8\vec{j}+7\vec{k}$ là $2\vec{v}-3\vec{u}$; phương án $-6\vec{i}+4\vec{j}-7\vec{k}$ tính sai $-2\cdot(-1)$.)
+}
+\end{ex}
+
+% --- Câu 8 | Sở 3.1 · NB · ý nghĩa của khoảng tứ phân vị (không bị ảnh hưởng bởi giá trị bất thường) ---
+\begin{ex}
+Trong các số đặc trưng sau của mẫu số liệu ghép nhóm, số đặc trưng nào đo mức độ phân tán của nửa giữa mẫu số liệu và ít bị ảnh hưởng bởi các giá trị bất thường?
+\choice
+{Khoảng biến thiên}
+{Số trung bình}
+{Trung vị}
+{\True Khoảng tứ phân vị}
+\loigiai{
+Khoảng tứ phân vị $\Delta_Q=Q_3-Q_1$ đo độ phân tán của khoảng $50\%$ số liệu ở giữa, nên không phụ thuộc vào các giá trị quá lớn hay quá nhỏ. Chọn D.\\
+Khoảng biến thiên cũng đo độ phân tán nhưng chỉ dựa vào hai đầu mút nên chịu ảnh hưởng mạnh của giá trị bất thường; số trung bình và trung vị đo xu thế trung tâm.
+}
+\end{ex}
+
+% --- Câu 9 | Sở 3.1 · NB · nhóm chứa tứ phân vị thứ ba (bảng dọc) ---
+\begin{ex}
+Thời gian chờ xe buýt (phút) của $40$ hành khách tại một trạm được ghi lại trong bảng sau:
+\begin{center}
+\begin{tabular}{|c|c|}
+\hline
+Thời gian chờ (phút) & Số hành khách \\
+\hline
+$[5;10)$ & $6$ \\
+\hline
+$[10;15)$ & $14$ \\
+\hline
+$[15;20)$ & $11$ \\
+\hline
+$[20;25)$ & $7$ \\
+\hline
+$[25;30)$ & $2$ \\
+\hline
+\end{tabular}
+\end{center}
+Tứ phân vị thứ ba của mẫu số liệu thuộc nhóm nào?
+\choice
+{$[10;15)$}
+{\True $[15;20)$}
+{$[20;25)$}
+{$[25;30)$}
+\loigiai{
+$n=40$, $\dfrac{3n}{4}=30$. Tần số tích lũy: $6;\ 20;\ 31;\ 38;\ 40$.\\
+Vì $20<30\le31$ nên $Q_3$ thuộc nhóm $[15;20)$. Chọn B.
+}
+\end{ex}
+
+% --- Câu 10 | Sở 3.2 · NB · Ý TƯỞNG: độ lệch chuẩn bằng công thức rút gọn (cho tổng, không cho sẵn số trung bình) ---
+\begin{ex}
+Một mẫu số liệu ghép nhóm có cỡ mẫu $n=50$, với giá trị đại diện $c_i$ và tần số $n_i$ của các nhóm thỏa mãn
+$\sum n_ic_i=400$ và $\sum n_ic_i^2=3442$. Độ lệch chuẩn của mẫu số liệu này là
+\choice
+{\True $2{,}2$}
+{$4{,}84$}
+{$7{,}8$}
+{$1{,}2$}
+\loigiai{
+Số trung bình: $\overline{x}=\dfrac{400}{50}=8$.\\
+Phương sai: $s^2=\dfrac{3442}{50}-\overline{x}^2=68{,}84-64=4{,}84$.\\
+Độ lệch chuẩn: $s=\sqrt{4{,}84}=2{,}2$. Chọn A. (Phương án $4{,}84$ là phương sai.)
+}
+\end{ex}
+
+% --- Câu 11 | Sở 1.1 · TH · tìm m để hàm bậc ba đồng biến trên R ---
+\begin{ex}
+Hàm số $y=x^3-3x^2+mx+1$ đồng biến trên $\mathbb{R}$ khi và chỉ khi
+\choice
+{$m>3$}
+{$m\le3$}
+{$m<3$}
+{\True $m\ge3$}
+\loigiai{
+$y'=3x^2-6x+m$. Hàm số đồng biến trên $\mathbb{R}$ $\Leftrightarrow y'\ge0$ với mọi $x$ (dấu bằng chỉ tại hữu hạn điểm).\\
+Tam thức có hệ số $3>0$ nên điều kiện là $\Delta'=9-3m\le0\Leftrightarrow m\ge3$. Chọn D.\\
+(Khi $m=3$: $y'=3(x-1)^2\ge0$, chỉ bằng $0$ tại $x=1$, hàm số vẫn đồng biến trên $\mathbb{R}$; vì vậy phương án $m>3$ bị thiếu.)
+}
+\end{ex}
+
+% --- Câu 12 | Sở 2.3 · TH · góc giữa hai vectơ bằng biểu thức tọa độ (góc tù) ---
+\begin{ex}
+Trong không gian $Oxyz$, góc giữa hai vectơ $\vec{a}=(1;0;-1)$ và $\vec{b}=(-1;1;0)$ bằng
+\choice
+{$60^\circ$}
+{$150^\circ$}
+{\True $120^\circ$}
+{$135^\circ$}
+\loigiai{
+$\vec{a}\cdot\vec{b}=-1+0+0=-1$, $|\vec{a}|=|\vec{b}|=\sqrt2$.\\
+$\cos\left(\vec{a},\vec{b}\right)=\dfrac{-1}{\sqrt2\cdot\sqrt2}=-\dfrac12$ nên $\left(\vec{a},\vec{b}\right)=120^\circ$. Chọn C.\\
+(Phương án $60^\circ$ bỏ mất dấu trừ.)
+}
+\end{ex}
+
+% ==============================================================================
+% PHẦN II. CÂU TRẮC NGHIỆM ĐÚNG SAI (4 câu)
+% ==============================================================================
+
+% --- Câu 1 | ĐS1 · Ý TƯỞNG: hàm bậc ba + tương giao có tham số m (cho bằng đồ thị, phương trình 2f(x) = m) ---
+\begin{ex}
+\immini{
+Cho hàm số bậc ba $y=f(x)$ có đồ thị là đường cong như hình bên.
+\choiceTF
+{\True Hàm số $y=f(x)$ nghịch biến trên khoảng $(0;2)$}
+{Điểm cực tiểu của đồ thị hàm số là $(-2;2)$}
+{\True Đồ thị hàm số cắt trục hoành tại ba điểm phân biệt}
+{Có đúng $3$ giá trị nguyên của tham số $m$ để phương trình $2f(x)=m$ có ba nghiệm phân biệt}
+}{
+\begin{tikzpicture}[scale=0.7,>=stealth]
+\draw[->] (-1.6,0) -- (3.6,0) node[below] {$x$};
+\draw[->] (0,-3.2) -- (0,3.2) node[left] {$y$};
+\node[below left] at (0,0) {$O$};
+\draw[dashed,gray] (2,0) -- (2,-2) -- (0,-2);
+\node[above] at (2,0) {$2$};
+\node[left] at (0,2) {$2$};
+\node[left] at (0,-2) {$-2$};
+\begin{scope}
+\clip (-1.5,-3.1) rectangle (3.5,3.1);
+\draw[blue,thick,samples=120,domain=-1.2:3.2] plot (\x,{(\x)^3-3*(\x)^2+2});
+\end{scope}
+\end{tikzpicture}
+}
+\loigiai{
+Từ đồ thị: hàm số đạt cực đại tại $x=0$ với $y_{\text{CĐ}}=2$, đạt cực tiểu tại $x=2$ với $y_{\text{CT}}=-2$.
+\begin{itemchoice}
+\itemch Đúng. Trên $(0;2)$ đồ thị đi xuống từ trái sang phải nên hàm số nghịch biến.
+\itemch Sai. Điểm thấp nhất của phần đồ thị "lõm" ứng với $x=2$, $y=-2$.\\
+\textbf{Sửa lại:} Điểm cực tiểu của đồ thị hàm số là $(2;-2)$.
+\itemch Đúng. $y_{\text{CĐ}}=2>0$ và $y_{\text{CT}}=-2<0$, nên đường cong cắt trục hoành ba lần: một lần bên trái $x=0$, một lần trong $(0;2)$, một lần bên phải $x=2$.
+\itemch Sai. $2f(x)=m\Leftrightarrow f(x)=\dfrac{m}{2}$: số nghiệm là số giao điểm của đồ thị với đường thẳng nằm ngang $y=\dfrac{m}{2}$.\\
+Có ba giao điểm $\Leftrightarrow-2<\dfrac{m}{2}<2\Leftrightarrow-4<m<4$, nên $m\in\{-3;-2;-1;0;1;2;3\}$.\\
+\textbf{Sửa lại:} Có đúng $7$ giá trị nguyên của $m$.
+\end{itemchoice}
+}
+\end{ex}
+
+% --- Câu 2 | ĐS2 · Ý TƯỞNG: phân thức bậc nhất — chi phí trung bình (cho tổng chi phí, HS tự lập hàm) ---
+\begin{ex}
+Một cơ sở in áo đồng phục có tổng chi phí khi in $x$ chiếc áo là $C(x)=25x+2000$ (nghìn đồng), với $0<x\le500$. Gọi $f(x)=\dfrac{C(x)}{x}$ là chi phí trung bình cho mỗi chiếc áo.
+\choiceTF
+{\True $f(x)=25+\dfrac{2000}{x}$}
+{Đồ thị hàm số $y=f(x)$ có tiệm cận ngang là đường thẳng $y=2000$}
+{\True Khi in càng nhiều áo thì chi phí trung bình càng giảm, và chi phí trung bình thấp nhất là $29$ nghìn đồng mỗi áo}
+{\True Để chi phí trung bình mỗi áo không vượt quá $30$ nghìn đồng thì cơ sở phải in ít nhất $400$ chiếc áo}
+\loigiai{
+\begin{itemchoice}
+\itemch Đúng. $f(x)=\dfrac{25x+2000}{x}=25+\dfrac{2000}{x}$.
+\itemch Sai. $\lim\limits_{x\to+\infty}f(x)=25$ (khi $x$ rất lớn, phần chi phí cố định chia đều cho mỗi áo gần như bằng $0$).\\
+\textbf{Sửa lại:} Đồ thị hàm số $y=f(x)$ có tiệm cận ngang là đường thẳng $y=25$.
+\itemch Đúng. $f'(x)=-\dfrac{2000}{x^2}<0$ trên $(0;500]$ nên $f$ nghịch biến; nhỏ nhất tại $x=500$: $f(500)=25+4=29$ (nghìn đồng).
+\itemch Đúng. $f(x)\le30\Leftrightarrow\dfrac{2000}{x}\le5\Leftrightarrow x\ge400$ (vẫn trong giới hạn $500$ áo).
+\end{itemchoice}
+}
+\end{ex}
+
+% --- Câu 3 | ĐS3 · Ý TƯỞNG ý d: MA^2 + MB^2 nhỏ nhất bằng tâm tỉ cự (M trên bức tường (Oxz)) ---
+\begin{ex}
+Trong một phòng triển lãm, chọn hệ trục $Oxyz$ (đơn vị: mét) sao cho một bức tường nằm trong mặt phẳng $(Oxz)$. Hai đèn rọi được đặt tại $A(1;3;4)$ và $B(5;1;2)$. Người ta gắn một cảm biến tại điểm $M$ trên bức tường đó.
+\choiceTF
+{\True Trung điểm của đoạn thẳng $AB$ là $I(3;2;3)$}
+{Hình chiếu vuông góc của đèn $A$ trên bức tường là điểm $(0;3;4)$}
+{\True Khoảng cách giữa hai đèn bằng $2\sqrt6$ m}
+{\True Giá trị nhỏ nhất của $MA^2+MB^2$ bằng $20$, đạt khi cảm biến đặt tại $M(3;0;3)$}
+\loigiai{
+\begin{itemchoice}
+\itemch Đúng. $I\left(\dfrac{1+5}{2};\dfrac{3+1}{2};\dfrac{4+2}{2}\right)=(3;2;3)$.
+\itemch Sai. Bức tường là mặt phẳng $(Oxz)$ (có $y=0$); hình chiếu của $A(1;3;4)$ lên $(Oxz)$ giữ nguyên hoành độ, cao độ và có tung độ bằng $0$.\\
+\textbf{Sửa lại:} Hình chiếu vuông góc của đèn $A$ trên bức tường là điểm $(1;0;4)$.
+\itemch Đúng. $\overrightarrow{AB}=(4;-2;-2)$, $AB=\sqrt{16+4+4}=\sqrt{24}=2\sqrt6$ (m).
+\itemch Đúng. Vì $\overrightarrow{IA}+\overrightarrow{IB}=\vec{0}$ và $IA=IB=\sqrt6$:
+\[\begin{aligned}MA^2+MB^2&=\left(\overrightarrow{MI}+\overrightarrow{IA}\right)^2+\left(\overrightarrow{MI}+\overrightarrow{IB}\right)^2\\&=2MI^2+IA^2+IB^2=2MI^2+12.\end{aligned}\]
+$M$ thuộc $(Oxz)$ nên $MI\ge d\left(I,(Oxz)\right)=|y_I|=2$, dấu bằng khi $M$ là hình chiếu của $I$ lên $(Oxz)$, tức $M(3;0;3)$.\\
+Vậy $\min\left(MA^2+MB^2\right)=2\cdot4+12=20$.
+\end{itemchoice}
+}
+\end{ex}
+
+% --- Câu 4 | ĐS4 · Ý TƯỞNG ý d: so sánh mức phân tán hai nhóm bằng độ lệch chuẩn (hai lớp, hỏi "đồng đều hơn") ---
+\begin{ex}
+Thời gian tự học mỗi tuần của $40$ học sinh lớp 12A1 và $40$ học sinh lớp 12A2 được thống kê như sau:
+\begin{center}
+\begin{tabular}{|c|c|c|c|c|c|}
+\hline
+Thời gian (giờ) & $[0;4)$ & $[4;8)$ & $[8;12)$ & $[12;16)$ & $[16;20)$ \\
+\hline
+Lớp 12A1 & $3$ & $8$ & $15$ & $10$ & $4$ \\
+\hline
+Lớp 12A2 & $6$ & $9$ & $10$ & $9$ & $6$ \\
+\hline
+\end{tabular}
+\end{center}
+\choiceTF
+{Thời gian tự học trung bình của lớp 12A2 là $10{,}4$ giờ}
+{Trung vị của mẫu số liệu lớp 12A1 thuộc nhóm $[4;8)$}
+{\True Phương sai của mẫu số liệu lớp 12A1 bằng $18{,}24$}
+{\True Dựa vào độ lệch chuẩn, thời gian tự học của học sinh lớp 12A1 đồng đều hơn lớp 12A2}
+\loigiai{
+Giá trị đại diện các nhóm: $2;\ 6;\ 10;\ 14;\ 18$.
+\begin{itemchoice}
+\itemch Sai. $\overline{x}_{2}=\dfrac{6\cdot2+9\cdot6+10\cdot10+9\cdot14+6\cdot18}{40}=\dfrac{400}{40}=10$ (giờ). ($10{,}4$ là số trung bình của lớp 12A1.)\\
+\textbf{Sửa lại:} Thời gian tự học trung bình của lớp 12A2 là $10$ giờ.
+\itemch Sai. Lớp 12A1: tần số tích lũy $3;\ 11;\ 26;\ 36;\ 40$; $\dfrac{n}{2}=20$ và $11<20\le26$.\\
+\textbf{Sửa lại:} Trung vị của mẫu số liệu lớp 12A1 thuộc nhóm $[8;12)$.
+\itemch Đúng. $\overline{x}_{1}=\dfrac{3\cdot2+8\cdot6+15\cdot10+10\cdot14+4\cdot18}{40}=\dfrac{416}{40}=10{,}4$.\\
+$\dfrac1n\sum n_ic_i^2=\dfrac{3\cdot4+8\cdot36+15\cdot100+10\cdot196+4\cdot324}{40}=\dfrac{5056}{40}=126{,}4$, nên $s_1^2=126{,}4-10{,}4^2=18{,}24$.
+\itemch Đúng. Lớp 12A2: $\dfrac1n\sum n_ic_i^2=\dfrac{6\cdot4+9\cdot36+10\cdot100+9\cdot196+6\cdot324}{40}=\dfrac{5056}{40}=126{,}4$, $s_2^2=126{,}4-10^2=26{,}4$.\\
+$s_1=\sqrt{18{,}24}\approx4{,}27<s_2=\sqrt{26{,}4}\approx5{,}14$: số liệu lớp 12A1 ít phân tán hơn, tức đồng đều hơn.
+\end{itemchoice}
+}
+\end{ex}
+
+% ==============================================================================
+% PHẦN III. CÂU TRẮC NGHIỆM TRẢ LỜI NGẮN (6 câu)
+% ==============================================================================
+
+% --- Câu 1 | TLN1 · Sở 1.1 · TH · Ý TƯỞNG: bậc bốn có hai điểm cực đại (hỏi y_CĐ + y_CT, bẫy cộng hai lần cực đại) ---
+\begin{ex}
+Gọi $y_{\text{CĐ}}$ và $y_{\text{CT}}$ lần lượt là giá trị cực đại và giá trị cực tiểu của hàm số $y=-x^4+4x^2+3$. Tính $y_{\text{CĐ}}+y_{\text{CT}}$.
+\shortans{10}
+\loigiai{
+$y'=-4x^3+8x=-4x\left(x^2-2\right)$; $y'=0\Leftrightarrow x\in\left\{-\sqrt2;0;\sqrt2\right\}$.
+\begin{center}
+\begin{tikzpicture}[>=stealth,scale=0.85]
+\draw (0,0) rectangle (10.4,3.2);
+\draw (0,2.4) -- (10.4,2.4);
+\draw (0,1.6) -- (10.4,1.6);
+\draw (1.2,0) -- (1.2,3.2);
+\node at (0.60,2.8) {$x$};
+\node at (0.60,2.0) {$y'$};
+\node at (0.60,0.8) {$y$};
+\node at (1.70,2.8) {$-\infty$};
+\node at (3.70,2.8) {$-\sqrt2$};
+\node at (5.70,2.8) {$0$};
+\node at (7.70,2.8) {$\sqrt2$};
+\node at (9.70,2.8) {$+\infty$};
+\node at (2.70,2.0) {$+$};
+\node at (3.70,2.0) {$0$};
+\node at (4.70,2.0) {$-$};
+\node at (5.70,2.0) {$0$};
+\node at (6.70,2.0) {$+$};
+\node at (7.70,2.0) {$0$};
+\node at (8.70,2.0) {$-$};
+\node (V0) at (1.70,0.3) {$-\infty$};
+\node (V1) at (3.70,1.3) {$7$};
+\node (V2) at (5.70,0.3) {$3$};
+\node (V3) at (7.70,1.3) {$7$};
+\node (V4) at (9.70,0.3) {$-\infty$};
+\draw[->] (V0) -- (V1);
+\draw[->] (V1) -- (V2);
+\draw[->] (V2) -- (V3);
+\draw[->] (V3) -- (V4);
+\end{tikzpicture}
+\end{center}
+Hàm số có hai điểm cực đại $x=\pm\sqrt2$ nhưng chỉ có một giá trị cực đại $y_{\text{CĐ}}=7$; giá trị cực tiểu $y_{\text{CT}}=y(0)=3$.\\
+$y_{\text{CĐ}}+y_{\text{CT}}=7+3=10$. (Không cộng $7$ hai lần.)\\
+\textbf{Đáp số:} $10$.
+}
+\end{ex}
+
+% --- Câu 2 | TLN2 · Sở 1.2 · VD · hộp không nắp từ tấm bìa chữ nhật, thể tích lớn nhất ---
+\begin{ex}
+Từ một tấm bìa hình chữ nhật kích thước $80$ cm $\times$ $50$ cm, người ta cắt bỏ ở bốn góc bốn hình vuông bằng nhau cạnh $x$ (cm) rồi gập lên để được một chiếc hộp không nắp. Thể tích lớn nhất của chiếc hộp bằng bao nhiêu $\text{cm}^3$?
+\shortans{18000}
+\loigiai{
+\textbf{Bước 1.} Đáy hộp có kích thước $(80-2x)$ và $(50-2x)$, chiều cao $x$, với $0<x<25$.\\
+$V(x)=x(80-2x)(50-2x)=4x^3-260x^2+4000x$.\\
+\textbf{Bước 2.} $V'(x)=12x^2-520x+4000=4\left(3x^2-130x+1000\right)=0\Leftrightarrow x=10$ hoặc $x=\dfrac{100}{3}$ (loại vì $>25$).\\
+$V'(x)>0$ trên $(0;10)$ và $V'(x)<0$ trên $(10;25)$, nên $V$ đạt lớn nhất tại $x=10$.\\
+\textbf{Bước 3.} $V(10)=10\cdot60\cdot30=18000$ $\left(\text{cm}^3\right)$.\\
+\textbf{Đáp số:} $18000$.
+}
+\end{ex}
+
+% --- Câu 3 | TLN3 · Sở 1.4 · VDC · đường ống từ bờ ra đảo, chi phí nhỏ nhất ---
+\begin{ex}
+\immini{
+Một hòn đảo ở vị trí $C$ cách bờ biển (coi là đường thẳng) một khoảng $BC=6$ km, với $B$ là điểm trên bờ gần $C$ nhất. Nhà máy nước ở vị trí $A$ trên bờ, $AB=15$ km. Người ta lắp đường ống từ $A$ dọc bờ biển đến điểm $M$ nằm giữa $A$ và $B$, rồi đặt ống dưới biển thẳng từ $M$ đến $C$. Chi phí lắp mỗi km ống trên bờ là $300$ triệu đồng, dưới biển là $500$ triệu đồng. Chi phí nhỏ nhất để lắp đường ống là bao nhiêu tỉ đồng?
+}{
+\begin{tikzpicture}[scale=0.32]
+\fill[blue!10] (-1.5,0) rectangle (16.5,7.5);
+\draw[thick] (-1.5,0) -- (16.5,0);
+\fill (0,6) circle (5pt) node[above] {$C$};
+\fill (0,0) circle (5pt) node[below] {$B$};
+\fill (15,0) circle (5pt) node[below] {$A$};
+\fill (4.5,0) circle (5pt) node[below] {$M$};
+\draw[dashed] (0,0) -- (0,6);
+\draw[red,thick] (15,0) -- (4.5,0) -- (0,6);
+\node[left] at (0,3) {$6$};
+\end{tikzpicture}
+}
+\shortans{6,9}
+\loigiai{
+\textbf{Bước 1 (lập hàm).} Đặt $BM=x$ (km), $0\le x\le15$. Khi đó $AM=15-x$, $MC=\sqrt{x^2+36}$.\\
+Chi phí (triệu đồng): $T(x)=300(15-x)+500\sqrt{x^2+36}$.\\
+\textbf{Bước 2.} $T'(x)=-300+\dfrac{500x}{\sqrt{x^2+36}}=0\Leftrightarrow5x=3\sqrt{x^2+36}\Leftrightarrow25x^2=9x^2+324\Leftrightarrow x=\dfrac92$ (vì $x\ge0$).\\
+$T'(x)<0$ trên $\left[0;\dfrac92\right)$, $T'(x)>0$ trên $\left(\dfrac92;15\right]$.\\
+\textbf{Bước 3.} $T\left(\dfrac92\right)=300\cdot10{,}5+500\cdot7{,}5=3150+3750=6900$ (triệu đồng); so sánh: $T(0)=7500$, $T(15)\approx8078$.\\
+Chi phí nhỏ nhất là $6900$ triệu đồng $=6{,}9$ tỉ đồng (khi $BM=4{,}5$ km).\\
+\textbf{Đáp số:} $6{,}9$.
+}
+\end{ex}
+
+% --- Câu 4 | TLN4 · Sở 2.2 · TH · đỉnh thứ tư của hình bình hành ---
+\begin{ex}
+Trong không gian $Oxyz$, cho ba điểm $A(1;-2;3)$, $B(2;0;1)$ và $C(-1;3;4)$. Điểm $D(a;b;c)$ sao cho $ABCD$ là hình bình hành. Tính $a+2b+c$.
+\shortans{6}
+\loigiai{
+$ABCD$ là hình bình hành $\Leftrightarrow\overrightarrow{AD}=\overrightarrow{BC}$.\\
+$\overrightarrow{BC}=(-3;3;3)$, $\overrightarrow{AD}=(a-1;b+2;c-3)$, nên $a=-2$, $b=1$, $c=6$, tức $D(-2;1;6)$.\\
+(Kiểm tra: $\overrightarrow{AB}=(1;2;-2)$ và $\overrightarrow{AC}=(-2;5;1)$ không cùng phương nên $A$, $B$, $C$ không thẳng hàng.)\\
+$a+2b+c=-2+2+6=6$.\\
+\textbf{Đáp số:} $6$.
+}
+\end{ex}
+
+% --- Câu 5 | TLN5 · Sở 2.3 · VDC · Ý TƯỞNG câu điểm 10: M trong tam giác chia diện tích (cho dạng tỉ số 1 : 2 : 3) ---
+\begin{ex}
+Trong không gian $Oxyz$, cho tam giác $ABC$ với $A(4;-1;2)$, $B(1;2;-1)$, $C(0;1;2)$. Điểm $M(a;b;c)$ nằm trong tam giác $ABC$ thỏa mãn
+$S_{MBC}:S_{MCA}:S_{MAB}=1:2:3$, trong đó $S_{XYZ}$ là diện tích tam giác $XYZ$. Tính $a+2b+3c$.
+\shortans{6}
+\loigiai{
+\begin{center}
+\begin{tikzpicture}[scale=0.95]
+\fill[red!15] (1.15,0.7) -- (0.3,4.2) -- (-1.5,0) -- cycle;
+\fill[blue!15] (1.15,0.7) -- (-1.5,0) -- (3.2,0) -- cycle;
+\fill[yellow!30] (1.15,0.7) -- (0.3,4.2) -- (3.2,0) -- cycle;
+\draw[thick] (0.3,4.2) -- (-1.5,0) -- (3.2,0) -- cycle;
+\draw[red,thick] (0.3,4.2) -- (1.32,0);
+\draw[dashed] (1.15,0.7) -- (-1.5,0);
+\draw[dashed] (1.15,0.7) -- (3.2,0);
+\fill (1.15,0.7) circle (1.6pt) node[left=2pt] {$M$};
+\fill (1.32,0) circle (1.6pt) node[below] {$D$};
+\node[above] at (0.3,4.2) {$A$};
+\node[below left] at (-1.5,0) {$B$};
+\node[below right] at (3.2,0) {$C$};
+\node at (0.0,1.6) {$3k$};
+\node at (0.55,0.22) {$k$};
+\node at (1.6,1.63) {$2k$};
+\end{tikzpicture}
+\end{center}
+Đặt $S_{MBC}=k$, $S_{MCA}=2k$, $S_{MAB}=3k$ ($k>0$).\\
+\textbf{Cách 1 (chung đường cao).} Gọi $D=AM\cap BC$ ($D$ nằm giữa $B$ và $C$).
+\begin{itemize}
+\item Các cặp tam giác $ABD$, $ACD$ và $MBD$, $MCD$ có chung đường cao nên $\dfrac{BD}{DC}=\dfrac{S_{ABD}-S_{MBD}}{S_{ACD}-S_{MCD}}=\dfrac{S_{MAB}}{S_{MCA}}=\dfrac32$, suy ra $D=\dfrac{2B+3C}{5}=\left(\dfrac25;\dfrac75;\dfrac45\right)$.
+\item Các cặp tam giác $MAB$, $MDB$ và $MAC$, $MDC$ có chung đường cao nên $\dfrac{AM}{MD}=\dfrac{S_{MAB}+S_{MCA}}{S_{MBC}}=\dfrac{5k}{k}=5$, suy ra $\overrightarrow{AM}=\dfrac56\overrightarrow{AD}$.
+\end{itemize}
+$\overrightarrow{AD}=\left(-\dfrac{18}{5};\dfrac{12}{5};-\dfrac65\right)$, nên $\overrightarrow{AM}=(-3;2;-1)$ và $M(1;1;1)$.\\
+\textbf{Cách 2 (tâm tỉ cự).} Với $M$ nằm trong tam giác: $S_{MBC}\overrightarrow{MA}+S_{MCA}\overrightarrow{MB}+S_{MAB}\overrightarrow{MC}=\vec{0}$ (mỗi đỉnh mang trọng số là diện tích tam giác đối diện với đỉnh đó).\\
+Do đó $\overrightarrow{MA}+2\overrightarrow{MB}+3\overrightarrow{MC}=\vec{0}$, tức $M=\dfrac{A+2B+3C}{6}$.\\
+$A+2B+3C=(4+2+0;\,-1+4+3;\,2-2+6)=(6;6;6)$, nên $M(1;1;1)$: khớp với cách 1.\\
+$a+2b+3c=1+2+3=6$.\\
+\textbf{Đáp số:} $6$.
+}
+\end{ex}
+
+% --- Câu 6 | TLN6 · Sở 3.1 · TH · khoảng tứ phân vị của mẫu số liệu ghép nhóm ---
+\begin{ex}
+Thời gian hoàn thành một bài kiểm tra trực tuyến của $50$ học sinh được ghi lại như sau:
+\begin{center}
+\begin{tabular}{|c|c|c|c|c|c|}
+\hline
+Thời gian (phút) & $[40;50)$ & $[50;60)$ & $[60;70)$ & $[70;80)$ & $[80;90)$ \\
+\hline
+Số học sinh & $5$ & $12$ & $18$ & $10$ & $5$ \\
+\hline
+\end{tabular}
+\end{center}
+Tính khoảng tứ phân vị của mẫu số liệu ghép nhóm trên (đơn vị: phút).
+\shortans{16,25}
+\loigiai{
+Tần số tích lũy: $5;\ 17;\ 35;\ 45;\ 50$.\\
+$\dfrac{n}{4}=12{,}5$ và $5<12{,}5\le17$: $Q_1$ thuộc $[50;60)$, $Q_1=50+\dfrac{12{,}5-5}{12}\cdot10=56{,}25$.\\
+$\dfrac{3n}{4}=37{,}5$ và $35<37{,}5\le45$: $Q_3$ thuộc $[70;80)$, $Q_3=70+\dfrac{37{,}5-35}{10}\cdot10=72{,}5$.\\
+$\Delta_Q=Q_3-Q_1=72{,}5-56{,}25=16{,}25$ (phút).\\
+\textbf{Đáp số:} $16{,}25$.
+}
+\end{ex}

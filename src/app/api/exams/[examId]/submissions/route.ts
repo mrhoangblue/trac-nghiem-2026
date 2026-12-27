@@ -1,3 +1,4 @@
+import { sheetProblems } from "@/utils/paperSheet";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebaseAdmin";
@@ -72,7 +73,8 @@ export async function GET(
       .filter((question) => question?.type === "multiple_choice");
     const p1Correct = versioned ? [] : p1Questions.map((question) => (typeof question.correctAnswer === "number" ? question.correctAnswer : null));
     const p1ChoicesOf = (submission: Record<string, unknown>): Array<number | null> | null => {
-      if (versioned || typeof submission.examCode === "string" || typeof submission.answersJson !== "string") return null;
+      // answersJson luôn theo thứ tự gốc, nên bài thi giấy tự trộn vẫn gộp được với bài làm từng câu.
+      if (versioned || typeof submission.answersJson !== "string") return null;
       try {
         const answers = (JSON.parse(submission.answersJson) as { p1Ans?: Record<string, unknown> }).p1Ans ?? {};
         return p1Questions.map((question) => {
@@ -113,6 +115,8 @@ export async function GET(
         studentName: submission.studentName ?? "Học sinh",
         studentEmail: submission.studentEmail ?? "—",
         studentAvatar: submission.studentAvatar ?? "",
+        sheetProblems: sheetProblems(submission),
+        studentNumber: typeof submission.studentNumber === "string" ? submission.studentNumber : null,
         submittedAtMillis: (submission.submittedAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? null,
         scores: submission.scores && typeof submission.scores === "object"
           ? submission.scores

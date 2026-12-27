@@ -13,6 +13,8 @@ import MathCover from "@/components/MathCover";
 import { COVER_TONES, coverOf } from "@/utils/mathCover";
 import { ScoreResult, formatP2Answers } from "@/utils/examTypes";
 import { questionStatus, reviewAdvice, type QuestionStatus } from "@/utils/reviewStatus";
+import NetXemLai from "@/components/toPhieu/NetXemLai";
+import type { GoiNhap } from "@/lib/toPhieu/mucNhap";
 import { SECTION_META } from "@/components/QuizClient";
 
 interface ReviewModeProps {
@@ -30,6 +32,8 @@ interface ReviewModeProps {
   essay?: EssayReview;
   /** Còn lượt làm: hiện nút "Làm lại đề" ngay dưới điểm. */
   retakeHref?: string | null;
+  /** Nét khoanh, nháp trên đề của lượt làm "Như thi giấy" (giữ 30 ngày). */
+  ink?: GoiNhap | null;
 }
 
 export interface EssayReview {
@@ -78,7 +82,7 @@ function useCountUp(target: number, durationMs = 1200) {
     let frame = 0;
     const start = performance.now();
     const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / durationMs);
+      const t = Math.min(1, Math.max(0, (now - start) / durationMs));
       setValue(target * (1 - Math.pow(1 - t, 3)));
       if (t < 1) frame = requestAnimationFrame(tick);
     };
@@ -129,6 +133,7 @@ export default function ReviewMode({
   standalone = false,
   essay,
   retakeHref = null,
+  ink = null,
 }: ReviewModeProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const mapRef = useRef<HTMLElement>(null);
@@ -380,6 +385,8 @@ export default function ReviewMode({
                     </div>
                   </div>
                 )}
+
+                {ink && <NetXemLai cau={q} tatCa={questions} goi={ink} dapAn={{ p1Ans, p2Ans, p3Ans }} />}
 
                 {/* Explanation: opened by default on wrong answers */}
                 {hasExplanation && (

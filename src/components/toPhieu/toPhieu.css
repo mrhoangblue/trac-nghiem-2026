@@ -1,0 +1,9 @@
+.to-phieu-to { transform-box: fill-box; transform-origin: center; animation: to-phieu-to .18s ease-out; }
+@keyframes to-phieu-to { from { transform: scale(.25); opacity: .4; } }
+.to-phieu-sang { opacity: 0; animation: to-phieu-sang 1.1s ease-out; }
+@keyframes to-phieu-sang { 0%, 40% { opacity: .55; } }
+.to-phieu-len { animation: to-phieu-len .2s ease-out; }
+@keyframes to-phieu-len { from { transform: translateY(24px); opacity: 0; } }
+.to-phieu-can { animation: to-phieu-can 1.6s ease-in-out infinite; }
+@keyframes to-phieu-can { 50% { stroke-opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .to-phieu-to, .to-phieu-sang, .to-phieu-len, .to-phieu-can { animation: none; } }

@@ -3,7 +3,9 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Sparkles, Undo2 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
+import { parseLatexExam } from "@/utils/latexParser";
 import { findSourceBlocks, hasLatexErrors, lintExamSource } from "@/utils/latexLint";
+import { shortAnswerProblem } from "@/utils/shortAnswerFit";
 
 const VISIBLE_ROWS = 6;
 
@@ -28,9 +30,16 @@ export default function LatexCheckPanel({ source, onChange }: { source: string; 
   const [notice, setNotice] = useState<{ tone: "ok" | "warn"; text: string; details?: string[] } | null>(null);
   const [undoSource, setUndoSource] = useState<string | null>(null);
 
-  const { reports, blockCount } = useMemo(() => {
-    if (!/\\begin\{(?:ex|bt)\}/.test(deferred)) return { reports: [], blockCount: 0 };
-    return { reports: lintExamSource(deferred, { essay: true }), blockCount: findSourceBlocks(deferred).length };
+  const { reports, blockCount, misfits } = useMemo(() => {
+    if (!/\\begin\{(?:ex|bt)\}/.test(deferred)) return { reports: [], blockCount: 0, misfits: [] };
+    const blocks = findSourceBlocks(deferred);
+    // Không gộp vào danh sách LaTeX: nút "Nhờ AI sửa" không được tự cắt bớt chữ số của đáp án.
+    const misfits = blocks.flatMap((block, index) => {
+      const [question] = parseLatexExam(deferred.slice(block.start, block.end), { essay: true });
+      const problem = question?.type === "short_answer" && String(question.correctAnswer ?? "").trim() ? shortAnswerProblem(question.correctAnswer) : null;
+      return problem ? [{ number: index + 1, answer: String(question.correctAnswer), problem }] : [];
+    });
+    return { reports: lintExamSource(deferred, { essay: true }), blockCount: blocks.length, misfits };
   }, [deferred]);
 
   if (blockCount === 0) return null;
@@ -119,6 +128,16 @@ export default function LatexCheckPanel({ source, onChange }: { source: string; 
               {expanded ? "Thu gọn" : `Xem thêm ${rows.length - VISIBLE_ROWS} chỗ`}
             </button>
           )}
+        </div>
+      )}
+
+      {misfits.length > 0 && (
+        <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+          <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle size={15} aria-hidden="true" />{misfits.length} câu trả lời ngắn có đáp án không tô vừa phiếu</p>
+          <p className="mt-1 text-xs leading-5">Học sinh làm đúng cũng không tô được. Hãy đổi số liệu, đổi đơn vị hoặc thêm yêu cầu làm tròn vào đề.</p>
+          <ul className="mt-2 space-y-1.5 text-xs leading-5">
+            {misfits.map((item) => <li key={item.number} className="rounded-lg bg-white/70 px-2.5 py-1.5"><b>Câu {item.number} · đáp án {item.answer}:</b> {item.problem}</li>)}
+          </ul>
         </div>
       )}
 

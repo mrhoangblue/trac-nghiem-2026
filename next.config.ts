@@ -26,7 +26,7 @@ const nextConfig: NextConfig = {
   },
 
   // 1. Mở cửa cho địa chỉ IP của máy tính (Chữa bệnh quay vòng vòng)
-  allowedDevOrigins: ['172.20.10.5'],
+  allowedDevOrigins: ['172.20.10.5', '192.168.*.*'],
 
   // 2. Tắt built-in Next.js dev tools panel — thay bằng custom DevPanel (role-aware)
   devIndicators: false,

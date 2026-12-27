@@ -6,6 +6,8 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { lintExamSource } from "@/utils/latexLint";
+import { parseLatexExam } from "@/utils/latexParser";
+import { shortAnswerProblem } from "@/utils/shortAnswerFit";
 import { smartParseLatex } from "@/utils/smartParseLatex";
 
 const files: string[] = process.env.EXAM_TEX ? JSON.parse(process.env.EXAM_TEX) : [];
@@ -14,7 +16,7 @@ test.skipIf(files.length === 0)("file đề online không còn LaTeX chưa chu�
   let total = 0;
   for (const file of files) {
     const source = readFileSync(file, "utf8");
-    const { counts } = smartParseLatex(source, { essay: true });
+    const { counts, part3 } = smartParseLatex(source, { essay: true });
     const reports = lintExamSource(source, { essay: true });
     const questionCount = counts.p1 + counts.p2 + counts.p3 + counts.p4;
     console.log(`│ ${file}`);
@@ -27,7 +29,14 @@ test.skipIf(files.length === 0)("file đề online không còn LaTeX chưa chu�
         if (issue.snippet) console.log(`│          ${issue.snippet}`);
       }
     }
-    if (reports.length === 0 && questionCount > 0) console.log("│   ĐẠT: mọi câu hiển thị đúng như nguồn");
+    let misfit = 0;
+    parseLatexExam(part3).forEach((question, index) => {
+      const problem = shortAnswerProblem(question.correctAnswer);
+      if (!problem) return;
+      total++; misfit++;
+      console.log(`│   LỖI    Phần III câu ${index + 1} · đáp án "${question.correctAnswer ?? ""}": ${problem}. Đổi số liệu hoặc yêu cầu làm tròn, đổi đơn vị.`);
+    });
+    if (reports.length === 0 && misfit === 0 && questionCount > 0) console.log("│   ĐẠT: mọi câu hiển thị đúng như nguồn");
   }
-  expect(total, "số chỗ LaTeX chưa chuẩn").toBe(0);
+  expect(total, "số chỗ chưa chuẩn").toBe(0);
 });

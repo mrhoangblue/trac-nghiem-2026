@@ -5,6 +5,7 @@
  * Logic chấm điểm dùng cùng hàm recalc như /student/review/[id].
  */
 
+import { useNhapXemLai } from "@/components/toPhieu/NetXemLai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -136,6 +137,7 @@ export default function TeacherSubmissionReviewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [examTitle, setExamTitle] = useState("");
+  const [sheetInfo, setSheetInfo] = useState<{ number: string | null; code: string | null; problems: string[] } | null>(null);
   const [questions, setQuestions] = useState<ParsedQuestion[]>([]);
   const [p1Ans, setP1Ans] = useState<Record<number, number>>({});
   const [p2Ans, setP2Ans] = useState<Record<number, (boolean | null)[]>>({});
@@ -148,6 +150,7 @@ export default function TeacherSubmissionReviewPage() {
   const getToken = useCallback(() => user!.getIdToken(), [user]);
   // Giáo viên luôn nhận đủ phiếu chấm và ảnh bài làm, kể cả khi còn chấm nháp.
   const essayResult = useEssayResult(essayGrade ? submissionId : null, user ? getToken : null);
+  const ink = useNhapXemLai(scoreResult ? submissionId : null, user ? getToken : null);
   const essayReview = useMemo<EssayReview | undefined>(() => {
     if (!essayGrade || part4TotalScore === null) return undefined;
     const graded = essayGrade.status === "graded";
@@ -183,7 +186,7 @@ export default function TeacherSubmissionReviewPage() {
         const payload = await response.json().catch(() => null) as {
           error?: string;
           submission?: {
-            id: string; examId: string; examTitle: string | null; examCode: string | null;
+            id: string; examId: string; examTitle: string | null; examCode: string | null; studentNumber: string | null; sheetProblems: string[];
             gradingStatus: "pending" | "graded" | null; answersJson: string; scores: Partial<ScoreResult> | null;
             activityLog: ExamActivityEvent[]; questionTimings: QuestionTimingStat[]; hasActivity: boolean;
             totalElapsedSeconds: number; lastInteractionAtSeconds: number; idleBeforeSubmitSeconds: number;
@@ -206,6 +209,7 @@ export default function TeacherSubmissionReviewPage() {
         if (cancelled) return;
 
         setExamTitle(sub.examTitle ?? exam.title ?? "Bài thi");
+        setSheetInfo({ number: sub.studentNumber, code: sub.examCode, problems: sub.sheetProblems ?? [] });
 
         // Đề trộn nhiều mã: hiện đúng bản đề học sinh đã làm.
         const version = buildExamVersion(exam.questions, exam.versioning, sub.examCode, sub.examId);
@@ -385,7 +389,16 @@ export default function TeacherSubmissionReviewPage() {
             </div>
           )}
 
+          {sheetInfo && (sheetInfo.number || sheetInfo.code) && (
+            <div className="workspace-page mx-auto mt-6 flex max-w-4xl flex-wrap items-center gap-x-5 gap-y-1 px-4 text-sm text-gray-700">
+              {sheetInfo.number && <span>Số báo danh <b className="font-mono text-gray-900">{sheetInfo.number}</b></span>}
+              {sheetInfo.code && <span>Mã đề <b className="font-mono text-gray-900">{sheetInfo.code}</b></span>}
+              {sheetInfo.problems.length > 0 && <span className="font-semibold text-amber-800">Phiếu: {sheetInfo.problems.join(", ")}</span>}
+            </div>
+          )}
+
           <ReviewMode
+            ink={ink}
             title={examTitle}
             questions={questions}
             p1Ans={p1Ans}

@@ -1,3 +1,4 @@
+import { sheetProblems } from "@/utils/paperSheet";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
@@ -42,6 +43,8 @@ export async function GET(
         examId: String(submission.examId ?? ""),
         examTitle: submission.examTitle ?? null,
         examCode: typeof submission.examCode === "string" ? submission.examCode : null,
+        studentNumber: typeof submission.studentNumber === "string" ? submission.studentNumber : null,
+        sheetProblems: sheetProblems(submission),
         gradingStatus: submission.gradingStatus === "pending" || submission.gradingStatus === "graded" ? submission.gradingStatus : null,
         answersJson: typeof submission.answersJson === "string" ? submission.answersJson : "{}",
         scores: submission.scores && typeof submission.scores === "object" ? submission.scores : null,
@@ -55,7 +58,7 @@ export async function GET(
       exam: {
         title: exam.title ?? "Bài thi",
         structure: exam.structure ?? null,
-        versioning: exam.versioning ?? null,
+        versioning: submission.examVersioning ?? exam.versioning ?? null,
         scoringConfig: exam.scoringConfig ?? null,
         questions: resolveExamQuestions(exam),
       },

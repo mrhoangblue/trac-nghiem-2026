@@ -18,6 +18,10 @@ export interface ClassDoc {
   groupId?: string;
   studentIds: string[];
   maxStudents?: number;
+  /** 4 số đầu của số báo danh, riêng cho từng lớp của một giáo viên (xem utils/studentNumber). */
+  numberCode?: string;
+  /** uid → số thứ tự trong lớp, gồm cả em đã rời lớp. */
+  studentRolls?: Record<string, number>;
   isActive: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;

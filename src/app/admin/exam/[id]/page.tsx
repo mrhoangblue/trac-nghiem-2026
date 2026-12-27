@@ -49,6 +49,10 @@ interface Submission {
   studentName: string;
   studentEmail: string;
   studentAvatar: string;
+  /** Số báo danh lúc làm bài. */
+  studentNumber: string | null;
+  /** Thi giấy: chưa tô hoặc tô sai số báo danh, mã đề. */
+  sheetProblems: string[];
   submittedAt: Timestamp | null;
   part1Results: boolean[];
   part2Results: number[];
@@ -493,6 +497,8 @@ export default function ExamDetailPage() {
             studentName: String(s.studentName ?? "Học sinh"),
             studentEmail: String(s.studentEmail ?? "—"),
             studentAvatar: String(s.studentAvatar ?? ""),
+            studentNumber: typeof s.studentNumber === "string" ? s.studentNumber : null,
+            sheetProblems: Array.isArray(s.sheetProblems) ? s.sheetProblems.map(String) : [],
             submittedAt: typeof s.submittedAtMillis === "number" ? Timestamp.fromMillis(s.submittedAtMillis) : null,
             part1Results: Array.isArray(s.part1Results) ? s.part1Results as boolean[] : [],
             part2Results: Array.isArray(s.part2Results) ? s.part2Results as number[] : [],
@@ -980,7 +986,8 @@ export default function ExamDetailPage() {
                               <span className="truncate">{row.studentName}</span>
                               {row.bestSub.examCode && <span title="Mã đề của lượt điểm cao nhất" className="shrink-0 rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-brand-700 ring-1 ring-brand-100">{row.bestSub.examCode}</span>}
                             </p>
-                            <p className="truncate text-xs text-gray-500">{row.studentEmail}</p>
+                            <p className="truncate text-xs text-gray-500">{row.bestSub.studentNumber && <span className="font-semibold tabular-nums text-gray-700">SBD {row.bestSub.studentNumber} · </span>}{row.studentEmail}</p>
+                            {row.bestSub.sheetProblems.length > 0 && <p className="text-xs font-semibold text-amber-800">Phiếu: {row.bestSub.sheetProblems.join(", ")}</p>}
                           </div>
                         </div>
                       </td>

@@ -38,9 +38,10 @@ Website không chạy LaTeX thật. Nó chỉ đọc một tập lệnh nhỏ r�
 | --- | --- | --- |
 | Nhiều lựa chọn | `\choice{..}{..}{..}{..}` | Đúng 1 phương án có `\True` |
 | Đúng/Sai | `\choiceTF{..}{..}{..}{..}` | Ý đúng có `\True`, ý sai để trống |
-| Trả lời ngắn | `\shortans{12,5}` | Chỉ ghi giá trị, không ghi chữ |
+| Trả lời ngắn | `\shortans{12,5}` | Chỉ ghi giá trị, không ghi chữ; **tối đa 4 ký tự**, tính cả dấu trừ và dấu phẩy |
 | Tự luận | `\dapso{..}` (tuỳ chọn) | Điểm câu ghi bằng `\diem{1,0}` |
 
+- **Đáp án trả lời ngắn không quá 4 ký tự (bắt buộc).** Phiếu trả lời chỉ có 4 ô cho mỗi câu Phần III; dấu trừ và dấu phẩy đều chiếm một ô. `3,33`, `-1,5`, `2026` được; `18000`, `16,25`, `-0,28` không được. Chọn số liệu cho đáp án vừa ô ngay khi soạn. Đáp án dài thì đổi số liệu, đổi đơn vị (nghìn, triệu, $\text{dm}^3$…) hoặc ghi rõ yêu cầu làm tròn trong đề, rồi sửa cả lời giải và đáp số cho khớp; không tự cắt bớt chữ số ở đáp án. Lệnh kiểm báo `LỖI` khi đáp án không vừa.
 - **Lệnh `\dapso{...}` là dấu nhận diện câu tự luận.** Khi dán vào Smart Input hoặc upload file `.tex`/Word/PDF, câu có `\dapso` tự vào Phần IV (giáo viên chấm), kể cả khi đề chưa chọn cấu trúc 4 phần. Không dùng `\dapso` cho câu trả lời ngắn; câu trả lời ngắn dùng `\shortans`.
 
 - Mỗi câu nằm trong một khối `\begin{ex}...\end{ex}` (hoặc `bt`), có đúng một `\loigiai{...}`.
@@ -170,7 +171,7 @@ cd "$HOME/Documents/WORKSPACE/1_Projects/website trac nghiem"
 npm run check:latex -- "/đường/dẫn/đề-online.tex"
 ```
 
-Lệnh này dùng đúng bộ tách đề và bộ hiển thị của website. Kết quả `ĐẠT` nghĩa là mọi câu hiện đúng như nguồn. Mỗi dòng `LỖI` hoặc `TỰ SỬA` ghi số câu, vị trí (đề bài, phương án, lời giải) và đoạn mã liên quan; sửa hết rồi chạy lại cho tới khi `ĐẠT`.
+Lệnh này dùng đúng bộ tách đề và bộ hiển thị của website. Kết quả `ĐẠT` nghĩa là mọi câu hiện đúng như nguồn và mọi đáp án trả lời ngắn tô vừa phiếu. Mỗi dòng `LỖI` hoặc `TỰ SỬA` ghi số câu, vị trí (đề bài, phương án, lời giải) và đoạn mã liên quan; sửa hết rồi chạy lại cho tới khi `ĐẠT`.
 
 - `LỖI`: học sinh sẽ thấy nội dung sai hoặc thiếu (công thức không dựng được, dấu `$` lẻ, ngoặc nhọn lệch). Website không cho lưu đề còn lỗi loại này.
 - `TỰ SỬA`: website đoán được ý và hiện tạm ổn, nhưng nguồn viết chưa chuẩn.
@@ -195,6 +196,7 @@ Kiểm thêm bằng mắt:
 - Số dấu `$` trong mỗi câu là số chẵn; mỗi `\[` có một `\]`.
 - Mỗi `\choice`/`\choiceTF` có đúng 4 nhóm `{...}`; câu nhiều lựa chọn có đúng một `\True`.
 - Câu Đúng/Sai có đủ 4 `\itemch` trong lời giải, đúng thứ tự a, b, c, d.
+- Mỗi đáp án `\shortans` dài không quá 4 ký tự, tính cả dấu trừ và dấu phẩy.
 - Câu tự luận: tổng điểm các `\buoc` bằng `\diem` của câu.
 - Mọi lệnh bắt đầu bằng `\` nằm ngoài dấu toán đều thuộc danh sách cho phép ở mục 1.5, 1.6, 1.7.
 

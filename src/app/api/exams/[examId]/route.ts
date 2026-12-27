@@ -1,3 +1,4 @@
+import { normalizePaperMode } from "@/utils/paperMode";
 import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
 import { examAudienceChanged, isAnswerReleaseMode } from "@/utils/examAnswerRelease";
@@ -37,6 +38,7 @@ interface UpdateExamBody {
   maxRetries?: unknown;
   versioning?: unknown;
   warnEarlySubmit?: unknown;
+  paperMode?: unknown;
   aiAutoGrade?: unknown;
   enabled?: unknown;
   gradeLevel?: unknown;
@@ -276,6 +278,7 @@ export async function PATCH(
         versioning: normalizeVersioning(body.versioning),
         // Trang sửa đề mở từ bản cũ không gửi trường này: giữ nguyên giá trị đang có.
         ...(typeof body.warnEarlySubmit === "boolean" ? { warnEarlySubmit: body.warnEarlySubmit } : {}),
+        ...(body.paperMode !== undefined ? { paperMode: normalizePaperMode(body.paperMode) } : {}),
         ...(typeof body.aiAutoGrade === "boolean" ? { aiAutoGrade: body.aiAutoGrade && hasEssayPart(current.structure) } : {}),
         gradeLevel: typeof body.gradeLevel === "string" ? body.gradeLevel.slice(0, 80) : "",
         examType: typeof body.examType === "string" ? body.examType.slice(0, 120) : null,

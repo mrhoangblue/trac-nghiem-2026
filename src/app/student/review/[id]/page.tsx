@@ -1,5 +1,6 @@
 "use client";
 
+import { useNhapXemLai } from "@/components/toPhieu/NetXemLai";
 import { answerReleaseMessage } from "@/utils/examAnswerRelease";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -133,6 +134,7 @@ export default function ReviewPage() {
   const { user } = useAuth();
   const getToken = useCallback(() => user!.getIdToken(), [user]);
   const essayResult = useEssayResult(gradingStatus === "graded" ? id : null, user ? getToken : null);
+  const ink = useNhapXemLai(scoreResult ? id : null, user ? getToken : null);
   const essayReview = useMemo<EssayReview | undefined>(() => {
     if (part4TotalScore === null || !essayResult.data?.grading) return undefined;
     return {
@@ -282,6 +284,7 @@ export default function ReviewPage() {
         standalone
         essay={essayReview}
         retakeHref={retakeHref}
+        ink={ink}
       />
 
       {/* Footer */}

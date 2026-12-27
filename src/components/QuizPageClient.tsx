@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { usePageTitle } from "@/lib/usePageTitle";
 import { ScoringConfig, TimingConfig } from "@/utils/examTypes";
 import { formatDateTime } from "@/utils/examTypes";
+import { normalizePaperMode } from "@/utils/paperMode";
 import { normalizeStructure, orderQuestionsByPart } from "@/utils/examStructure";
 import { parseLatexExam, ParsedQuestion } from "@/utils/latexParser";
 
@@ -26,6 +27,7 @@ type ExamAccessData = {
   rawLatex?: { part1?: string; part2?: string; part3?: string; part4?: string };
   maxRetries?: number;
   warnEarlySubmit?: boolean;
+  paperMode?: unknown;
   teacherName?: string;
   teacherHonorific?: string;
 };
@@ -147,6 +149,7 @@ export default function QuizPageClient({ examId }: { examId: string }) {
           timing,
           maxRetries: data.maxRetries ?? 1,
           warnEarlySubmit: data.warnEarlySubmit === true,
+          paperMode: normalizePaperMode(data.paperMode),
           teacherName: data.teacherName,
           teacherHonorific: data.teacherHonorific,
         });

@@ -50,9 +50,9 @@ export function classWork({ pendingMembers, assignments, exams, now }: {
   ];
 }
 
-export function searchStudents<T extends { fullName: string; email: string }>(rows: T[], query: string): T[] {
+export function searchStudents<T extends { fullName: string; email: string; number?: string }>(rows: T[], query: string): T[] {
   const needle = foldText(query.trim());
-  return needle ? rows.filter((row) => foldText(`${row.fullName} ${row.email}`).includes(needle)) : rows;
+  return needle ? rows.filter((row) => foldText(`${row.fullName} ${row.email} ${row.number ?? ""}`).includes(needle)) : rows;
 }
 
 /** Giá trị cho ô datetime-local (giờ của máy). */

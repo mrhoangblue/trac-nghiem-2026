@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePaperMode, type PaperMode } from "@/utils/paperMode";
 import { isAnswerReleaseMode, type AnswerReleaseMode } from "@/utils/examAnswerRelease";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -107,6 +108,7 @@ export default function EditExamPage() {
   const [endTime, setEndTime] = useState("");
   const [answerRelease, setAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
   const [warnEarlySubmit, setWarnEarlySubmit] = useState(false);
+  const [paperMode, setPaperMode] = useState<PaperMode>("choice");
   const [aiAutoGrade, setAiAutoGrade] = useState(false);
   const [savedAnswerRelease, setSavedAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
   const [answersPublished, setAnswersPublished] = useState(false);
@@ -150,6 +152,7 @@ export default function EditExamPage() {
         const releaseMode = isAnswerReleaseMode(data.answerRelease) ? data.answerRelease : data.endTime ? "after_close" : "on_submit";
         setAnswerRelease(releaseMode);
         setWarnEarlySubmit(data.warnEarlySubmit === true);
+        setPaperMode(normalizePaperMode(data.paperMode));
         setAiAutoGrade(data.aiAutoGrade === true);
         setSavedAnswerRelease(releaseMode);
         setAnswersPublished(Boolean(data.answersPublishedAt));
@@ -328,6 +331,7 @@ export default function EditExamPage() {
           endTime: toStoredDateTime(endTime),
           answerRelease,
           warnEarlySubmit,
+          paperMode,
           aiAutoGrade,
           maxRetries: Number(maxRetries),
           versioning: normalizeVersioning(versioning),
@@ -467,6 +471,7 @@ export default function EditExamPage() {
         endTime: toStoredDateTime(endTime),
         answerRelease,
         warnEarlySubmit,
+        paperMode,
         aiAutoGrade,
         rawLatex: { part1, part2, part3, ...(hasEssayPart(structure) ? { part4 } : {}) },
         tikzProcessed: processed.tikzProcessed,
@@ -652,6 +657,8 @@ export default function EditExamPage() {
                 onAnswerRelease={setAnswerRelease}
                 warnEarlySubmit={warnEarlySubmit}
                 onWarnEarlySubmit={setWarnEarlySubmit}
+                paperMode={paperMode}
+                onPaperMode={setPaperMode}
                 aiAutoGrade={aiAutoGrade}
                 onAiAutoGrade={setAiAutoGrade}
                 onEndTime={setEndTime}

@@ -1,5 +1,6 @@
 "use client";
 
+import { type PaperMode } from "@/utils/paperMode";
 import { type AnswerReleaseMode } from "@/utils/examAnswerRelease";
 import { Suspense, useState, useEffect } from "react";
 import Link from "next/link";
@@ -92,6 +93,7 @@ function CreateExam() {
   const [endTime, setEndTime] = useState("");
   const [answerRelease, setAnswerRelease] = useState<AnswerReleaseMode>("on_submit");
   const [warnEarlySubmit, setWarnEarlySubmit] = useState(true);
+  const [paperMode, setPaperMode] = useState<PaperMode>("choice");
   const [aiAutoGrade, setAiAutoGrade] = useState(false);
   const [examPassword, setExamPassword] = useState("");
 
@@ -255,6 +257,7 @@ function CreateExam() {
           endTime: toStoredDateTime(endTime),
           answerRelease,
           warnEarlySubmit,
+          paperMode,
           aiAutoGrade,
           password: examPassword,
           rawLatex: { part1, part2, part3, ...(hasEssayPart(structure) ? { part4 } : {}) },
@@ -414,6 +417,8 @@ function CreateExam() {
                 onAnswerRelease={setAnswerRelease}
                 warnEarlySubmit={warnEarlySubmit}
                 onWarnEarlySubmit={setWarnEarlySubmit}
+                paperMode={paperMode}
+                onPaperMode={setPaperMode}
                 aiAutoGrade={aiAutoGrade}
                 onAiAutoGrade={setAiAutoGrade}
                 onEndTime={setEndTime}

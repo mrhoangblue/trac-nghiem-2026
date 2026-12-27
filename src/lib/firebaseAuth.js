@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { connectAuthEmulator, getAuth, signInWithEmailAndPassword } from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: "AIzaSyB1-brKGr7zI5uZr9qTi3xXxmg_ldzYvsg",
@@ -12,8 +12,15 @@ const firebaseConfig = {
 };
 
 // Khởi tạo Firebase (kiểm tra để tránh lỗi khởi tạo nhiều lần trong Next.js)
+// Kiểm thử trên máy: NEXT_PUBLIC_FIREBASE_EMULATOR=<projectId giả> chuyển hẳn sang Firebase giả lập, không chạm dữ liệu thật.
+const emulator = process.env.NODE_ENV !== "production" ? process.env.NEXT_PUBLIC_FIREBASE_EMULATOR : undefined;
+if (emulator) firebaseConfig.projectId = emulator;
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 // Tách khỏi Firestore: trang học sinh chỉ cần đăng nhập, không phải tải thêm bộ Firestore.
 const auth = getAuth(app);
+if (emulator && !auth.emulatorConfig) {
+  connectAuthEmulator(auth, "http://127.0.0.1:9299", { disableWarnings: true });
+  if (typeof window !== "undefined") window.dangNhapThu = (email, password) => signInWithEmailAndPassword(auth, email, password);
+}
 
-export { app, auth };
+export { app, auth, emulator };

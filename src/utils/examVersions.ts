@@ -62,6 +62,21 @@ export function versionCodes(value: unknown): string[] {
   return Array.from({ length: versioning.count }, (_, index) => String(versioning.firstCode + index).padStart(3, "0"));
 }
 
+/** Câu nhắc tới câu khác ("dùng kết quả câu 3") thì đổi thứ tự câu sẽ làm sai nghĩa. */
+const QUESTION_REFERENCE = /(?<!\p{L})câu (?:\d+|trên|trước)(?!\p{L})/iu;
+
+/** Thi giấy luôn trộn đề. Giáo viên đã đặt nhiều mã thì theo đúng cài đặt đó, chưa thì dùng 4 mã mặc định. */
+export function paperVersioning(value: unknown, questions: Array<Pick<ParsedQuestion, "questionText">>): ExamVersioning {
+  const versioning = normalizeVersioning(value);
+  if (versioning.enabled) return versioning;
+  return { ...DEFAULT_VERSIONING, enabled: true, shuffleQuestions: !questions.some((question) => QUESTION_REFERENCE.test(question.questionText)) };
+}
+
+/** Mã theo số thứ tự: hai em liền nhau khác mã, làm lại thì sang mã khác. Không phải đọc bài của các em khác. */
+export function seatVersionCode(codes: string[], roll: number, attempt: number): string | null {
+  return codes.length ? codes[(roll + attempt) % codes.length] : null;
+}
+
 // ── Hoán vị có hạt giống ─────────────────────────────────────────────────────
 
 function hashSeed(text: string): number {

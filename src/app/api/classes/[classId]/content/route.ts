@@ -1,4 +1,5 @@
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { studentNumberIn } from "@/lib/classNumbering";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { deleteFromR2, getR2ObjectMetadata } from "@/lib/r2Storage";
@@ -190,6 +191,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       name: String(access.classData.name ?? "Lớp học"),
       description: String(access.classData.description ?? ""),
       teacherName: String(access.classData.teacherName ?? ""),
+      studentNumber: access.isTeacher || requestedCourseId ? null : await studentNumberIn(classId, access.classData, access.authUser.uid)
+        .catch((error) => { console.error("Load student number failed:", error); return null; }),
     };
 
     if (requestedCourseId) {

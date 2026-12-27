@@ -5,6 +5,8 @@ import { sweepExpiredAttempts } from "@/lib/attemptSubmission";
 import { sweepAutoGrades } from "@/lib/essayGrading";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { notifyUsers } from "@/lib/notifications";
+import { sweepPaperInk } from "@/lib/r2Storage";
+import { inkExpired } from "@/utils/paperInk";
 import { formatVnDateTime } from "@/utils/vnTime";
 
 export const runtime = "nodejs";
@@ -26,6 +28,7 @@ export async function GET(request: NextRequest) {
   try {
     after(() => sweepExpiredAttempts().then(() => undefined).catch((error) => console.error("Attempt sweep failed:", error)));
     after(() => sweepAutoGrades(5).then(() => undefined).catch((error) => console.error("Auto grade sweep failed:", error)));
+    after(() => sweepPaperInk((savedAt) => inkExpired(savedAt, Date.now())).then(() => undefined).catch((error) => console.error("Paper ink sweep failed:", error)));
     const now = Date.now();
     const snapshot = await adminDb.collection("class_assignments")
       .where("dueAt", ">", Timestamp.fromMillis(now))

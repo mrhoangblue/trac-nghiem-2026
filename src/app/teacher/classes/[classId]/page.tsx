@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import AdminGuard from "@/components/AdminGuard";
@@ -8,6 +8,8 @@ import { useAuth } from "@/lib/AuthContext";
 import { db } from "@/lib/firebase";
 import { collection, doc, documentId, getDoc, getDocs, query, where } from "firebase/firestore";
 import type { ClassDoc } from "@/utils/classroomTypes";
+import { compareVietnameseNames } from "@/utils/examResultStats";
+import { studentNumber, type ClassNumbering } from "@/utils/studentNumber";
 import ClassLearningContent from "@/components/classroom/ClassLearningContent";
 import ClassHero, { HeroChip } from "@/components/classroom/ClassHero";
 import ClassScoreExport from "@/components/classroom/ClassScoreExport";
@@ -22,7 +24,7 @@ function chunkIds<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
-const byName = (a: StudentRow, b: StudentRow) => a.fullName.localeCompare(b.fullName, "vi");
+const byRoll = (a: StudentRow, b: StudentRow) => (a.roll ?? Infinity) - (b.roll ?? Infinity) || compareVietnameseNames(a.fullName, b.fullName);
 
 interface ExamOption {
   id: string;
@@ -34,7 +36,12 @@ export default function TeacherClassDetailPage() {
   const { user, isAdmin } = useAuth();
 
   const [classData, setClassData] = useState<(ClassDoc & { id: string }) | null>(null);
-  const [students, setStudents] = useState<StudentRow[]>([]);
+  const [profiles, setStudents] = useState<StudentRow[]>([]);
+  const [numbering, setNumbering] = useState<ClassNumbering | null>(null);
+  const students = useMemo(() => profiles.map((student) => {
+    const roll = numbering?.rolls[student.uid];
+    return roll && numbering ? { ...student, roll, number: studentNumber(numbering.code, roll) } : student;
+  }).sort(byRoll), [profiles, numbering]);
   const [studentsLoading, setStudentsLoading] = useState(true);
   const [pendingStudents, setPendingStudents] = useState<PendingStudent[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -75,14 +82,15 @@ export default function TeacherClassDetailPage() {
             const ud = d.data();
             return { uid: d.id, fullName: String(ud.fullName ?? "—"), email: String(ud.email ?? ""), school: ud.school ? String(ud.school) : "" };
           }));
-          rows.sort(byName);
           if (!cancelled) { setStudents(rows); setStudentsLoading(false); }
         };
         const loadPending = async () => {
           const response = await fetchWithAuth(user, `/api/classes/${encodeURIComponent(classId)}/members`);
           if (!response.ok) return;
-          const payload = (await response.json()) as { members?: PendingStudent[] };
-          if (!cancelled) setPendingStudents((payload.members ?? []).filter((member) => member.status === "pending"));
+          const payload = (await response.json()) as { members?: PendingStudent[]; numbering?: ClassNumbering | null };
+          if (cancelled) return;
+          setNumbering(payload.numbering ?? null);
+          setPendingStudents((payload.members ?? []).filter((member) => member.status === "pending"));
         };
         const loadExams = async () => {
           const response = await fetchWithAuth(user, "/api/exams/mine?scope=own");
@@ -106,7 +114,7 @@ export default function TeacherClassDetailPage() {
   }, [classId, user, user?.uid, isAdmin]);
 
   const handleStudentAdded = (student: StudentRow) => {
-    setStudents((current) => [...current.filter((item) => item.uid !== student.uid), student].sort(byName));
+    setStudents((current) => [...current.filter((item) => item.uid !== student.uid), student]);
     setClassData((current) => current ? { ...current, studentIds: [...new Set([...(current.studentIds ?? []), student.uid])] } : current);
   };
   const handleStudentRemoved = (uid: string) => {
@@ -152,7 +160,7 @@ export default function TeacherClassDetailPage() {
               classId={classId} teacherMode managementBadge={pendingStudents.length}
               gradebookExtra={<ClassScoreExport className={classData.name} students={students} exams={myExams} />}
               management={<ClassStudents
-                classId={classId} students={students} loading={studentsLoading} pending={pendingStudents} notice={notice}
+                classId={classId} className={classData.name} numbering={numbering} onNumbering={setNumbering} students={students} loading={studentsLoading} pending={pendingStudents} notice={notice}
                 onAdded={(student) => { handleStudentAdded(student); setPendingStudents((current) => current.filter((item) => item.studentId !== student.uid)); }}
                 onRemoved={handleStudentRemoved}
                 onReviewed={(student, approved) => {

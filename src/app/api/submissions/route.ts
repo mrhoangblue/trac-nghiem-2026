@@ -1,3 +1,5 @@
+import { fitsPaper, normalizePaperMode, readPaperStyle, resolvePaperStyle } from "@/utils/paperMode";
+import { examCandidate } from "@/lib/classNumbering";
 import { answerReleaseState, configuredReleaseState } from "@/lib/examAnswerRelease";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
@@ -10,7 +12,8 @@ import { verifyAuth } from "@/lib/verifyAuth";
 import { attemptClock, essayWindowEnd, isLateAttempt } from "@/utils/attemptDeadline";
 import { startPendingEssayReopen, uploadWindow } from "@/lib/essaySubmission";
 import { pendingEssayReopen } from "@/utils/essayReset";
-import { pickVersionCode, versionCodes } from "@/utils/examVersions";
+import { normalizeVersioning, paperVersioning, pickVersionCode, seatVersionCode, versionCodes } from "@/utils/examVersions";
+import { readSheetId } from "@/utils/paperSheet";
 import { isClassOnly } from "@/utils/examAudience";
 import { parseExamDateTime, verifyExamPassword, type PasswordSecret } from "@/lib/examAccess";
 import { resolveExamQuestions } from "@/lib/examAnswerKey";
@@ -34,6 +37,10 @@ const SubmitExamBody = z.object({
   isTeacherPreview: z.boolean().nullish(),
   exitedEarly: z.boolean().nullish(),
   password: z.string().max(200).nullish(),
+  /** Cách thi giấy học sinh chọn; đề đã quy định cách làm thì máy chủ bỏ qua. */
+  paper: z.enum(["copy", "self"]).nullish(),
+  /** Số báo danh, mã đề em tô trên phiếu; null khi em đã bỏ phiếu sang làm từng câu. */
+  sheet: z.object({ sbd: z.string().max(8), ma: z.string().max(4) }).nullish(),
 });
 
 function timestampMillis(value: unknown): number | null {
@@ -59,6 +66,9 @@ function safeEvents(value: unknown): unknown[] {
   return Array.isArray(value) ? value.slice(0, 500) : [];
 }
 
+
+/** Giáo viên xem thử cũng phải tô phiếu như học sinh nên có một số báo danh mẫu. */
+const PREVIEW_CANDIDATE = { number: "999901", className: "Xem thử" };
 
 type StartDenial = { error: string; status: number };
 
@@ -160,12 +170,16 @@ export async function GET(request: NextRequest) {
       if (started && uploadWindow(started).open) essayStage = { id: pendingReopen.id, data: started };
     }
 
-    const inProgressExam = inProgress
-      ? (await adminDb.getAll(adminDb.collection("exams").doc(examId), { fieldMask: ["duration", "endTime"] }))[0]?.data() ?? {}
-      : {};
+    const examFields = (await adminDb.getAll(adminDb.collection("exams").doc(examId), { fieldMask: ["duration", "endTime", "targetClassIds", "classIds", "authorEmail"] }))[0]?.data();
+    const inProgressExam = examFields ?? {};
+    // Đang làm dở thì giữ đúng số báo danh lúc bắt đầu, dù giáo viên vừa xếp lại số.
+    const candidate = typeof inProgress?.data.studentNumber === "string"
+      ? { number: inProgress.data.studentNumber, className: String(inProgress.data.studentClassName ?? "") }
+      : authUser.role !== "student" ? PREVIEW_CANDIDATE : examFields ? await examCandidate(examFields, authUser.uid) : null;
 
     return NextResponse.json({
       completedCount,
+      candidate,
       previous: last ? {
         id: last.id,
         total: last.data.gradingStatus !== "pending" && typeof last.data.scores?.total === "number" ? last.data.scores.total : null,
@@ -183,6 +197,9 @@ export async function GET(request: NextRequest) {
         lastInteractionAtSeconds: clampInteger(inProgress.data.lastInteractionAtSeconds, 0, 7 * 24 * 60 * 60),
         currentQuestionIndex: clampInteger(inProgress.data.currentQuestionIndex, 0, 299),
         examCode: typeof inProgress.data.examCode === "string" ? inProgress.data.examCode : null,
+        paper: readPaperStyle(inProgress.data.paperStyle),
+        versioning: inProgress.data.examVersioning ?? null,
+        sheet: readSheetId(inProgress.data.sheet),
       } : null,
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
@@ -226,8 +243,9 @@ export async function POST(request: NextRequest) {
         const examCode = existing.data().examCode;
         return NextResponse.json({ id: existing.id, resumed: true, examCode: typeof examCode === "string" ? examCode : null, ...clockOf(exam, existing.data()) });
       }
+      let completedCount = 0;
       if (!isStaff) {
-        const completedCount = ownSubmissions.filter((document) => {
+        completedCount = ownSubmissions.filter((document) => {
           const data = document.data();
           return data.status === "COMPLETED"
             && data.isTeacherPreview !== true;
@@ -241,13 +259,21 @@ export async function POST(request: NextRequest) {
         });
         if (denial) return NextResponse.json({ error: denial.error }, { status: denial.status });
       }
-      // Đề trộn nhiều mã: chia đều mã cho các lượt làm của đề này.
-      // Phải đếm mã của mọi học sinh, không chỉ bài của em này; chỉ đọc đúng trường mã đề.
-      const codes = versionCodes(exam.versioning);
-      const usedCodes = codes.length > 0
-        ? (await adminDb.collection("submissions").where("examId", "==", examId).select("examCode").get()).docs.map((document) => document.data().examCode as string | undefined)
-        : [];
-      const examCode = pickVersionCode(codes, usedCodes);
+      const paper = resolvePaperStyle(normalizePaperMode(exam.paperMode), fitsPaper(questions), body.paper ?? null);
+      const candidate = isStaff ? PREVIEW_CANDIDATE : await examCandidate(exam, authUser.uid);
+      const teacherVersions = versionCodes(exam.versioning);
+      const examVersioning = paper ? paperVersioning(exam.versioning, questions) : normalizeVersioning(exam.versioning);
+      let examCode: string | null;
+      if (teacherVersions.length > 0) {
+        // Đề trộn nhiều mã: chia đều mã cho các lượt làm của đề này.
+        // Phải đếm mã của mọi học sinh, không chỉ bài của em này; chỉ đọc đúng trường mã đề.
+        const used = await adminDb.collection("submissions").where("examId", "==", examId).select("examCode").get();
+        examCode = pickVersionCode(teacherVersions, used.docs.map((document) => document.data().examCode as string | undefined));
+      } else {
+        // Thi giấy tự trộn: em trong lớp nhận mã theo số thứ tự, em ngoài lớp nhận mã ngẫu nhiên.
+        const roll = candidate && !isStaff ? Number(candidate.number.slice(4)) : Math.floor(Math.random() * 1000);
+        examCode = seatVersionCode(versionCodes(examVersioning), roll, completedCount);
+      }
 
       const sessionRef = adminDb.collection("submissions").doc();
       await sessionRef.set({
@@ -263,10 +289,13 @@ export async function POST(request: NextRequest) {
         questionTimings: [],
         lastInteractionAtSeconds: 0,
         currentQuestionIndex: 0,
-        ...(examCode ? { examCode } : {}),
+        // Giữ cách trộn cùng bài làm: giáo viên đổi cài đặt sau này thì bài vẫn mở lại đúng bản đề.
+        ...(examCode ? { examCode, examVersioning } : {}),
+        ...(paper ? { paperStyle: paper, sheetRequired: true } : {}),
+        ...(candidate ? { studentNumber: candidate.number, studentClassName: candidate.className } : {}),
         ...(isTeacherPreview ? { isTeacherPreview: true } : { autoSubmitAt: autoSubmitAt(exam, Date.now()) }),
       });
-      return NextResponse.json({ id: sessionRef.id, resumed: false, examCode, ...attemptClock(attemptLimits(exam), Date.now(), Date.now()) }, { status: 201 });
+      return NextResponse.json({ id: sessionRef.id, resumed: false, examCode, versioning: examCode ? examVersioning : null, paper, candidate, ...attemptClock(attemptLimits(exam), Date.now(), Date.now()) }, { status: 201 });
     }
 
     const callerIsStaff = ["admin", "mod"].includes(authUser.role);
@@ -350,6 +379,7 @@ export async function POST(request: NextRequest) {
       lastInteractionAtSeconds: clampInteger(body.lastInteractionAtSeconds, 0, 7 * 24 * 60 * 60),
       ...(isTeacherPreview ? { isTeacherPreview: true } : {}),
       ...(body.exitedEarly ? { exitedEarly: true } : {}),
+      ...(sessionData?.paperStyle && body.sheet !== undefined ? (body.sheet ? { sheet: readSheetId(body.sheet) } : { leftPaper: true }) : {}),
       ...(uploadDeadline ? essayStageFields(exam, uploadDeadline) : {}),
     };
 

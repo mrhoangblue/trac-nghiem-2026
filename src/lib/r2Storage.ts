@@ -1,5 +1,5 @@
 import "server-only";
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "node:crypto";
 
@@ -25,7 +25,7 @@ interface R2Config {
   publicBaseUrl?: string;
 }
 
-export type R2ObjectFolder = "exam-imports" | "exam-assets" | "exam-sources" | "learning-materials" | "course-assets" | "tikz-renders" | "avatars" | "essay-submissions" | "class-assignment-files";
+export type R2ObjectFolder = "exam-imports" | "exam-assets" | "exam-sources" | "learning-materials" | "course-assets" | "tikz-renders" | "avatars" | "essay-submissions" | "class-assignment-files" | "paper-ink";
 
 let cachedClient: S3Client | null = null;
 
@@ -83,7 +83,7 @@ export function classAssignmentStorageConfigured(): boolean {
  * Tệp chứa bài làm của học sinh: lưu ở bucket riêng (không bật URL công khai),
  * chỉ cấp liên kết có chữ ký sau khi máy chủ kiểm tra quyền.
  */
-const PRIVATE_PREFIXES = [CLASS_ASSIGNMENT_PREFIX, "essay-submissions/"];
+const PRIVATE_PREFIXES = [CLASS_ASSIGNMENT_PREFIX, "essay-submissions/", "paper-ink/"];
 
 function objectConfig(config: R2Config, key: string): R2Config {
   if (!PRIVATE_PREFIXES.some((prefix) => key.startsWith(prefix))) return config;
@@ -240,8 +240,24 @@ export async function deleteFromR2(key: string): Promise<void> {
   const config = getConfig();
   if (!config) throw new Error("R2_NOT_CONFIGURED");
   const normalizedKey = key.trim().replace(/^\/+/, "");
-  const allowedPrefix = ["exam-imports/", "exam-assets/", "exam-sources/", "learning-materials/", "course-assets/", "tikz-renders/", "avatars/", "essay-submissions/", CLASS_ASSIGNMENT_PREFIX]
+  const allowedPrefix = ["exam-imports/", "exam-assets/", "exam-sources/", "learning-materials/", "course-assets/", "tikz-renders/", "avatars/", "essay-submissions/", "paper-ink/", CLASS_ASSIGNMENT_PREFIX]
     .some((prefix) => normalizedKey.startsWith(prefix));
   if (!normalizedKey || !allowedPrefix) throw new Error("R2_OBJECT_KEY_INVALID");
   await getClient(config).send(new DeleteObjectCommand({ Bucket: objectConfig(config, normalizedKey).bucket, Key: normalizedKey }));
+}
+
+/** Xóa nháp làm bài quá hạn giữ; trả về số file đã xóa. Chỉ đụng tới thư mục paper-ink/. */
+export async function sweepPaperInk(expired: (savedAtMillis: number) => boolean): Promise<number> {
+  const config = getConfig();
+  if (!config || !classAssignmentStorageConfigured()) return 0;
+  const prefix = "paper-ink/";
+  let token: string | undefined, removed = 0;
+  do {
+    const page = await getClient(config).send(new ListObjectsV2Command({ Bucket: objectConfig(config, prefix).bucket, Prefix: prefix, ContinuationToken: token }));
+    const old = (page.Contents ?? []).flatMap((item) => (item.Key && item.LastModified && expired(item.LastModified.getTime()) ? [item.Key] : []));
+    for (let index = 0; index < old.length; index += 20) await Promise.all(old.slice(index, index + 20).map(deleteFromR2));
+    removed += old.length;
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+  return removed;
 }

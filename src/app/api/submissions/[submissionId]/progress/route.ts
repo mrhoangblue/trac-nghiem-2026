@@ -5,11 +5,13 @@ import { submissionDeadline } from "@/lib/attemptSubmission";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { verifyAuth } from "@/lib/verifyAuth";
 import { isLateAttempt } from "@/utils/attemptDeadline";
+import { readSheetId } from "@/utils/paperSheet";
 
 export const runtime = "nodejs";
 
 const ProgressBody = z.object({
   answersJson: z.string().max(500_000),
+  sheet: z.object({ sbd: z.string().max(8), ma: z.string().max(4) }).optional(),
   currentQuestionIndex: z.number().int().min(0).max(299),
   activityLog: z.array(z.unknown()).max(500).optional(),
   questionTimings: z.array(z.unknown()).max(500).optional(),
@@ -40,7 +42,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       const fresh = (await transaction.get(ref)).data();
       if (fresh?.status !== "IN_PROGRESS") return false;
       if (!staff && isLateAttempt(submissionDeadline(examSnapshot?.data() ?? {}, fresh), Date.now())) return false;
-      transaction.update(ref, { ...parsed.data, lastActivityAt: FieldValue.serverTimestamp() });
+      transaction.update(ref, { ...parsed.data, ...(parsed.data.sheet ? { sheet: readSheetId(parsed.data.sheet) } : {}), lastActivityAt: FieldValue.serverTimestamp() });
       return true;
     });
     return saved ? NextResponse.json({ success: true }) : NextResponse.json({ error: "ATTEMPT_OVER" }, { status: 409 });
